@@ -108,10 +108,6 @@ public final class WorkspaceView extends BorderPane {
         }
     }
 
-    public boolean isCommitDetailVisible() {
-        return showingDetail;
-    }
-
     public void detailBack() {
         if (showingDetail) {
             commitDetailView.goBack();
@@ -148,22 +144,22 @@ public final class WorkspaceView extends BorderPane {
 
     private void showHistoryPanel() {
         showingDetail = false;
-        historyNav.setSelected(true);
-        historyView.setVisible(true);
-        historyView.setManaged(true);
-        commitDetailView.setVisible(false);
-        commitDetailView.setManaged(false);
+        showPanel(false);
         updateHistoryStatus();
     }
 
     private void showDetailPanel() {
         showingDetail = true;
-        historyNav.setSelected(true);
-        historyView.setVisible(false);
-        historyView.setManaged(false);
-        commitDetailView.setVisible(true);
-        commitDetailView.setManaged(true);
+        showPanel(true);
         shortcutsLabel.setText(DETAIL_SHORTCUTS);
+    }
+
+    private void showPanel(boolean detail) {
+        historyNav.setSelected(true);
+        historyView.setVisible(!detail);
+        historyView.setManaged(!detail);
+        commitDetailView.setVisible(detail);
+        commitDetailView.setManaged(detail);
     }
 
     private void updateHistoryStatus() {

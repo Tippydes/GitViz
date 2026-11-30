@@ -69,17 +69,17 @@ public final class MainWindow {
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DIGIT1, KeyCombination.SHORTCUT_DOWN),
                 workspaceView::showHistory);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
-            if (session != null && workspaceView.isCommitDetailVisible()) {
+            if (session != null) {
                 workspaceView.detailBack();
             }
         });
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.UP, KeyCombination.ALT_DOWN), () -> {
-            if (session != null && workspaceView.isCommitDetailVisible()) {
+            if (session != null) {
                 workspaceView.detailPrevious();
             }
         });
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DOWN, KeyCombination.ALT_DOWN), () -> {
-            if (session != null && workspaceView.isCommitDetailVisible()) {
+            if (session != null) {
                 workspaceView.detailNext();
             }
         });
@@ -87,7 +87,10 @@ public final class MainWindow {
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
         stage.setMinHeight(MIN_HEIGHT);
-        stage.setOnHidden(event -> cancelLoading());
+        stage.setOnHidden(event -> {
+            cancelLoading();
+            workspaceView.clear();
+        });
         showWelcome();
     }
 

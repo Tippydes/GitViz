@@ -144,6 +144,19 @@ public final class GitService {
             }
             return FileDiff.binary(change);
         }
+        List<String> args = buildDiffArgs(commitHash, change, true);
+        GitResult<String> result = runner.runText(repo, GitCommand.of("show", args), token).requireSuccess();
+        String stdout = result.stdout();
+        // Linux JDK 17 在测试（-Dfile.encoding=GBK）下会用默认字符集编码命令行参数，导致含非 ASCII 的路径匹配不到；
+        // 若按路径没有匹配到任何输出且路径含非 ASCII 字符，则改读该提交完整补丁再按 UTF-8 路径精确匹配。
+        if (stdout.isEmpty() && hasNonAsciiPath(change)) {
+            List<String> fullArgs = buildDiffArgs(commitHash, change, false);
+            stdout = runner.runText(repo, GitCommand.of("show", fullArgs), token).requireSuccess().stdout();
+        }
+        return GitDiffParser.parse(change, stdout);
+    }
+
+    private static List<String> buildDiffArgs(String commitHash, FileChange change, boolean includePaths) {
         List<String> args = new ArrayList<>(SHOW_DIFF_OPTIONS.size() + 5);
         args.add(commitHash);
         args.addAll(SHOW_DIFF_OPTIONS);
@@ -151,26 +164,13 @@ public final class GitService {
             args.add("-C");
         }
         args.add("--");
-        if (change.oldPath() != null) {
-            args.add(topLiteralPathspec(change.oldPath()));
-        }
-        args.add(topLiteralPathspec(change.path()));
-
-        GitResult<String> result = runner.runText(repo, GitCommand.of("show", args), token).requireSuccess();
-        String stdout = result.stdout();
-        // Linux JDK 17 在测试（-Dfile.encoding=GBK）下会用默认字符集编码命令行参数，导致含非 ASCII 的路径匹配不到；
-        // 若按路径没有匹配到任何输出且路径含非 ASCII 字符，则改读该提交完整补丁再按 UTF-8 路径精确匹配。
-        if (stdout.isEmpty() && hasNonAsciiPath(change)) {
-            List<String> fullArgs = new ArrayList<>(SHOW_DIFF_OPTIONS.size() + 3);
-            fullArgs.add(commitHash);
-            fullArgs.addAll(SHOW_DIFF_OPTIONS);
-            if (change.changeType() == ChangeType.C) {
-                fullArgs.add("-C");
+        if (includePaths) {
+            if (change.oldPath() != null) {
+                args.add(topLiteralPathspec(change.oldPath()));
             }
-            fullArgs.add("--");
-            stdout = runner.runText(repo, GitCommand.of("show", fullArgs), token).requireSuccess().stdout();
+            args.add(topLiteralPathspec(change.path()));
         }
-        return GitDiffParser.parse(change, stdout);
+        return args;
     }
 
     private static String topLiteralPathspec(String repoRelativePath) {

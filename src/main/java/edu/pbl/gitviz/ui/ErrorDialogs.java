@@ -47,14 +47,26 @@ final class ErrorDialogs {
         alert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
         alert.getDialogPane().setPrefWidth(560);
         if (details != null) {
-            TextArea area = new TextArea(details);
-            area.setEditable(false);
-            area.setWrapText(true);
-            area.setPrefRowCount(10);
-            area.getStyleClass().add("technical-details");
-            alert.getDialogPane().setExpandableContent(new VBox(6, new Label("技术详情（可复制）"), area));
+            alert.getDialogPane().setExpandableContent(
+                    new VBox(6, new Label("技术详情（可复制）"), createTechnicalDetailsArea(details, 10)));
         }
         alert.showAndWait();
+    }
+
+    static TextArea createTechnicalDetailsArea(String details, int rowCount) {
+        TextArea area = new TextArea(details);
+        area.setEditable(false);
+        area.setWrapText(true);
+        area.setPrefRowCount(rowCount);
+        area.getStyleClass().add("technical-details");
+        return area;
+    }
+
+    static String technicalDetailsText(Throwable error) {
+        if (error instanceof GitException gitError) {
+            return gitError.technicalDetails();
+        }
+        return stackTrace(error);
     }
 
     private static String stackTrace(Throwable error) {

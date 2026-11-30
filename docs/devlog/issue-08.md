@@ -110,3 +110,19 @@
   3. 验证 `Alt+↑ / Alt+↓` 及“上一条 / 下一条”在首尾处禁用，点父提交链接与“回到原快照提交”正常切换，浅克隆缺失父提交呈不可点击灰色提示；
   4. 验证左栏过滤框按名称大小写不敏感匹配且不自动选中过滤后第一项；
   5. 验证切换文件取消前序读取、红绿底色与双列行号、`@@` 块头行、合并提交顶部注明及二进制文件提示。
+
+---
+
+## 代码审查与整改（`/code-review` 双轴并行审查）
+
+- 审查基准：`c754571...HEAD`（涵盖任务 1～4 提交）。
+- **Spec 轴结论**：Issue #8 与设计文档（§1.2、§1.3、§2.1、§2.2.4、§2.3.1 T08～T10、§2.3.3、§2.3.5、§3.3.3）及会话确认细节全部覆盖，无缺失、无实现错误；复制完整哈希按钮与变更类型图例为界面友好增强项。
+- **Standards 轴发现与整改**：
+  1. **线程安全（硬约束）**：[CommitDetailView.java](../../src/main/java/edu/pbl/gitviz/ui/CommitDetailView.java) 的 `loadDiffFor` 与 `loadCommitBodyAsync` 原在后台 `Task.call()` 中访问可变字段 `session`，已改为在 JavaFX 应用线程预先捕获不可变的 `Path repoRoot`，避免与 `clear()` 并发竞争。
+  2. **非 Git 异常的初学者提示与技术详情（硬约束）**：复用 [ErrorDialogs.java](../../src/main/java/edu/pbl/gitviz/ui/ErrorDialogs.java) 的 `createTechnicalDetailsArea` 与 `technicalDetailsText`，为内嵌非 `GitException` 错误补充中文原因、下一步操作建议及默认折叠的“技术详情（可复制）”。
+  3. **样式表变量化与去重**：将 [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css) 新增颜色全部收敛到 `.root` 变量定义中，并以 `-gv-row-bg` 合并 5 组重复的 `.diff-line-*:filled:selected` 选中边框样式。
+  4. **结构与坏味道清理**：
+     - 从 `CommitDetailView` 拆出独立的 [ChangedFileCell.java](../../src/main/java/edu/pbl/gitviz/ui/ChangedFileCell.java) 与 [DiffLineCell.java](../../src/main/java/edu/pbl/gitviz/ui/DiffLineCell.java)，抽取 `LoadSlot<T>`、`setShown`、`clearDiffSelection` 与信息头分段方法，消除异步读取与筛选清空分支的重复代码；
+     - 在 [GitService.java](../../src/main/java/edu/pbl/gitviz/service/git/GitService.java) 抽取 `buildDiffArgs` 消除差异命令参数拼装重复；
+     - 在 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java) 抽取 `showPanel`，并消除与 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java) 之间重复的可见性判断；关闭主窗口时同步调用 `workspaceView.clear()` 立即取消在途后台任务。
+- **整改后复验**：运行 `.\mvnw.cmd test` 编译 34 个主类与 16 个测试类无警告，129 个测试全部通过（0 失败，0 跳过）。

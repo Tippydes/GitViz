@@ -1,6 +1,5 @@
 package edu.pbl.gitviz.ui;
 
-import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.DiffLine;
 import edu.pbl.gitviz.model.FileChange;
@@ -21,12 +20,10 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.SelectionMode;
 import javafx.scene.control.SplitPane;
-import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.Tooltip;
@@ -36,14 +33,13 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -66,7 +62,6 @@ public final class CommitDetailView extends VBox {
             "该父提交不在当前加载的历史中（可能是浅克隆仓库，本地未包含更早的提交）。";
 
     private final DiffService diffService;
-    private final Executor backgroundExecutor;
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final Runnable onBack;
     private final Consumer<CommitRecord> onCommitShown;
@@ -100,11 +95,12 @@ public final class CommitDetailView extends VBox {
     private final ListView<DiffLine> diffListView = new ListView<>();
     private final VBox diffStatusBox = new VBox(10);
 
+    private final LoadSlot<String> bodyLoadSlot;
+    private final LoadSlot<FileDiff> diffLoadSlot;
+
     private RepositorySession session;
     private CommitNavigation navigation;
     private CommitRecord currentCommit;
-    private LoadAttempt<String> inFlightBody;
-    private LoadAttempt<FileDiff> inFlightDiff;
     private boolean updatingFileList;
 
     public CommitDetailView(DiffService diffService,
@@ -113,10 +109,12 @@ public final class CommitDetailView extends VBox {
                             Runnable onBack,
                             Consumer<CommitRecord> onCommitShown) {
         this.diffService = Objects.requireNonNull(diffService, "diffService");
-        this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
+        Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onBack = Objects.requireNonNull(onBack, "onBack");
         this.onCommitShown = Objects.requireNonNull(onCommitShown, "onCommitShown");
+        this.bodyLoadSlot = new LoadSlot<>(backgroundExecutor);
+        this.diffLoadSlot = new LoadSlot<>(backgroundExecutor);
 
         getStyleClass().add("commit-detail-view");
 
@@ -139,8 +137,8 @@ public final class CommitDetailView extends VBox {
 
     /** 离开 P5 或切换仓库时取消后台读取并释放引用。 */
     public void clear() {
-        cancelBodyLoad();
-        cancelDiffLoad();
+        bodyLoadSlot.cancel();
+        diffLoadSlot.cancel();
         copyFeedbackTimer.stop();
         session = null;
         navigation = null;
@@ -213,8 +211,7 @@ public final class CommitDetailView extends VBox {
 
         returnToSnapshotButton.setTooltip(tooltip("回到进入父提交链接前正在查看的那条提交"));
         returnToSnapshotButton.setOnAction(e -> returnToSnapshot());
-        returnToSnapshotButton.setVisible(false);
-        returnToSnapshotButton.setManaged(false);
+        setShown(returnToSnapshotButton, false);
 
         previousButton.setTooltip(tooltip("上一条提交（Alt+↑）"));
         previousButton.setOnAction(e -> goPrevious());
@@ -270,7 +267,7 @@ public final class CommitDetailView extends VBox {
         topBar.getStyleClass().add("panel-header-bar");
 
         fileListView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
-        fileListView.setCellFactory(list -> new ChangedFileCell());
+        fileListView.setCellFactory(list -> new ChangedFileCell(CommitDetailView::tooltip));
         fileListView.getStyleClass().add("changed-files-list");
         fileListView.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
             if (updatingFileList) {
@@ -279,7 +276,7 @@ public final class CommitDetailView extends VBox {
             if (curr != null) {
                 loadDiffFor(curr);
             } else {
-                cancelDiffLoad();
+                diffLoadSlot.cancel();
             }
         });
         VBox.setVgrow(fileListView, Priority.ALWAYS);
@@ -310,7 +307,7 @@ public final class CommitDetailView extends VBox {
         mergeDiffBanner.setAlignment(Pos.CENTER_LEFT);
         hideMergeBanner();
 
-        diffListView.setCellFactory(list -> new DiffLineCell());
+        diffListView.setCellFactory(list -> new DiffLineCell(CommitDetailView::tooltip));
         diffListView.getStyleClass().add("diff-lines-list");
 
         diffStatusBox.setAlignment(Pos.CENTER);
@@ -325,8 +322,8 @@ public final class CommitDetailView extends VBox {
     }
 
     private void renderCurrentCommit() {
-        cancelBodyLoad();
-        cancelDiffLoad();
+        bodyLoadSlot.cancel();
+        diffLoadSlot.cancel();
         if (session == null || navigation == null) {
             return;
         }
@@ -337,7 +334,7 @@ public final class CommitDetailView extends VBox {
         currentCommit = found.get();
         updateNavControls();
         renderHeaderMetadata(currentCommit);
-        loadCommitBodyAsync(currentCommit);
+        loadCommitBodyAsync(session.repoRoot(), currentCommit);
         renderChangedFiles(currentCommit);
         onCommitShown.accept(currentCommit);
     }
@@ -347,10 +344,7 @@ public final class CommitDetailView extends VBox {
         positionLabel.setText("（" + navigation.positionText() + "）");
         previousButton.setDisable(!navigation.canPrevious());
         nextButton.setDisable(!navigation.canNext());
-
-        boolean showReturn = navigation.canReturnToSnapshot();
-        returnToSnapshotButton.setVisible(showReturn);
-        returnToSnapshotButton.setManaged(showReturn);
+        setShown(returnToSnapshotButton, navigation.canReturnToSnapshot());
     }
 
     private void renderHeaderMetadata(CommitRecord commit) {
@@ -374,6 +368,16 @@ public final class CommitDetailView extends VBox {
         items.add(timeLabel);
         items.add(dot());
 
+        addParentItems(items, commit);
+        items.add(dot());
+        addHashItems(items, commit);
+        items.add(dot());
+        addStatsItems(items, commit);
+
+        metaPane.getChildren().setAll(items);
+    }
+
+    private void addParentItems(List<Node> items, CommitRecord commit) {
         Label parentTitle = new Label("父提交");
         parentTitle.setTooltip(tooltip(PARENT_COMMIT_HELP));
         items.add(parentTitle);
@@ -389,32 +393,34 @@ public final class CommitDetailView extends VBox {
             Label rootLabel = new Label("无（根提交）");
             rootLabel.getStyleClass().add("muted");
             items.add(rootLabel);
-        } else {
-            List<String> parents = commit.parentHashes();
-            for (int i = 0; i < parents.size(); i++) {
-                if (i > 0) {
-                    Label comma = new Label(",");
-                    comma.getStyleClass().add("muted");
-                    items.add(comma);
-                }
-                String parentHash = parents.get(i);
-                String shortParent = parentHash.substring(0, 7);
-                if (session.findCommit(parentHash).isPresent()) {
-                    Hyperlink link = new Hyperlink(shortParent);
-                    link.getStyleClass().addAll("mono", "parent-link");
-                    link.setTooltip(tooltip("点击查看父提交 " + shortParent));
-                    link.setOnAction(e -> jumpToCommit(parentHash));
-                    items.add(link);
-                } else {
-                    Label missing = new Label(shortParent);
-                    missing.getStyleClass().addAll("mono", "muted");
-                    missing.setTooltip(tooltip(SHALLOW_PARENT_HELP));
-                    items.add(missing);
-                }
-            }
+            return;
         }
 
-        items.add(dot());
+        List<String> parents = commit.parentHashes();
+        for (int i = 0; i < parents.size(); i++) {
+            if (i > 0) {
+                Label comma = new Label(",");
+                comma.getStyleClass().add("muted");
+                items.add(comma);
+            }
+            String parentHash = parents.get(i);
+            String shortParent = parentHash.substring(0, 7);
+            if (session.findCommit(parentHash).isPresent()) {
+                Hyperlink link = new Hyperlink(shortParent);
+                link.getStyleClass().addAll("mono", "parent-link");
+                link.setTooltip(tooltip("点击查看父提交 " + shortParent));
+                link.setOnAction(e -> jumpToCommit(parentHash));
+                items.add(link);
+            } else {
+                Label missing = new Label(shortParent);
+                missing.getStyleClass().addAll("mono", "muted");
+                missing.setTooltip(tooltip(SHALLOW_PARENT_HELP));
+                items.add(missing);
+            }
+        }
+    }
+
+    private void addHashItems(List<Node> items, CommitRecord commit) {
         items.add(new Label("哈希"));
         Label hashLabel = new Label(commit.hash());
         hashLabel.getStyleClass().addAll("mono", "muted");
@@ -433,8 +439,9 @@ public final class CommitDetailView extends VBox {
             copyFeedbackTimer.playFromStart();
         });
         items.add(copyHashButton);
+    }
 
-        items.add(dot());
+    private static void addStatsItems(List<Node> items, CommitRecord commit) {
         items.add(new Label(commit.filesChanged() + " 个文件"));
         Label addLabel = new Label("+" + commit.additions());
         addLabel.getStyleClass().add("additions");
@@ -442,8 +449,6 @@ public final class CommitDetailView extends VBox {
         delLabel.getStyleClass().add("deletions");
         items.add(addLabel);
         items.add(delLabel);
-
-        metaPane.getChildren().setAll(items);
     }
 
     private void renderChangedFiles(CommitRecord commit) {
@@ -451,8 +456,7 @@ public final class CommitDetailView extends VBox {
         if (commit.isMerge()) {
             String firstParentShort = commit.parentHashes().get(0).substring(0, 7);
             mergeDiffBannerLabel.setText("合并提交：以下显示相对第一父提交（" + firstParentShort + "）的差异");
-            mergeDiffBanner.setVisible(true);
-            mergeDiffBanner.setManaged(true);
+            setShown(mergeDiffBanner, true);
         } else {
             hideMergeBanner();
         }
@@ -490,30 +494,29 @@ public final class CommitDetailView extends VBox {
         fileListView.getItems().setAll(filtered);
         if (filtered.isEmpty()) {
             fileListView.setPlaceholder(new Label("没有匹配的文件"));
-            fileListView.getSelectionModel().clearSelection();
-            updatingFileList = false;
-            cancelDiffLoad();
-            diffPathLabel.setText("");
-            diffPathLabel.setTooltip(null);
-            showDiffMessage("没有匹配的文件，请调整过滤条件");
+            clearDiffSelection("没有匹配的文件，请调整过滤条件");
             return;
         }
         if (previous != null && filtered.contains(previous)) {
             fileListView.getSelectionModel().select(previous);
             updatingFileList = false;
         } else {
-            // 按确认规则：筛选掉原选中文件时不自动选中过滤后的第一项
-            fileListView.getSelectionModel().clearSelection();
-            updatingFileList = false;
-            cancelDiffLoad();
-            diffPathLabel.setText("");
-            diffPathLabel.setTooltip(null);
-            showDiffMessage("请在左侧选择要查看差异的文件");
+            // 筛选掉原选中文件时不自动选中过滤后的第一项
+            clearDiffSelection("请在左侧选择要查看差异的文件");
         }
     }
 
+    private void clearDiffSelection(String message) {
+        fileListView.getSelectionModel().clearSelection();
+        updatingFileList = false;
+        diffLoadSlot.cancel();
+        diffPathLabel.setText("");
+        diffPathLabel.setTooltip(null);
+        showDiffMessage(message);
+    }
+
     private void loadDiffFor(FileChange change) {
-        cancelDiffLoad();
+        diffLoadSlot.cancel();
         if (session == null || currentCommit == null) {
             return;
         }
@@ -532,34 +535,13 @@ public final class CommitDetailView extends VBox {
         loadingLabel.getStyleClass().add("muted");
         showDiffStatusNodes(spinner, loadingLabel);
 
+        // 在 JavaFX 应用线程先取出不可变的值，避免后台线程访问可变字段
+        Path repoRoot = session.repoRoot();
         String targetHash = currentCommit.hash();
-        CancellationToken token = new CancellationToken();
-        Task<FileDiff> task = new Task<>() {
-            @Override
-            protected FileDiff call() throws Exception {
-                return diffService.readFileDiff(session.repoRoot(), targetHash, change, token);
-            }
-        };
-        task.setOnSucceeded(e -> {
-            if (!isCurrentDiffTask(task)) {
-                return;
-            }
-            inFlightDiff = null;
-            renderFileDiff(task.getValue());
-        });
-        task.setOnFailed(e -> {
-            if (!isCurrentDiffTask(task)) {
-                return;
-            }
-            inFlightDiff = null;
-            Throwable error = task.getException();
-            if (error instanceof GitException gitError && gitError.kind() == GitException.Kind.CANCELLED) {
-                return;
-            }
-            showDiffStatusNodes(createInlineErrorNodes("未能读取文件差异：", error));
-        });
-        inFlightDiff = new LoadAttempt<>(token, task);
-        backgroundExecutor.execute(task);
+        diffLoadSlot.start(
+                token -> diffService.readFileDiff(repoRoot, targetHash, change, token),
+                this::renderFileDiff,
+                error -> showDiffStatusNodes(createInlineErrorNodes("未能读取文件差异：", error)));
     }
 
     private void renderFileDiff(FileDiff diff) {
@@ -574,10 +556,8 @@ public final class CommitDetailView extends VBox {
         }
         diffListView.getItems().setAll(diff.lines());
         diffListView.scrollTo(0);
-        diffListView.setVisible(true);
-        diffListView.setManaged(true);
-        diffStatusBox.setVisible(false);
-        diffStatusBox.setManaged(false);
+        setShown(diffListView, true);
+        setShown(diffStatusBox, false);
     }
 
     private void showDiffMessage(String text) {
@@ -589,11 +569,9 @@ public final class CommitDetailView extends VBox {
 
     private void showDiffStatusNodes(Node... nodes) {
         diffListView.getItems().clear();
-        diffListView.setVisible(false);
-        diffListView.setManaged(false);
+        setShown(diffListView, false);
         diffStatusBox.getChildren().setAll(nodes);
-        diffStatusBox.setVisible(true);
-        diffStatusBox.setManaged(true);
+        setShown(diffStatusBox, true);
     }
 
     private void refreshTimeLabel() {
@@ -602,112 +580,63 @@ public final class CommitDetailView extends VBox {
         }
     }
 
-    private void loadCommitBodyAsync(CommitRecord commit) {
+    private void loadCommitBodyAsync(Path repoRoot, CommitRecord commit) {
         Label loading = new Label("正在读取提交说明…");
         loading.getStyleClass().add("muted");
         showBodyNode(loading);
 
-        CancellationToken token = new CancellationToken();
-        Task<String> task = new Task<>() {
-            @Override
-            protected String call() throws Exception {
-                return diffService.readCommitBody(session.repoRoot(), commit.hash(), token);
-            }
-        };
-        task.setOnSucceeded(e -> {
-            if (!isCurrentBodyTask(task)) {
-                return;
-            }
-            inFlightBody = null;
-            String body = task.getValue();
-            if (body == null || body.isBlank()) {
-                hideBody();
-            } else {
-                Label bodyLabel = new Label(body);
-                bodyLabel.getStyleClass().add("commit-detail-body");
-                bodyLabel.setWrapText(true);
-                showBodyNode(bodyLabel);
-            }
-        });
-        task.setOnFailed(e -> {
-            if (!isCurrentBodyTask(task)) {
-                return;
-            }
-            inFlightBody = null;
-            Throwable error = task.getException();
-            if (error instanceof GitException gitError && gitError.kind() == GitException.Kind.CANCELLED) {
-                return;
-            }
-            bodyContainer.getChildren().setAll(createInlineErrorNodes("未能读取完整提交说明：", error));
-            bodyContainer.setVisible(true);
-            bodyContainer.setManaged(true);
-        });
-        inFlightBody = new LoadAttempt<>(token, task);
-        backgroundExecutor.execute(task);
+        String targetHash = commit.hash();
+        bodyLoadSlot.start(
+                token -> diffService.readCommitBody(repoRoot, targetHash, token),
+                body -> {
+                    if (body == null || body.isBlank()) {
+                        hideBody();
+                    } else {
+                        Label bodyLabel = new Label(body);
+                        bodyLabel.getStyleClass().add("commit-detail-body");
+                        bodyLabel.setWrapText(true);
+                        showBodyNode(bodyLabel);
+                    }
+                },
+                error -> {
+                    bodyContainer.getChildren().setAll(createInlineErrorNodes("未能读取完整提交说明：", error));
+                    setShown(bodyContainer, true);
+                });
     }
 
     private Node[] createInlineErrorNodes(String prefix, Throwable error) {
         String message = error instanceof GitException gitError
                 ? gitError.userMessage()
-                : "发生了意外错误。";
+                : "读取时发生了意外错误。请点击其他文件或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
         Label errorLabel = new Label(prefix + message);
         errorLabel.getStyleClass().add("inline-error");
         errorLabel.setWrapText(true);
 
-        if (error instanceof GitException gitError) {
-            TextArea details = new TextArea(gitError.technicalDetails());
-            details.setEditable(false);
-            details.setWrapText(true);
-            details.setPrefRowCount(5);
-            details.getStyleClass().add("technical-details");
-            TitledPane pane = new TitledPane("技术详情（可复制）", details);
-            pane.setExpanded(false);
-            return new Node[]{errorLabel, pane};
-        }
-        return new Node[]{errorLabel};
+        TitledPane pane = new TitledPane(
+                "技术详情（可复制）",
+                ErrorDialogs.createTechnicalDetailsArea(ErrorDialogs.technicalDetailsText(error), 5));
+        pane.setExpanded(false);
+        return new Node[]{errorLabel, pane};
     }
 
     private void showBodyNode(Node node) {
         bodyContainer.getChildren().setAll(node);
-        bodyContainer.setVisible(true);
-        bodyContainer.setManaged(true);
+        setShown(bodyContainer, true);
     }
 
     private void hideBody() {
         bodyContainer.getChildren().clear();
-        bodyContainer.setVisible(false);
-        bodyContainer.setManaged(false);
+        setShown(bodyContainer, false);
     }
 
     private void hideMergeBanner() {
         mergeDiffBannerLabel.setText("");
-        mergeDiffBanner.setVisible(false);
-        mergeDiffBanner.setManaged(false);
+        setShown(mergeDiffBanner, false);
     }
 
-    private void cancelBodyLoad() {
-        cancelAttempt(inFlightBody);
-        inFlightBody = null;
-    }
-
-    private void cancelDiffLoad() {
-        cancelAttempt(inFlightDiff);
-        inFlightDiff = null;
-    }
-
-    private static void cancelAttempt(LoadAttempt<?> attempt) {
-        if (attempt != null) {
-            attempt.token.cancel();
-            attempt.task.cancel();
-        }
-    }
-
-    private boolean isCurrentBodyTask(Task<?> task) {
-        return inFlightBody != null && inFlightBody.task == task;
-    }
-
-    private boolean isCurrentDiffTask(Task<?> task) {
-        return inFlightDiff != null && inFlightDiff.task == task;
+    private static void setShown(Node node, boolean shown) {
+        node.setVisible(shown);
+        node.setManaged(shown);
     }
 
     private static Label dot() {
@@ -724,145 +653,67 @@ public final class CommitDetailView extends VBox {
         return tip;
     }
 
-    private record LoadAttempt<T>(CancellationToken token, Task<T> task) {
+    @FunctionalInterface
+    private interface BackgroundWork<T> {
+        T run(CancellationToken token) throws Exception;
     }
 
-    /** 左侧变更文件列表单元格：类型字母徽标 + 简短路径（悬停完整路径） + 增删行或"二进制"。 */
-    private static final class ChangedFileCell extends ListCell<FileChange> {
+    /** 统一管理单个异步读取槽位：新请求或离开页面时取消前序读取，并丢弃过期回调。 */
+    private static final class LoadSlot<T> {
 
-        private final Label badge = new Label();
-        private final Label pathLabel = new Label();
-        private final Label binaryBadge = new Label("二进制");
-        private final Label additions = new Label();
-        private final Label deletions = new Label();
-        private final HBox statsBox = new HBox(6, additions, deletions);
-        private final HBox row = new HBox(8, badge, pathLabel, statsBox);
+        private final Executor executor;
+        private CancellationToken activeToken;
+        private Task<T> activeTask;
 
-        ChangedFileCell() {
-            badge.getStyleClass().addAll("mono", "change-badge");
-            badge.setMinWidth(22);
-            badge.setPrefWidth(22);
-            badge.setMaxWidth(22);
-            badge.setAlignment(Pos.CENTER);
-
-            pathLabel.setMaxWidth(Double.MAX_VALUE);
-            HBox.setHgrow(pathLabel, Priority.ALWAYS);
-
-            binaryBadge.getStyleClass().add("binary-badge");
-            additions.getStyleClass().add("additions");
-            deletions.getStyleClass().add("deletions");
-            statsBox.setAlignment(Pos.CENTER_RIGHT);
-
-            row.setAlignment(Pos.CENTER_LEFT);
+        LoadSlot(Executor executor) {
+            this.executor = executor;
         }
 
-        @Override
-        protected void updateItem(FileChange change, boolean empty) {
-            super.updateItem(change, empty);
-            if (empty || change == null) {
-                setGraphic(null);
-                setTooltip(null);
-                return;
-            }
-            for (ChangeType type : ChangeType.values()) {
-                badge.getStyleClass().remove("change-type-" + type.name().toLowerCase(Locale.ROOT));
-            }
-            badge.setText(change.changeType().name());
-            badge.getStyleClass().add("change-type-" + change.changeType().name().toLowerCase(Locale.ROOT));
-            badge.setTooltip(tooltip(change.changeType().label()));
-
-            pathLabel.setText(FileChangeFormat.shortDisplay(change));
-            setTooltip(tooltip(FileChangeFormat.fullTooltip(change)));
-
-            if (change.binary()) {
-                statsBox.getChildren().setAll(binaryBadge);
-            } else {
-                additions.setText("+" + change.additions());
-                deletions.setText("−" + change.deletions());
-                statsBox.getChildren().setAll(additions, deletions);
-            }
-            setGraphic(row);
-        }
-    }
-
-    /** 右侧统一差异行单元格：左侧两列旧/新行号 + 标记符 + 等宽代码文本。 */
-    private static final class DiffLineCell extends ListCell<DiffLine> {
-
-        private static final List<String> ROW_STYLE_CLASSES = List.of(
-                "diff-line-hunk", "diff-line-add", "diff-line-del", "diff-line-context", "diff-line-note");
-
-        private final Label oldLineLabel = new Label();
-        private final Label newLineLabel = new Label();
-        private final Label markerLabel = new Label();
-        private final Label textLabel = new Label();
-        private final HBox row = new HBox(0, oldLineLabel, newLineLabel, markerLabel, textLabel);
-
-        DiffLineCell() {
-            configureGutter(oldLineLabel, 48);
-            configureGutter(newLineLabel, 48);
-            configureGutter(markerLabel, 20);
-            markerLabel.setAlignment(Pos.CENTER);
-
-            textLabel.getStyleClass().addAll("mono", "diff-code-text");
-            textLabel.setMinWidth(Region.USE_PREF_SIZE);
-
-            row.setAlignment(Pos.CENTER_LEFT);
-            row.getStyleClass().add("diff-line-row");
+        void start(BackgroundWork<T> work, Consumer<T> onSuccess, Consumer<Throwable> onError) {
+            cancel();
+            CancellationToken token = new CancellationToken();
+            Task<T> task = new Task<>() {
+                @Override
+                protected T call() throws Exception {
+                    return work.run(token);
+                }
+            };
+            task.setOnSucceeded(e -> {
+                if (activeTask != task) {
+                    return;
+                }
+                clearActive();
+                onSuccess.accept(task.getValue());
+            });
+            task.setOnFailed(e -> {
+                if (activeTask != task) {
+                    return;
+                }
+                clearActive();
+                Throwable error = task.getException();
+                if (error instanceof GitException gitError && gitError.kind() == GitException.Kind.CANCELLED) {
+                    return;
+                }
+                onError.accept(error);
+            });
+            activeToken = token;
+            activeTask = task;
+            executor.execute(task);
         }
 
-        private static void configureGutter(Label label, double width) {
-            label.setMinWidth(width);
-            label.setPrefWidth(width);
-            label.setMaxWidth(width);
-            label.setAlignment(Pos.CENTER_RIGHT);
-            label.getStyleClass().addAll("mono", "diff-gutter");
+        void cancel() {
+            if (activeToken != null) {
+                activeToken.cancel();
+            }
+            if (activeTask != null) {
+                activeTask.cancel();
+            }
+            clearActive();
         }
 
-        @Override
-        protected void updateItem(DiffLine line, boolean empty) {
-            super.updateItem(line, empty);
-            getStyleClass().removeAll(ROW_STYLE_CLASSES);
-            if (empty || line == null) {
-                setGraphic(null);
-                setTooltip(null);
-                return;
-            }
-            oldLineLabel.setText(line.oldLine() == null ? "" : Integer.toString(line.oldLine()));
-            newLineLabel.setText(line.newLine() == null ? "" : Integer.toString(line.newLine()));
-
-            switch (line.kind()) {
-                case HUNK_HEADER -> {
-                    getStyleClass().add("diff-line-hunk");
-                    markerLabel.setText("");
-                    textLabel.setText(line.text());
-                    setTooltip(null);
-                }
-                case ADDITION -> {
-                    getStyleClass().add("diff-line-add");
-                    markerLabel.setText("+");
-                    textLabel.setText(line.text());
-                    setTooltip(null);
-                }
-                case DELETION -> {
-                    getStyleClass().add("diff-line-del");
-                    markerLabel.setText("-");
-                    textLabel.setText(line.text());
-                    setTooltip(null);
-                }
-                case CONTEXT -> {
-                    getStyleClass().add("diff-line-context");
-                    markerLabel.setText(" ");
-                    textLabel.setText(line.text());
-                    setTooltip(null);
-                }
-                case NOTE -> {
-                    getStyleClass().add("diff-line-note");
-                    markerLabel.setText("");
-                    textLabel.setText("文件末尾没有换行符（" + line.text() + "）");
-                    setTooltip(tooltip(line.text()));
-                }
-            }
-            setGraphic(row);
+        private void clearActive() {
+            activeToken = null;
+            activeTask = null;
         }
     }
 }

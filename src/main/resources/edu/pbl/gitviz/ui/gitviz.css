@@ -3,12 +3,22 @@
 .root {
     -gv-text: #1f2328;
     -gv-muted: #656d76;
+    -gv-gutter-text: #6e7781;
     -gv-border: #d0d7de;
     -gv-surface: #f6f8fa;
     -gv-card: #ffffff;
     -gv-accent: #0969da;
+    -gv-info: #0550ae;
+    -gv-info-bg: #ddf4ff;
+    -gv-info-border: #b6e3ff;
     -gv-addition: #1a7f37;
+    -gv-add-bg: #dafbe1;
+    -gv-add-border: #aceebb;
+    -gv-add-gutter-bg: #ccffd8;
     -gv-deletion: #cf222e;
+    -gv-del-bg: #ffebe9;
+    -gv-del-border: #ffcecb;
+    -gv-del-gutter-bg: #ffd7d5;
     -gv-overlay: rgba(255, 255, 255, 0.75);
 
     -fx-font-size: 14px;
@@ -189,8 +199,8 @@
 }
 
 .merge-badge {
-    -fx-background-color: #ddf4ff;
-    -fx-text-fill: #0969da;
+    -fx-background-color: -gv-info-bg;
+    -fx-text-fill: -gv-accent;
     -fx-background-radius: 4;
     -fx-padding: 1 6;
     -fx-font-size: 12px;
@@ -277,23 +287,23 @@
 
 .change-type-a {
     -fx-text-fill: -gv-addition;
-    -fx-border-color: #aceebb;
-    -fx-background-color: #dafbe1;
+    -fx-border-color: -gv-add-border;
+    -fx-background-color: -gv-add-bg;
 }
 
 .change-type-d {
     -fx-text-fill: -gv-deletion;
-    -fx-border-color: #ffcecb;
-    -fx-background-color: #ffebe9;
+    -fx-border-color: -gv-del-border;
+    -fx-background-color: -gv-del-bg;
 }
 
 .change-type-m,
 .change-type-r,
 .change-type-c,
 .change-type-t {
-    -fx-text-fill: #0550ae;
-    -fx-border-color: #b6e3ff;
-    -fx-background-color: #ddf4ff;
+    -fx-text-fill: -gv-info;
+    -fx-border-color: -gv-info-border;
+    -fx-background-color: -gv-info-bg;
 }
 
 .binary-badge {
@@ -317,8 +327,8 @@
 }
 
 .merge-diff-notice {
-    -fx-background-color: #ddf4ff;
-    -fx-border-color: #b6e3ff;
+    -fx-background-color: -gv-info-bg;
+    -fx-border-color: -gv-info-border;
     -fx-border-radius: 6;
     -fx-background-radius: 6;
     -fx-padding: 6 10;
@@ -326,7 +336,7 @@
 
 .merge-diff-notice .label {
     -fx-font-size: 12px;
-    -fx-text-fill: #0550ae;
+    -fx-text-fill: -gv-info;
 }
 
 .diff-status-box {
@@ -346,13 +356,14 @@
 }
 
 .diff-lines-list .list-cell {
+    -gv-row-bg: -gv-card;
     -fx-padding: 1 8 1 0;
-    -fx-background-color: -gv-card;
+    -fx-background-color: -gv-row-bg;
 }
 
 .diff-gutter {
     -fx-font-size: 12px;
-    -fx-text-fill: #6e7781;
+    -fx-text-fill: -gv-gutter-text;
     -fx-padding: 0 6 0 4;
 }
 
@@ -362,60 +373,40 @@
 }
 
 .diff-lines-list .list-cell.diff-line-hunk {
-    -fx-background-color: #ddf4ff;
+    -gv-row-bg: -gv-info-bg;
 }
 
 .diff-lines-list .list-cell.diff-line-hunk .diff-code-text {
-    -fx-text-fill: #0550ae;
+    -fx-text-fill: -gv-info;
 }
 
 .diff-lines-list .list-cell.diff-line-add {
-    -fx-background-color: #dafbe1;
+    -gv-row-bg: -gv-add-bg;
 }
 
 .diff-lines-list .list-cell.diff-line-add .diff-gutter {
-    -fx-background-color: #ccffd8;
-    -fx-text-fill: #1a7f37;
+    -fx-background-color: -gv-add-gutter-bg;
+    -fx-text-fill: -gv-addition;
 }
 
 .diff-lines-list .list-cell.diff-line-del {
-    -fx-background-color: #ffebe9;
+    -gv-row-bg: -gv-del-bg;
 }
 
 .diff-lines-list .list-cell.diff-line-del .diff-gutter {
-    -fx-background-color: #ffd7d5;
-    -fx-text-fill: #cf222e;
+    -fx-background-color: -gv-del-gutter-bg;
+    -fx-text-fill: -gv-deletion;
 }
 
 .diff-lines-list .list-cell.diff-line-note {
-    -fx-background-color: -gv-surface;
+    -gv-row-bg: -gv-surface;
 }
 
 .diff-lines-list .list-cell.diff-line-note .diff-code-text {
     -fx-text-fill: -gv-muted;
 }
 
-.diff-lines-list .list-cell.diff-line-context:filled:selected {
-    -fx-background-color: -gv-card;
-    -fx-border-color: #0969da transparent #0969da transparent;
-}
-
-.diff-lines-list .list-cell.diff-line-hunk:filled:selected {
-    -fx-background-color: #ddf4ff;
-    -fx-border-color: #0969da transparent #0969da transparent;
-}
-
-.diff-lines-list .list-cell.diff-line-add:filled:selected {
-    -fx-background-color: #dafbe1;
-    -fx-border-color: #0969da transparent #0969da transparent;
-}
-
-.diff-lines-list .list-cell.diff-line-del:filled:selected {
-    -fx-background-color: #ffebe9;
-    -fx-border-color: #0969da transparent #0969da transparent;
-}
-
-.diff-lines-list .list-cell.diff-line-note:filled:selected {
-    -fx-background-color: -gv-surface;
-    -fx-border-color: #0969da transparent #0969da transparent;
+.diff-lines-list .list-cell:filled:selected {
+    -fx-background-color: -gv-row-bg;
+    -fx-border-color: -gv-accent transparent -gv-accent transparent;
 }
