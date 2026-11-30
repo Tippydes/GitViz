@@ -2,24 +2,33 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.TimeDisplay;
+import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
+import javafx.scene.control.skin.VirtualFlow;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /**
- * P3 提交历史页（§2.2.2）。本 ticket 只有提交列表的基础列：
- * 短哈希、提交说明、作者、提交时间、增删行，按作者时间倒序。
+ * P3 提交历史页（§2.2.2）。本页展示提交列表，并支持通过双击、回车或右键菜单进入 P5 提交详情与差异页（T08）。
  *
  * <p>TableView 只渲染可见的行，上万条提交也能流畅滚动。
  */
@@ -30,9 +39,15 @@ public final class HistoryView extends VBox {
     private final TableView<CommitRecord> table = new TableView<>();
     private final Label summaryLabel = new Label();
     private final ObservableValue<TimeDisplay> timeDisplay;
+    private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
 
-    public HistoryView(ObservableValue<TimeDisplay> timeDisplay) {
-        this.timeDisplay = timeDisplay;
+    private double savedScrollPosition;
+    private boolean hasSavedScroll;
+
+    public HistoryView(ObservableValue<TimeDisplay> timeDisplay,
+                       BiConsumer<CommitRecord, List<String>> onOpenDetail) {
+        this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
+        this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
         getStyleClass().add("history-view");
 
         Label title = new Label("提交列表");
@@ -50,11 +65,50 @@ public final class HistoryView extends VBox {
     }
 
     public void setCommits(List<CommitRecord> commits) {
+        hasSavedScroll = false;
+        savedScrollPosition = 0;
         table.setItems(FXCollections.observableArrayList(commits));
         summaryLabel.setText(commits.isEmpty() ? "" : "共 " + commits.size() + " 条，按提交时间倒序");
         if (!commits.isEmpty()) {
             table.scrollTo(0);
         }
+    }
+
+    /** 进入 P5 前记录当前列表滚动位置（T09）。 */
+    public void saveScrollPosition() {
+        if (table.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+            savedScrollPosition = flow.getPosition();
+            hasSavedScroll = true;
+        }
+    }
+
+    /**
+     * 从 P5 返回列表（T09）：恢复滚动位置；若最后查看的提交仍在当前列表中则选中它，
+     * 否则（如经父提交链接跳出筛选范围）只恢复滚动位置。
+     */
+    public void restoreAfterDetail(String lastViewedHash) {
+        if (lastViewedHash != null) {
+            for (CommitRecord commit : table.getItems()) {
+                if (commit.hash().equals(lastViewedHash)) {
+                    table.getSelectionModel().select(commit);
+                    break;
+                }
+            }
+        }
+        Platform.runLater(() -> {
+            if (hasSavedScroll && table.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+                flow.setPosition(savedScrollPosition);
+            }
+            table.requestFocus();
+        });
+    }
+
+    private void openDetail(CommitRecord commit) {
+        if (commit == null) {
+            return;
+        }
+        List<String> snapshotHashes = table.getItems().stream().map(CommitRecord::hash).toList();
+        onOpenDetail.accept(commit, snapshotHashes);
     }
 
     private void configureTable() {
@@ -94,6 +148,31 @@ public final class HistoryView extends VBox {
         table.setFixedCellSize(ROW_HEIGHT);
         table.setPlaceholder(new Label("没有可显示的提交"));
         table.getStyleClass().add("commit-table");
+        table.setRowFactory(tv -> createRow());
+        table.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER) {
+                CommitRecord selected = table.getSelectionModel().getSelectedItem();
+                if (selected != null) {
+                    event.consume();
+                    openDetail(selected);
+                }
+            }
+        });
+    }
+
+    private TableRow<CommitRecord> createRow() {
+        TableRow<CommitRecord> row = new TableRow<>();
+        MenuItem viewDiff = new MenuItem("查看差异");
+        viewDiff.setOnAction(event -> openDetail(row.getItem()));
+        ContextMenu menu = new ContextMenu(viewDiff);
+        row.contextMenuProperty().bind(
+                Bindings.when(row.emptyProperty()).then((ContextMenu) null).otherwise(menu));
+        row.setOnMouseClicked(event -> {
+            if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !row.isEmpty()) {
+                openDetail(row.getItem());
+            }
+        });
+        return row;
     }
 
     private static void sized(TableColumn<?, ?> column, double min, double pref, double max) {

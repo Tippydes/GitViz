@@ -80,3 +80,33 @@
 ### 自动化测试（TDD）
 - [FileChangeFormatTest.java](../../src/test/java/edu/pbl/gitviz/service/FileChangeFormatTest.java)：3 个用例（最后一级目录与文件名截取、重命名/复制的旧新路径展示、大小写不敏感子串过滤含旧路径与中文路径）。
 - 运行 `.\mvnw.cmd test "-Dtest=FileChangeFormatTest,CommitNavigationTest"`：编译 32 个主类与 16 个测试类无警告，7 个测试全部通过（0 失败）。
+
+---
+
+## 小任务 4：P3 入口、P5 往返状态恢复与快捷键集成
+
+### 完成内容
+1. **P3 提交列表入口与滚动位置/选中恢复（`HistoryView`）**
+   - 更新 [HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java)：
+     - 新增三种进入 P5 入口（T08）：双击非空提交行、选中行后按 `Enter`、右键非空行菜单 `查看差异`；进入时传入目标提交与当前表内可见提交的哈希列表快照；
+     - 进入 P5 前通过 `VirtualFlow.getPosition()` 保存滚动位置；返回列表（T09）时恢复滚动位置，若最后查看的提交仍在列表中则选中并聚焦列表，若不在（如经父提交链接跳出筛选范围）则仅恢复滚动位置。
+
+2. **工作区外壳替换与状态栏联动（`WorkspaceView`）**
+   - 更新 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)：
+     - 中央内容区使用 `StackPane` 托管 `HistoryView`（P3）与 `CommitDetailView`（P5），在工作区内原地切换而不销毁列表滚动现场；
+     - 在 P5 查看提交时同步更新状态栏为 `提交 <短哈希> · <N> 个文件 · 文本差异按需读取` 与 `Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表`；
+     - 在 P5 中点击左侧导航 `提交历史` 或按 `Ctrl+1` 时按 T09 返回 P3 并恢复现场；点击 `刷新`（`F5`）或 `首页` 时取消 P5 后台读取并清理详情状态，刷新成功后回到 P3。
+
+3. **主窗口全局快捷键（`MainWindow`）与回调扩展（`CommitDetailView`）**
+   - 更新 [CommitDetailView.java](../../src/main/java/edu/pbl/gitviz/ui/CommitDetailView.java) 增加 `onCommitShown` 回调，在上下条与父提交跳转时实时刷新状态栏摘要。
+   - 更新 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java)：当 P5 处于显示状态时绑定 `Esc`（返回列表）、`Alt+↑`（上一条）、`Alt+↓`（下一条）。
+
+### 测试与验证
+- 新增用例：在 [CommitNavigationTest.java](../../src/test/java/edu/pbl/gitviz/service/CommitNavigationTest.java) 补充单提交快照首尾按钮同时禁用的边界测试。
+- 全量测试：运行 `.\mvnw.cmd test`，共 129 个测试全部通过（0 失败，0 跳过）。
+- 界面手工走查要点（供运行 `.\mvnw.cmd javafx:run` 时核对）：
+  1. 在 P3 列表双击、`Enter`、右键“查看差异”进入 P5；
+  2. 验证顶部“返回列表”、面包屑“提交历史 › <短哈希>”、`Esc` 返回后滚动位置与选中行不变；
+  3. 验证 `Alt+↑ / Alt+↓` 及“上一条 / 下一条”在首尾处禁用，点父提交链接与“回到原快照提交”正常切换，浅克隆缺失父提交呈不可点击灰色提示；
+  4. 验证左栏过滤框按名称大小写不敏感匹配且不自动选中过滤后第一项；
+  5. 验证切换文件取消前序读取、红绿底色与双列行号、`@@` 块头行、合并提交顶部注明及二进制文件提示。

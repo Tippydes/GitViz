@@ -49,7 +49,9 @@ public final class MainWindow {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
         this.welcomeView = new WelcomeView(this::openRepository);
-        this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh);
+        this.workspaceView = new WorkspaceView(
+                context.timeDisplayProperty(), context.diffService(), context.backgroundExecutor(),
+                this::goHome, this::refresh);
         this.busyOverlay = createBusyOverlay();
 
         StackPane root = new StackPane(content, busyOverlay);
@@ -66,6 +68,21 @@ public final class MainWindow {
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F5), this::refresh);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DIGIT1, KeyCombination.SHORTCUT_DOWN),
                 workspaceView::showHistory);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
+            if (session != null && workspaceView.isCommitDetailVisible()) {
+                workspaceView.detailBack();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.UP, KeyCombination.ALT_DOWN), () -> {
+            if (session != null && workspaceView.isCommitDetailVisible()) {
+                workspaceView.detailPrevious();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DOWN, KeyCombination.ALT_DOWN), () -> {
+            if (session != null && workspaceView.isCommitDetailVisible()) {
+                workspaceView.detailNext();
+            }
+        });
 
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);

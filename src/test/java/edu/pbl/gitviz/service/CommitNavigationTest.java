@@ -95,4 +95,15 @@ class CommitNavigationTest {
         assertEquals(OUTSIDE, jumpedOut.currentHash());
         assertEquals(C3, jumpedOut.returnToSnapshot().currentHash());
     }
+
+    @Test
+    void singleCommitSnapshotDisablesBothPreviousAndNext() {
+        CommitNavigation onlyOne = CommitNavigation.open(C1, List.of(C1));
+
+        assertTrue(onlyOne.isInSnapshot());
+        assertEquals("第 1 / 1 条", onlyOne.positionText());
+        assertFalse(onlyOne.canPrevious());
+        assertFalse(onlyOne.canNext());
+        assertFalse(onlyOne.canReturnToSnapshot());
+    }
 }

@@ -47,6 +47,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /**
  * P5 提交详情与差异页（§2.2.4）：导航栏、提交信息头、变更文件列表及按需异步读取的统一差异区。
@@ -68,6 +69,7 @@ public final class CommitDetailView extends VBox {
     private final Executor backgroundExecutor;
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final Runnable onBack;
+    private final Consumer<CommitRecord> onCommitShown;
 
     // 导航栏控件
     private final Button backButton = new Button("‹ 返回列表");
@@ -108,11 +110,13 @@ public final class CommitDetailView extends VBox {
     public CommitDetailView(DiffService diffService,
                             Executor backgroundExecutor,
                             ObservableValue<TimeDisplay> timeDisplay,
-                            Runnable onBack) {
+                            Runnable onBack,
+                            Consumer<CommitRecord> onCommitShown) {
         this.diffService = Objects.requireNonNull(diffService, "diffService");
         this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onBack = Objects.requireNonNull(onBack, "onBack");
+        this.onCommitShown = Objects.requireNonNull(onCommitShown, "onCommitShown");
 
         getStyleClass().add("commit-detail-view");
 
@@ -335,6 +339,7 @@ public final class CommitDetailView extends VBox {
         renderHeaderMetadata(currentCommit);
         loadCommitBodyAsync(currentCommit);
         renderChangedFiles(currentCommit);
+        onCommitShown.accept(currentCommit);
     }
 
     private void updateNavControls() {
