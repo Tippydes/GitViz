@@ -133,6 +133,17 @@ public final class GitRunner {
         return run(workDir, command, in -> new String(in.readAllBytes(), StandardCharsets.UTF_8), token);
     }
 
+    /**
+     * 把标准输出整体读成原始字节，可取消。
+     *
+     * <p>需要判断输出究竟是不是 UTF-8 时用它：{@link #runText} 的 {@code new String(bytes, UTF_8)}
+     * 会把非法字节静默换成 U+FFFD，之后再也分不清"文件是 GBK"和"文件里本来就有 U+FFFD"。
+     */
+    public GitResult<byte[]> runBytes(Path workDir, GitCommand command, CancellationToken token)
+            throws GitException {
+        return run(workDir, command, InputStream::readAllBytes, token);
+    }
+
     /** 执行命令，不可取消。 */
     public <T> GitResult<T> run(Path workDir, GitCommand command, StdoutReader<T> reader) throws GitException {
         return run(workDir, command, reader, new CancellationToken());

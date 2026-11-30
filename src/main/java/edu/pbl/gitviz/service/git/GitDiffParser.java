@@ -28,6 +28,16 @@ public final class GitDiffParser {
      * 若 {@code change.binary()} 为 true，直接返回二进制标记，不解析文本内容。
      */
     public static FileDiff parse(FileChange change, String rawDiff) {
+        return parse(change, rawDiff, false, false);
+    }
+
+    /**
+     * 同 {@link #parse(FileChange, String)}，并可带上本次读取的两个附加信息。
+     *
+     * @param ignoreWhitespace 本次是否用 {@code -w} 读取；仅在"确实没有差异"的提示里区分原因
+     * @param nonUtf8          原始输出是否不是有效的 UTF-8
+     */
+    public static FileDiff parse(FileChange change, String rawDiff, boolean ignoreWhitespace, boolean nonUtf8) {
         Objects.requireNonNull(change, "change");
         Objects.requireNonNull(rawDiff, "rawDiff");
         if (change.binary()) {
@@ -97,9 +107,10 @@ public final class GitDiffParser {
         }
 
         if (!parsedLines.isEmpty()) {
-            return FileDiff.text(change, parsedLines);
+            return FileDiff.text(change, parsedLines, nonUtf8);
         }
-        return FileDiff.noTextDiff(change, emptyNoticeFor(change.changeType(), sawModeChange));
+        return FileDiff.noTextDiff(change, emptyNoticeFor(change.changeType(), sawModeChange, ignoreWhitespace),
+                nonUtf8);
     }
 
     /**
@@ -125,14 +136,16 @@ public final class GitDiffParser {
                 || line.equals("GIT binary patch");
     }
 
-    private static String emptyNoticeFor(ChangeType changeType, boolean sawModeChange) {
+    private static String emptyNoticeFor(ChangeType changeType, boolean sawModeChange, boolean ignoreWhitespace) {
         return switch (changeType) {
             case R -> "文件仅重命名，内容未改动";
             case C -> "文件复制，内容未改动";
             case A -> "新建空文件";
             case D -> "删除空文件";
             case T -> "文件类型发生变化，无文本差异";
-            case M -> sawModeChange ? "文件属性发生变化，内容未改动" : "没有文本内容差异";
+            case M -> sawModeChange
+                    ? "文件属性发生变化，内容未改动"
+                    : ignoreWhitespace ? "忽略空白后没有文本内容差异" : "没有文本内容差异";
         };
     }
 

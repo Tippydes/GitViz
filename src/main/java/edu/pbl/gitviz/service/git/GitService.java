@@ -2,6 +2,7 @@ package edu.pbl.gitviz.service.git;
 
 import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.model.FileDiff;
 import edu.pbl.gitviz.model.HeadInfo;
@@ -200,9 +201,22 @@ public final class GitService {
      */
     public FileDiff readFileDiff(Path repo, String commitHash, FileChange change, CancellationToken token)
             throws GitException {
+        return readFileDiff(repo, commitHash, change, DiffOptions.DEFAULTS, token);
+    }
+
+    /**
+     * 同 {@link #readFileDiff(Path, String, FileChange, CancellationToken)}，并按 {@code options}
+     * 传入 {@code -w}（忽略空白）与 {@code -U<n>}（上下文行数）。
+     *
+     * <p>输出按原始字节读入，再严格判断是否为合法 UTF-8：文件是 GBK 编码时
+     * {@link FileDiff#nonUtf8()} 为 true，界面据此提示，而文本仍按宽松解码尽力显示。
+     */
+    public FileDiff readFileDiff(Path repo, String commitHash, FileChange change, DiffOptions options,
+                                 CancellationToken token) throws GitException {
         Objects.requireNonNull(repo, "repo");
         requireRevision(commitHash, "commitHash");
         Objects.requireNonNull(change, "change");
+        Objects.requireNonNull(options, "options");
         Objects.requireNonNull(token, "token");
         if (change.binary()) {
             if (token.isCancelled()) {
@@ -210,26 +224,36 @@ public final class GitService {
             }
             return FileDiff.binary(change);
         }
-        List<String> args = buildDiffArgs(commitHash, change, true);
-        GitResult<String> result = runner.runText(repo, GitCommand.of("show", args), token).requireSuccess();
-        String stdout = result.stdout();
+        GitTextDecoder.Decoded decoded = readPatch(repo, buildDiffArgs(commitHash, change, options, true), token);
         // Linux JDK 17 在测试（-Dfile.encoding=GBK）下会用默认字符集编码命令行参数，导致含非 ASCII 的路径匹配不到；
         // 当路径含非 ASCII 字符且返回补丁未命中目标分段时（例如 ASCII ↔ 非 ASCII 重命名仅匹配到 ASCII 侧的整文件删/增），
         // 改读该提交完整补丁再按 UTF-8 路径精确匹配。
-        if (hasNonAsciiPath(change) && !GitDiffParser.hasTargetSection(change, stdout)) {
-            List<String> fullArgs = buildDiffArgs(commitHash, change, false);
-            stdout = runner.runText(repo, GitCommand.of("show", fullArgs), token).requireSuccess().stdout();
+        if (hasNonAsciiPath(change) && !GitDiffParser.hasTargetSection(change, decoded.text())) {
+            decoded = readPatch(repo, buildDiffArgs(commitHash, change, options, false), token);
         }
-        return GitDiffParser.parse(change, stdout);
+        return GitDiffParser.parse(change, decoded.text(), options.ignoreWhitespace(), decoded.nonUtf8());
     }
 
-    private static List<String> buildDiffArgs(String commitHash, FileChange change, boolean includePaths) {
-        List<String> args = new ArrayList<>(SHOW_DIFF_OPTIONS.size() + 5);
+    /** 读一次补丁，保留原始字节以判断编码（§2.2.4 ④）。 */
+    private GitTextDecoder.Decoded readPatch(Path repo, List<String> args, CancellationToken token)
+            throws GitException {
+        GitResult<byte[]> result = runner.runBytes(repo, GitCommand.of("show", args), token).requireSuccess();
+        return GitTextDecoder.decodeUtf8(result.stdout());
+    }
+
+    private static List<String> buildDiffArgs(String commitHash, FileChange change, DiffOptions options,
+                                              boolean includePaths) {
+        List<String> args = new ArrayList<>(SHOW_DIFF_OPTIONS.size() + 8);
         args.add(commitHash);
         args.addAll(SHOW_DIFF_OPTIONS);
         if (change.changeType() == ChangeType.C) {
             args.add("-C");
         }
+        if (options.ignoreWhitespace()) {
+            // 写成完整形式，和 -w 等价，但读代码时不必再查文档
+            args.add("--ignore-all-space");
+        }
+        args.add("-U" + options.contextLines());
         args.add("--");
         if (includePaths) {
             if (change.oldPath() != null) {

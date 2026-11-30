@@ -19,6 +19,9 @@
     -gv-del-bg: #ffebe9;
     -gv-del-border: #ffcecb;
     -gv-del-gutter-bg: #ffd7d5;
+    -gv-warning: #9a6700;
+    -gv-warning-bg: #fff8c5;
+    -gv-warning-border: #d4a72c;
     -gv-overlay: rgba(255, 255, 255, 0.75);
 
     -fx-font-size: 14px;
@@ -548,6 +551,44 @@
 
 .diff-lines-list .list-cell.diff-line-note .diff-code-text {
     -fx-text-fill: -gv-muted;
+}
+
+/* ---------- P5 差异选项、编码提示与大差异折叠 ---------- */
+
+.diff-option {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-option .box {
+    -fx-padding: 1 3 1 3;
+}
+
+.diff-option-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-context-combo {
+    -fx-font-size: 12px;
+    -fx-pref-width: 68px;
+}
+
+.diff-encoding-notice {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10;
+}
+
+.diff-encoding-notice .label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-warning;
+}
+
+.diff-fold-link {
+    -fx-font-size: 13px;
 }
 
 .diff-lines-list .list-cell:filled:selected {
