@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.RepositoryLoader;
 import edu.pbl.gitviz.service.RepositoryRegistry;
 import edu.pbl.gitviz.service.TimeDisplay;
@@ -8,6 +9,7 @@ import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.concurrent.Task;
 
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,13 +25,16 @@ public final class AppContext {
     private final GitService gitService;
     private final RepositoryRegistry registry;
     private final RepositoryLoader repositoryLoader;
+    private final DiffService diffService;
     private final ObjectProperty<TimeDisplay> timeDisplay = new SimpleObjectProperty<>(TimeDisplay.defaults());
     private final ExecutorService background;
 
-    private AppContext(GitService gitService, RepositoryRegistry registry, RepositoryLoader repositoryLoader) {
+    private AppContext(GitService gitService, RepositoryRegistry registry,
+                       RepositoryLoader repositoryLoader, DiffService diffService) {
         this.gitService = gitService;
         this.registry = registry;
         this.repositoryLoader = repositoryLoader;
+        this.diffService = diffService;
         AtomicInteger counter = new AtomicInteger();
         this.background = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "gitviz-background-" + counter.incrementAndGet());
@@ -42,7 +47,7 @@ public final class AppContext {
     public static AppContext createDefault() {
         GitService gitService = new GitService();
         RepositoryRegistry registry = RepositoryRegistry.openDefault();
-        return new AppContext(gitService, registry, registry.newLoader(gitService));
+        return new AppContext(gitService, registry, registry.newLoader(gitService), new DiffService(gitService));
     }
 
     public RepositoryRegistry registry() {
@@ -51,6 +56,10 @@ public final class AppContext {
 
     public RepositoryLoader repositoryLoader() {
         return repositoryLoader;
+    }
+
+    public DiffService diffService() {
+        return diffService;
     }
 
     /** 检测 Git 环境（启动时显示状态胶囊）用。只在后台线程调用。 */
@@ -69,6 +78,10 @@ public final class AppContext {
     /** 在后台线程运行任务；Task 的回调会回到 JavaFX 应用线程。 */
     public void runInBackground(Task<?> task) {
         background.execute(task);
+    }
+
+    public Executor backgroundExecutor() {
+        return background;
     }
 
     /** 退出：停止后台任务，并等排队中的写盘完成（最多 3 秒，T25）。 */

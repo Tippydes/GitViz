@@ -25,6 +25,26 @@ public final class FakeGit {
     }
 
     /**
+     * 启动后向同目录 {@code counterFileName} 追加一行记录，并把 {@code output} 原样打印到标准输出。
+     * 脚本内全部使用相对于脚本所在目录的路径（{@code %~dp0} / {@code dirname "$0"}），避免非 ASCII 临时路径编码失败。
+     */
+    public static Path countingOutput(Path dir, String counterFileName, String output) {
+        try {
+            Files.writeString(dir.resolve("fake-git-stdout.txt"), output, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return Platform.isWindows()
+                ? script(dir, "fake-git-count.cmd",
+                        "@echo off\r\necho call>>\"%~dp0" + counterFileName + "\"\r\n"
+                                + "type \"%~dp0fake-git-stdout.txt\"\r\n")
+                : script(dir, "fake-git-count.sh",
+                        "#!/bin/sh\ndir=\"$(dirname \"$0\")\"\n"
+                                + "echo call >> \"$dir/" + counterFileName + "\"\n"
+                                + "cat \"$dir/fake-git-stdout.txt\"\n");
+    }
+
+    /**
      * 执行 {@code --version} 时输出指定内容的假 git，用来模拟"版本过低"和无法识别的版本输出。
      * 内容只能是 ASCII（进程参数和环境变量在 Linux 上按默认字符集编码）。
      */

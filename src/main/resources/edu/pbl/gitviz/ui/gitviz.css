@@ -3,12 +3,22 @@
 .root {
     -gv-text: #1f2328;
     -gv-muted: #656d76;
+    -gv-gutter-text: #6e7781;
     -gv-border: #d0d7de;
     -gv-surface: #f6f8fa;
     -gv-card: #ffffff;
     -gv-accent: #0969da;
+    -gv-info: #0550ae;
+    -gv-info-bg: #ddf4ff;
+    -gv-info-border: #b6e3ff;
     -gv-addition: #1a7f37;
+    -gv-add-bg: #dafbe1;
+    -gv-add-border: #aceebb;
+    -gv-add-gutter-bg: #ccffd8;
     -gv-deletion: #cf222e;
+    -gv-del-bg: #ffebe9;
+    -gv-del-border: #ffcecb;
+    -gv-del-gutter-bg: #ffd7d5;
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -333,4 +343,257 @@
 .empty-state-title {
     -fx-font-size: 16px;
     -fx-font-weight: bold;
+}
+
+/* ---------- P5 提交详情与差异 ---------- */
+
+.mono {
+    -fx-font-family: "Monospaced";
+}
+
+.commit-detail-view {
+    -fx-padding: 14 16;
+    -fx-spacing: 12;
+    -fx-background-color: -gv-surface;
+}
+
+.commit-detail-nav {
+    -fx-padding: 0 0 2 0;
+}
+
+.breadcrumb-link,
+.parent-link {
+    -fx-padding: 0 2;
+    -fx-border-color: transparent;
+}
+
+.commit-detail-header {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-padding: 14 16;
+}
+
+.commit-detail-subject {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.commit-detail-meta .label {
+    -fx-font-size: 13px;
+}
+
+.merge-badge {
+    -fx-background-color: -gv-info-bg;
+    -fx-text-fill: -gv-accent;
+    -fx-background-radius: 4;
+    -fx-padding: 1 6;
+    -fx-font-size: 12px;
+}
+
+.copy-hash-button {
+    -fx-font-size: 11px;
+    -fx-padding: 2 8;
+}
+
+.commit-detail-body-box {
+    -fx-padding: 8 0 0 0;
+    -fx-border-color: -gv-border transparent transparent transparent;
+}
+
+.commit-detail-body {
+    -fx-text-fill: -gv-text;
+}
+
+.inline-error {
+    -fx-text-fill: -gv-deletion;
+}
+
+.commit-detail-split {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.commit-detail-split > .split-pane-divider {
+    -fx-background-color: transparent;
+    -fx-padding: 0 4;
+}
+
+.detail-card-pane {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-padding: 12;
+}
+
+.section-subtitle {
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.panel-header-bar {
+    -fx-padding: 0 0 2 0;
+}
+
+.changed-files-list {
+    -fx-background-color: transparent;
+    -fx-border-color: -gv-border transparent -gv-border transparent;
+}
+
+.changed-files-list .list-cell {
+    -fx-padding: 6 6;
+    -fx-background-color: transparent;
+}
+
+.changed-files-list .list-cell:filled:hover {
+    -fx-background-color: -gv-surface;
+}
+
+.changed-files-list .list-cell:filled:selected {
+    -fx-background-color: -gv-accent;
+    -fx-text-fill: white;
+}
+
+.changed-files-list .list-cell:filled:selected .label {
+    -fx-text-fill: white;
+}
+
+.change-badge {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-border-color: -gv-border;
+    -fx-padding: 1 4;
+    -fx-background-color: -gv-surface;
+    -fx-text-fill: -gv-text;
+}
+
+.change-type-a {
+    -fx-text-fill: -gv-addition;
+    -fx-border-color: -gv-add-border;
+    -fx-background-color: -gv-add-bg;
+}
+
+.change-type-d {
+    -fx-text-fill: -gv-deletion;
+    -fx-border-color: -gv-del-border;
+    -fx-background-color: -gv-del-bg;
+}
+
+.change-type-m,
+.change-type-r,
+.change-type-c,
+.change-type-t {
+    -fx-text-fill: -gv-info;
+    -fx-border-color: -gv-info-border;
+    -fx-background-color: -gv-info-bg;
+}
+
+.binary-badge {
+    -fx-font-size: 11px;
+    -fx-text-fill: -gv-muted;
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 1 7;
+}
+
+.file-legend {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-path-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: -gv-text;
+}
+
+.merge-diff-notice {
+    -fx-background-color: -gv-info-bg;
+    -fx-border-color: -gv-info-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10;
+}
+
+.merge-diff-notice .label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-info;
+}
+
+.diff-status-box {
+    -fx-padding: 24;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 6;
+    -fx-background-color: -gv-surface;
+    -fx-background-radius: 6;
+}
+
+.diff-lines-list {
+    -fx-background-color: -gv-card;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 0;
+}
+
+.diff-lines-list .list-cell {
+    -gv-row-bg: -gv-card;
+    -fx-padding: 1 8 1 0;
+    -fx-background-color: -gv-row-bg;
+}
+
+.diff-gutter {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-gutter-text;
+    -fx-padding: 0 6 0 4;
+}
+
+.diff-code-text {
+    -fx-font-size: 13px;
+    -fx-text-fill: -gv-text;
+}
+
+.diff-lines-list .list-cell.diff-line-hunk {
+    -gv-row-bg: -gv-info-bg;
+}
+
+.diff-lines-list .list-cell.diff-line-hunk .diff-code-text {
+    -fx-text-fill: -gv-info;
+}
+
+.diff-lines-list .list-cell.diff-line-add {
+    -gv-row-bg: -gv-add-bg;
+}
+
+.diff-lines-list .list-cell.diff-line-add .diff-gutter {
+    -fx-background-color: -gv-add-gutter-bg;
+    -fx-text-fill: -gv-addition;
+}
+
+.diff-lines-list .list-cell.diff-line-del {
+    -gv-row-bg: -gv-del-bg;
+}
+
+.diff-lines-list .list-cell.diff-line-del .diff-gutter {
+    -fx-background-color: -gv-del-gutter-bg;
+    -fx-text-fill: -gv-deletion;
+}
+
+.diff-lines-list .list-cell.diff-line-note {
+    -gv-row-bg: -gv-surface;
+}
+
+.diff-lines-list .list-cell.diff-line-note .diff-code-text {
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-lines-list .list-cell:filled:selected {
+    -fx-background-color: -gv-row-bg;
+    -fx-border-color: -gv-accent transparent -gv-accent transparent;
 }
