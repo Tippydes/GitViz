@@ -50,6 +50,18 @@ class GitRunnerTest {
     }
 
     @Test
+    void fixesTheLanguageSoGitMessagesStayEnglish() throws GitException {
+        // 错误类型按 stderr 的英文文本判定（§2.2.6 表 3）。中文 Windows 上 git 可能带中文翻译，
+        // 一旦翻译，"not a git repository" 就变成"不是仓库"，判定会全部落到"命令失败"
+        GitRunner runner = new GitRunner(FakeGit.echoingLanguage(temp).toString(),
+                Duration.ofSeconds(10), Map.of());
+
+        GitResult<String> result = runner.runText(null, GitCommand.of("--version"));
+
+        assertEquals("C", result.stdout().strip());
+    }
+
+    @Test
     void killsTheProcessTreeAndFailsWhenTheTimeoutIsExceeded() {
         Path fakeGit = FakeGit.sleeping(temp, 30);
         GitRunner runner = new GitRunner(fakeGit.toString(), Duration.ofMillis(500), Map.of());

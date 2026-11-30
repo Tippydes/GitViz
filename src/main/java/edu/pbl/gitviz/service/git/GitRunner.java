@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>只接受 {@link GitCommand}，因此只能执行只读白名单内的子命令；</li>
  *   <li>用参数列表调用，仓库路径通过 {@code -C} 作为独立参数传入，从不拼接成命令行字符串；</li>
  *   <li>每条命令都带 {@code -c i18n.logOutputEncoding=UTF-8}，输出一律按 UTF-8 解码；</li>
+ *   <li>固定 {@code LC_ALL=C}，git 的消息始终是英文，错误类型判定不随系统语言变化；</li>
  *   <li>单条命令超过超时时间（默认 60 秒）即终止整棵进程树，并以 {@link GitException.Kind#TIMED_OUT} 失败。</li>
  * </ul>
  */
@@ -71,12 +72,19 @@ public final class GitRunner {
     /**
      * {@code GIT_OPTIONAL_LOCKS=0}：读命令不顺手刷新并写回索引，保证被分析的仓库保持原样；
      * {@code GIT_TERMINAL_PROMPT=0}：任何情况下都不等待终端输入。
+     *
+     * <p>{@code LC_ALL=C} 与 {@code LANGUAGE=C}：错误类型靠 stderr 的英文文本判定（§2.2.6 表 3），
+     * 而 git 会按系统语言翻译这些消息（中文 Windows 上 npm 安装的 Git 常带中文翻译），一旦翻译，
+     * "不是 Git 仓库""权限不足"就全部落到"命令失败"，用户看到的是"仓库可能损坏"。两种语言变量都要固定：
+     * gettext 里 {@code LANGUAGE} 的优先级高于 {@code LC_ALL}。顺带让日期等格式不随 locale 变化。
      */
     private static final Map<String, String> FIXED_ENVIRONMENT = Map.of(
             "GIT_OPTIONAL_LOCKS", "0",
             "GIT_TERMINAL_PROMPT", "0",
             // refs/replace 会让 git log 显示被替换后的提交，不是仓库里实际记录的历史（实测）
-            "GIT_NO_REPLACE_OBJECTS", "1");
+            "GIT_NO_REPLACE_OBJECTS", "1",
+            "LC_ALL", "C",
+            "LANGUAGE", "C");
 
     private static final ScheduledThreadPoolExecutor WATCHDOG = createWatchdog();
 
@@ -101,6 +109,11 @@ public final class GitRunner {
         if (timeout.isNegative() || timeout.isZero()) {
             throw new IllegalArgumentException("timeout 必须为正: " + timeout);
         }
+    }
+
+    /** 正在使用的 git 可执行文件，用于显示版本状态。 */
+    public String executable() {
+        return executable;
     }
 
     /** 读取标准输出的方式；在调用线程上执行，可以边读边解析。 */

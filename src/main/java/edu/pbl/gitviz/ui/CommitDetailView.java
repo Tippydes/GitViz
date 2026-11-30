@@ -23,7 +23,6 @@ import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.SelectionMode;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
-import javafx.scene.control.TitledPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -613,11 +612,7 @@ public final class CommitDetailView extends VBox {
         errorLabel.getStyleClass().add("inline-error");
         errorLabel.setWrapText(true);
 
-        TitledPane pane = new TitledPane(
-                "技术详情（可复制）",
-                ErrorDialogs.createTechnicalDetailsArea(ErrorDialogs.technicalDetailsText(error), 5));
-        pane.setExpanded(false);
-        return new Node[]{errorLabel, pane};
+        return new Node[]{errorLabel, MessageDialog.technicalDetailsPane(MessageDialog.technicalDetailsText(error), 5, true)};
     }
 
     private void showBodyNode(Node node) {

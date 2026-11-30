@@ -65,6 +65,114 @@
     -fx-font-weight: bold;
 }
 
+/* Git 环境状态胶囊（P1 右上角，四种状态） */
+.git-pill {
+    -fx-padding: 4 10;
+    -fx-background-radius: 12;
+    -fx-font-size: 12px;
+    -fx-text-fill: white;
+}
+
+.git-pill.pill-checking {
+    -fx-background-color: #8c959f;
+}
+
+.git-pill.pill-ready {
+    -fx-background-color: -gv-addition;
+}
+
+.git-pill.pill-missing {
+    -fx-background-color: -gv-deletion;
+}
+
+.git-pill.pill-too-old {
+    -fx-background-color: #bc4c00;
+}
+
+/* 打开区的虚线框：接收拖入的文件夹 */
+.drop-zone {
+    -fx-background-color: -gv-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 8;
+    -fx-border-style: segments(6, 4) line-cap round;
+    -fx-padding: 24;
+}
+
+.drop-zone-active {
+    -fx-border-color: -gv-accent;
+    -fx-background-color: derive(-gv-accent, 92%);
+}
+
+.drop-zone-title {
+    -fx-font-size: 15px;
+}
+
+.drop-zone-hint {
+    -fx-text-fill: -gv-deletion;
+}
+
+/* P1 右侧：最近打开的仓库（§2.2.1 ③） */
+
+.recent-panel {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-padding: 16;
+}
+
+.recent-filter {
+    -fx-pref-width: 180;
+}
+
+.recent-list {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+}
+
+.recent-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 8 6;
+    -fx-border-color: transparent transparent -gv-border transparent;
+}
+
+.recent-list .list-cell:hover {
+    -fx-background-color: derive(-gv-surface, -2%);
+}
+
+.recent-name {
+    -fx-font-weight: bold;
+}
+
+.recent-path {
+    -fx-font-size: 12px;
+}
+
+.recent-meta {
+    -fx-font-size: 12px;
+}
+
+.recent-count {
+    -fx-font-size: 12px;
+}
+
+.welcome-footer {
+    -fx-padding: 12 0 0 0;
+}
+
+.footer-link {
+    -fx-padding: 0;
+    -fx-text-fill: -gv-accent;
+    -fx-underline: false;
+}
+
+.footer-link:hover {
+    -fx-underline: true;
+}
+
 /* ---------- 工作区外壳 ---------- */
 
 .workspace-toolbar {
@@ -147,7 +255,7 @@
     -fx-text-fill: white;
 }
 
-/* ---------- 读取中遮罩、错误详情 ---------- */
+/* ---------- 读取中遮罩、P9 消息提示 ---------- */
 
 .busy-overlay {
     -fx-background-color: -gv-overlay;
@@ -156,6 +264,42 @@
 .technical-details {
     -fx-font-family: "Monospaced";
     -fx-font-size: 12px;
+}
+
+.message-dialog {
+    -fx-padding: 12;
+}
+
+/* 图标：带底色的圆形，字色固定为白色，不随主题变化 */
+.dialog-icon {
+    -fx-min-width: 30;
+    -fx-min-height: 30;
+    -fx-max-width: 30;
+    -fx-max-height: 30;
+    -fx-background-radius: 15;
+    -fx-alignment: center;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+    -fx-font-size: 16px;
+}
+
+.dialog-icon-error {
+    -fx-background-color: -gv-deletion;
+}
+
+.dialog-icon-question {
+    -fx-background-color: -gv-accent;
+}
+
+.dialog-path {
+    -fx-font-family: "Monospaced";
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.empty-state-title {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
 }
 
 /* ---------- P5 提交详情与差异 ---------- */
