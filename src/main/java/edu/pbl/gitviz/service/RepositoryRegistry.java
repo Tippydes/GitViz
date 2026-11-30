@@ -1,11 +1,9 @@
 package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
-import edu.pbl.gitviz.persistence.PersistenceRuntime;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.GitService;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -37,7 +35,7 @@ public final class RepositoryRegistry implements AutoCloseable {
     public static RepositoryRegistry openDefault() {
         try {
             PersistenceService persistence = PersistenceService.openDefault();
-            return new RepositoryRegistry(persistence, true, loadOrEmpty(persistence.runtime()));
+            return new RepositoryRegistry(persistence, true, RepositoryStore.load(persistence.runtime()));
         } catch (AppAlreadyRunningException e) {
             throw new IllegalStateException("程序已在运行：" + e.dataDirectory(), e);
         }
@@ -46,26 +44,13 @@ public final class RepositoryRegistry implements AutoCloseable {
     /** 在共享的 {@link PersistenceService} 上打开仓库登记簿；关闭登记簿时不会关闭共享的生命周期。 */
     public static RepositoryRegistry open(PersistenceService persistence) {
         Objects.requireNonNull(persistence, "persistence");
-        return new RepositoryRegistry(persistence, false, loadOrEmpty(persistence.runtime()));
+        return new RepositoryRegistry(persistence, false, RepositoryStore.load(persistence.runtime()));
     }
 
     /** 独立打开（供单测使用）：内部创建并管理自己的 {@link PersistenceService}，关闭时一并释放锁与写线程。 */
     public static RepositoryRegistry open(Path dataRoot, Clock clock) throws AppAlreadyRunningException {
         PersistenceService persistence = PersistenceService.open(dataRoot, clock);
-        return new RepositoryRegistry(persistence, true, loadOrEmpty(persistence.runtime()));
-    }
-
-    private static RepositoryStore loadOrEmpty(PersistenceRuntime runtime) {
-        try {
-            return RepositoryStore.load(runtime);
-        } catch (IOException e) {
-            // 读不出来就让本次运行只用内存，绝不写盘：否则下一次打开仓库会覆写原文件，
-            // 还会把损坏内容复制成 .bak 顶掉原本完好的备份（完整恢复在下一小任务实现）
-            Path file = runtime.dataDirectory().repositoriesFile();
-            runtime.log().warn("无法读取 " + file, e);
-            System.err.println("无法读取 " + file + "：" + e.getMessage());
-            return RepositoryStore.unsaved(runtime);
-        }
+        return new RepositoryRegistry(persistence, true, RepositoryStore.load(persistence.runtime()));
     }
 
     /** 数据目录位置，用于 P1 底部显示（§2.2.1 ⑤）。 */

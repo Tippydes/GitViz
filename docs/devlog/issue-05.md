@@ -49,3 +49,33 @@
 - [RepositoryRegistryTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryRegistryTest.java)：7 个用例（补充不可写数据根目录只读启动、第二独立实例拒绝）；同步调整 [TestDataDirectory.java](../../src/test/java/edu/pbl/gitviz/service/TestDataDirectory.java) 与 [RepositoryLoaderTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryLoaderTest.java)（Windows 下 `app.lock` 持有系统级强制锁时快照仅校验其文件元数据）。
 - 双轴代码审查与整改：清理未使用的空/过度泛型方法（`PersistenceNotice.Kind` 未用枚举、`PersistenceRuntime.executor()`、`RepositoryStore.empty`/`unsaved` 旧重载），消除 `PersistenceService` 与超时常量重复，修正写入探测失败时释放锁的一致性，补充锁文件打开异常降级测试，并同步更新设计文档 §1.3 表 1。
 - 全量验证：运行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`），51 个主类与 26 个测试类编译无警告，198 个测试全部通过（0 失败，0 错误，0 跳过）。
+
+---
+
+## 小任务 2：通用 JSON 恢复、约束校验与版本迁移管道（并接入 `RepositoryStore`）
+
+### 完成内容
+1. **严格 JSON 树解析与字段校验工具（`JsonFieldReader`、`SchemaMigration`）**
+   - 新增 [JsonFieldReader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonFieldReader.java)：
+     - 使用 Gson 2.11 `Strictness.STRICT` 解析顶层 JSON 对象，拦截截断 JSON、尾随多余文本及非对象顶层值；
+     - 严格区分 JSON 原始类型与字符串强转（如拒绝将 `"14"`、小数或越界值当作整数，拒绝非布尔值强转）；
+     - 为设置类文件提供按字段回退默认值的辅助方法（`enumWithFallback`、`intInRangeWithFallback`、`stringWithFallback`、`booleanWithFallback`），同时为列表类文件提供按字段抛出异常供上层跳过的严格读取方法（`requireUuid`、`requireString`、`requireInt`、`requireBoolean`、`requireOffsetDateTime`、`requireEnumWithFallback`、`optionalUuidWithRepair`）。
+   - 新增 [SchemaMigration.java](../../src/main/java/edu/pbl/gitviz/persistence/SchemaMigration.java)：定义单步版本迁移函数接口（`v → v + 1`）。
+
+2. **通用 JSON 文档加载与恢复引擎（`JsonDocumentLoader`、`PersistenceNotice`）**
+   - 完善 [PersistenceNotice.java](../../src/main/java/edu/pbl/gitviz/model/PersistenceNotice.java)：补充 `HIGHER_SCHEMA_VERSION`（持续只读提醒）与 `RECOVERED_OR_REPAIRED`（损坏恢复/局部修复提醒），以及从备份恢复、备份亦损坏、部分记录跳过、设置修复与高版本只读等工厂方法。
+   - 新增 [JsonDocumentLoader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonDocumentLoader.java)：
+     - **损坏隔离与 `.bak` 恢复**：解析失败、非对象或 `schemaVersion` 非法时，将原文件改名为 `<文件名>.corrupt-<时间戳>` 保留（毫秒+序号防重名）→ 尝试按同一管道读取 `.bak`；恢复成功且非只读/非高版本时立即原子写回主文件（此时原文件已移走，不覆盖 `.bak`）；`.bak` 亦不可用时保持 `.bak` 原样不改名并回退默认值/空列表；
+     - **校验模式分支**：设置类仅重置出错字段并保留其余有效字段；列表类先将原文件复制为 `.corrupt-<时间戳>` 再跳过无效记录；未知枚举统一回退默认值；
+     - **`schemaVersion` 升降级**：版本较低时先复制原文件为 `<文件名>.v<旧版本号>.bak`，再逐级执行 `v → v+1` 迁移并写回；版本较高时尽力读取，本次运行禁止写回（`persistent = false`）并持续发出 `HIGHER_SCHEMA_VERSION` 提示。
+
+3. **接入 `RepositoryStore` 与 `RepositoryRegistry`**
+   - 更新 [RepositoryStore.java](../../src/main/java/edu/pbl/gitviz/persistence/RepositoryStore.java)：全面接入 `JsonDocumentLoader`，按 §3.4.3 表 11 校验每条仓库记录与 `repoId` / 规范化路径唯一性（仅 `lastActiveTab` 未知枚举与失效 `defaultPresetId` 修复为默认值，其余缺主键/类型错误/越界/重复记录均先备份 `.corrupt` 再跳过）；高版本只读状态下本次运行 `save()` 永不落盘。
+   - 更新 [RepositoryRegistry.java](../../src/main/java/edu/pbl/gitviz/service/RepositoryRegistry.java)：移除临时 `loadOrEmpty` 兜底，直接使用 `RepositoryStore.load(runtime)` 走完整恢复与校验路径。
+
+### 自动化测试（TDD）
+- [JsonDocumentLoaderTest.java](../../src/test/java/edu/pbl/gitviz/persistence/JsonDocumentLoaderTest.java)：6 个用例（截断 JSON 隔离并从 `.bak` 恢复且写回、主文件与 `.bak` 均损坏回退默认且保留原 `.bak`、设置类字段级修复并保留有效配置、构造 `v1 → v2 → v3` 逐级升级与 `.v1.bak` 留存、构造 `v2` 降级只读不写回与持久提示、尾随多余文本拦截与恢复）。
+- [RepositoryStoreTest.java](../../src/test/java/edu/pbl/gitviz/persistence/RepositoryStoreTest.java)：9 个用例（新增缺失 `repoId`/错误类型 `openCount`/重复主键/时间倒挂跳过并复制 `.corrupt` + `lastActiveTab` 与 `defaultPresetId` 修复验证；构造版本号升降级路径验证）。
+- [RepositoryRegistryTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryRegistryTest.java)：7 个用例（验证损坏的 `repositories.json` 隔离为 `.corrupt` 后从 `.bak` 恢复、无备份时隔离并回退空列表）。
+- 运行 `.\mvnw.cmd test "-Dtest=JsonDocumentLoaderTest,RepositoryStoreTest,RepositoryRegistryTest,PersistenceServiceTest"`：25 个测试全部通过（0 失败，编译 54 个主类与 27 个测试类无警告）。
+

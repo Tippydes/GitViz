@@ -1,7 +1,9 @@
 package edu.pbl.gitviz.persistence;
 
+import com.google.gson.JsonObject;
 import edu.pbl.gitviz.common.Platform;
 import edu.pbl.gitviz.model.ActiveTab;
+import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -19,10 +21,13 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RepositoryStoreTest {
@@ -168,6 +173,182 @@ class RepositoryStoreTest {
 
         assertTrue(store.findByPath(oldPath).isEmpty(), "旧路径不应再指向这条记录");
         assertEquals(newPath.toString(), store.findByPath(newPath).orElseThrow().path());
+    }
+
+    @Test
+    void skipsRecordMissingPrimaryKeyOrWrongTypeAfterCopyingCorruptSnapshotAndRepairsEnumAndPreset()
+            throws Exception {
+        Path dataRoot = temp.resolve("data-partial");
+        Files.createDirectories(dataRoot);
+        String validId = UUID.randomUUID().toString();
+        String validPath = temp.resolve("正常仓库").toString().replace("\\", "\\\\");
+        String secondPath = temp.resolve("枚举修复仓库").toString().replace("\\", "\\\\");
+        String secondId = UUID.randomUUID().toString();
+
+        String raw = """
+                {
+                  "schemaVersion": 1,
+                  "repositories": [
+                    {
+                      "path": "D:\\\\missing-id",
+                      "displayName": "缺主键",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "类型错误",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": "不是数字",
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "正常仓库",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 2,
+                      "lastCommitCount": 5,
+                      "pinned": true,
+                      "archived": false,
+                      "lastActiveTab": "UNKNOWN_TAB",
+                      "defaultPresetId": "invalid-uuid"
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "重复主键应被跳过",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "时间倒挂应被跳过",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-11-05T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    }
+                  ]
+                }
+                """.formatted(secondId, secondPath, validId, validPath,
+                validId, temp.resolve("另一个路径").toString().replace("\\", "\\\\"),
+                UUID.randomUUID().toString(), temp.resolve("倒挂路径").toString().replace("\\", "\\\\"));
+        Path file = new DataDirectory(dataRoot).repositoriesFile();
+        Files.writeString(file, raw, StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            RepositoryStore store = RepositoryStore.load(runtime);
+
+            assertEquals(1, store.records().size(), "应只跳过缺失主键或类型错误的记录，保留有效记录");
+            RepositoryRecord kept = store.records().get(0);
+            assertEquals(validId, kept.repoId());
+            assertEquals(ActiveTab.HISTORY, kept.lastActiveTab(), "未知枚举回退默认 HISTORY");
+            assertNull(kept.defaultPresetId(), "无效 defaultPresetId 修复为 null");
+
+            List<Path> corruptCopies = findCorruptCopies(dataRoot);
+            assertEquals(1, corruptCopies.size(), "跳过记录前必须先把原文件复制为 .corrupt-<时间戳>");
+            assertEquals(raw, Files.readString(corruptCopies.get(0), StandardCharsets.UTF_8));
+            assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, runtime.notices().get(0).kind());
+        }
+    }
+
+    @Test
+    void upgradesAndDowngradesRepositoryStoreWithConstructedSchemaVersions() throws Exception {
+        Path dataRoot = temp.resolve("data-version");
+        Files.createDirectories(dataRoot);
+        String id = UUID.randomUUID().toString();
+        String repoPath = temp.resolve("版本仓库").toString().replace("\\", "\\\\");
+        String v1Json = """
+                {
+                  "schemaVersion": 1,
+                  "repositories": [
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "版本仓库",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "STATS",
+                      "defaultPresetId": null
+                    }
+                  ]
+                }
+                """.formatted(id, repoPath);
+        Path file = new DataDirectory(dataRoot).repositoriesFile();
+        Files.writeString(file, v1Json, StandardCharsets.UTF_8);
+
+        Map<Integer, SchemaMigration> migrations = Map.of(1, doc -> {
+            JsonObject copy = doc.deepCopy();
+            copy.addProperty("migratedFromV1", true);
+            return copy;
+        });
+
+        // 升级路径：v1 -> v2，先复制 .v1.bak 再迁移并写回
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            RepositoryStore upgraded = RepositoryStore.load(runtime, 2, migrations);
+            assertTrue(runtime.awaitWrites(TIMEOUT));
+            assertEquals(1, upgraded.records().size());
+            assertTrue(Files.exists(file.resolveSibling("repositories.json.v1.bak")));
+            assertTrue(Files.readString(file, StandardCharsets.UTF_8).contains("\"schemaVersion\": 2"));
+        }
+
+        // 降级路径：当前支持 v1，读取 v2 文件时尽力读取，本次运行不写回且发出持久提示
+        String v2Disk = Files.readString(file, StandardCharsets.UTF_8);
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            RepositoryStore downgraded = RepositoryStore.load(runtime, 1, Map.of());
+            assertEquals(1, downgraded.records().size());
+            downgraded.commit(downgraded.prepareOpen(temp.resolve("新增不写回"), null, 1));
+            assertTrue(runtime.awaitWrites(TIMEOUT));
+
+            assertEquals(2, downgraded.records().size(), "内存中允许继续使用");
+            assertEquals(v2Disk, Files.readString(file, StandardCharsets.UTF_8), "高版本文件本次运行不能写回");
+            assertEquals(PersistenceNotice.Kind.HIGHER_SCHEMA_VERSION, runtime.notices().get(0).kind());
+            assertTrue(runtime.notices().get(0).persistent());
+        }
+    }
+
+    private static List<Path> findCorruptCopies(Path dir) throws IOException {
+        try (Stream<Path> entries = Files.list(dir)) {
+            return entries
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().startsWith("repositories.json.corrupt-"))
+                    .toList();
+        }
     }
 
     private PersistenceExecutor executor() {

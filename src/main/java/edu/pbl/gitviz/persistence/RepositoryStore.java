@@ -1,31 +1,34 @@
 package edu.pbl.gitviz.persistence;
 
-import com.google.gson.JsonParseException;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import edu.pbl.gitviz.common.Platform;
+import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.RepositoryRecord;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
  * repositories.json 的内存副本与写入（§3.4.3）。
  *
- * <p>启动时一次读入，之后所有查找都在内存中进行：按 {@code repoId} 和按路径比较键各建一个 HashMap
- * （§3.3.3 第 1 步）。仓库记录只在“打开成功”之后才 {@link #commit 提交}，所以校验失败或用户取消时
- * 不会新增也不会修改任何记录。
+ * <p>启动时经 {@link JsonDocumentLoader} 完成版本检查、损坏隔离与备份恢复、逐条字段校验，
+ * 之后所有查找都在内存中进行：按 {@code repoId} 和按路径比较键各建一个 HashMap（§3.3.3 第 1 步）。
+ * 仓库记录只在“打开成功”之后才 {@link #commit 提交}，所以校验失败或用户取消时不会新增也不会修改任何记录。
  *
  * <p>线程约定：{@link #commit} 与 {@link #records()} 只在 JavaFX 应用线程调用；
  * {@link #findByPath} 允许在后台线程打开仓库时调用（内部同步）。
@@ -35,83 +38,146 @@ public final class RepositoryStore {
     /** repositories.json 的顶层结构。 */
     static final class FileFormat {
 
-        int schemaVersion = GitVizJson.SCHEMA_VERSION;
-        List<RepositoryRecord> repositories = new ArrayList<>();
+        int schemaVersion;
+        List<RepositoryRecord> repositories;
+
+        FileFormat(int schemaVersion, List<RepositoryRecord> repositories) {
+            this.schemaVersion = schemaVersion;
+            this.repositories = repositories;
+        }
     }
 
     private final Consumer<String> writeSink;
     private final Clock clock;
+    private final int schemaVersion;
 
-    /** 是否允许写盘。读不出原文件或处于只读模式时为 false：本次运行的数据只在内存里，绝不覆盖用户文件与备份。 */
+    /** 是否允许写盘。只读模式或文件版本高于当前程序时为 false，绝不覆盖磁盘文件与备份。 */
     private final boolean persistent;
 
     private final List<RepositoryRecord> records = new ArrayList<>();
     private final Map<String, RepositoryRecord> byRepoId = new HashMap<>();
     private final Map<String, RepositoryRecord> byPathKey = new HashMap<>();
 
-    private RepositoryStore(Consumer<String> writeSink, Clock clock, boolean persistent) {
+    private RepositoryStore(Consumer<String> writeSink, Clock clock, int schemaVersion, boolean persistent) {
         this.writeSink = Objects.requireNonNull(writeSink, "writeSink");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.schemaVersion = schemaVersion;
         this.persistent = persistent;
     }
 
-    /**
-     * 读取共享运行时中的 repositories.json；文件不存在时视为空列表，只读模式下照常读取但不写盘。
-     *
-     * @throws IOException 文件存在但无法读取或解析
-     */
-    public static RepositoryStore load(PersistenceRuntime runtime) throws IOException {
+    /** 读取共享运行时中的 repositories.json，包含损坏恢复、备份回退、版本检查与逐条约束校验。 */
+    public static RepositoryStore load(PersistenceRuntime runtime) {
+        return load(runtime, GitVizJson.SCHEMA_VERSION, Map.of());
+    }
+
+    /** 供测试构造指定格式版本与迁移链验证升级和降级路径。 */
+    static RepositoryStore load(PersistenceRuntime runtime, int currentVersion,
+                                Map<Integer, SchemaMigration> migrations) {
         Objects.requireNonNull(runtime, "runtime");
-        DataDirectory data = runtime.dataDirectory();
-        return loadFrom(data,
-                content -> runtime.submitWrite(data.repositoriesFile(), content),
-                runtime.clock(),
-                !runtime.isReadOnly());
+        Path file = runtime.dataDirectory().repositoriesFile();
+        JsonDocumentLoader.LoadOutcome<List<RepositoryRecord>> outcome =
+                JsonDocumentLoader.load(runtime, documentSpec(file, currentVersion, migrations));
+        return buildStore(outcome, content -> runtime.submitWrite(file, content), runtime.clock());
     }
 
-    /**
-     * 读取数据目录中的 repositories.json；文件不存在时视为空列表（首次启动）。
-     *
-     * @throws IOException 文件存在但无法读取或解析
-     */
-    public static RepositoryStore load(DataDirectory data, PersistenceExecutor executor, Clock clock)
-            throws IOException {
+    /** 直接指定目录与写线程的便捷入口（供持久化层单测使用）。 */
+    public static RepositoryStore load(DataDirectory data, PersistenceExecutor executor, Clock clock) {
+        Objects.requireNonNull(data, "data");
         Objects.requireNonNull(executor, "executor");
-        return loadFrom(data, content -> executor.submit(data.repositoriesFile(), content), clock, true);
+        Objects.requireNonNull(clock, "clock");
+        Path file = data.repositoriesFile();
+        JsonDocumentLoader.LoadOutcome<List<RepositoryRecord>> outcome = JsonDocumentLoader.load(
+                clock, AppLog.disabled(), false, executor::submit, notice -> { },
+                documentSpec(file, GitVizJson.SCHEMA_VERSION, Map.of()));
+        return buildStore(outcome, content -> executor.submit(file, content), clock);
     }
 
-    private static RepositoryStore loadFrom(DataDirectory data, Consumer<String> writeSink, Clock clock,
-                                            boolean persistent) throws IOException {
-        RepositoryStore store = new RepositoryStore(writeSink, clock, persistent);
-        Path file = data.repositoriesFile();
-        if (!Files.exists(file)) {
-            return store;
-        }
-        FileFormat format;
-        try {
-            format = GitVizJson.fromJson(GitVizJson.readString(file), FileFormat.class);
-        } catch (JsonParseException | IllegalStateException e) {
-            throw new IOException("repositories.json 无法解析：" + file, e);
-        }
-        if (format.repositories != null) {
-            for (RepositoryRecord record : format.repositories) {
-                if (record != null) {
-                    store.add(record);
-                }
-            }
+    private static RepositoryStore buildStore(JsonDocumentLoader.LoadOutcome<List<RepositoryRecord>> outcome,
+                                              Consumer<String> writeSink, Clock clock) {
+        RepositoryStore store = new RepositoryStore(
+                writeSink, clock, outcome.loadedSchemaVersion(), outcome.persistent());
+        for (RepositoryRecord record : outcome.value()) {
+            store.add(record);
         }
         return store;
     }
 
-    /**
-     * 原文件读不出来时的内存存储：照常提供记录，但<b>永不写盘</b>。
-     *
-     * <p>这样程序仍能启动，又不会因为下一次打开仓库就覆写用户的 {@code repositories.json}，
-     * 也不会把损坏的内容复制成 {@code .bak} 顶掉原本完好的备份。
-     */
-    public static RepositoryStore unsaved(PersistenceRuntime runtime) {
-        Objects.requireNonNull(runtime, "runtime");
-        return new RepositoryStore(content -> { }, runtime.clock(), false);
+    private static JsonDocumentLoader.JsonDocumentSpec<List<RepositoryRecord>> documentSpec(
+            Path file, int currentVersion, Map<Integer, SchemaMigration> migrations) {
+        return new JsonDocumentLoader.JsonDocumentSpec<>(
+                file,
+                "仓库列表",
+                "空列表",
+                currentVersion,
+                migrations,
+                RepositoryStore::decodeRecords,
+                List::of,
+                records -> serialize(currentVersion, records),
+                JsonDocumentLoader.ValidationMode.LIST
+        );
+    }
+
+    private static String serialize(int schemaVersion, List<RepositoryRecord> records) {
+        return GitVizJson.toJson(new FileFormat(schemaVersion, new ArrayList<>(records)));
+    }
+
+    private static List<RepositoryRecord> decodeRecords(JsonObject root, JsonDocumentLoader.DecodeContext ctx) {
+        JsonElement reposEl = root.get("repositories");
+        if (reposEl == null || !reposEl.isJsonArray()) {
+            throw new IllegalStateException("repositories 必须是 JSON 数组");
+        }
+        JsonArray array = reposEl.getAsJsonArray();
+        List<RepositoryRecord> loaded = new ArrayList<>(array.size());
+        Set<String> seenIds = new HashSet<>();
+        Set<String> seenPathKeys = new HashSet<>();
+
+        for (int i = 0; i < array.size(); i++) {
+            JsonElement item = array.get(i);
+            if (!item.isJsonObject()) {
+                ctx.markRecordSkipped("第 " + i + " 条不是 JSON 对象");
+                continue;
+            }
+            try {
+                RepositoryRecord record = decodeRecord(item.getAsJsonObject(), ctx);
+                if (!seenIds.add(record.repoId())) {
+                    throw new IllegalArgumentException("重复 repoId: " + record.repoId());
+                }
+                String pathKey = pathKey(record.repoPath());
+                if (!seenPathKeys.add(pathKey)) {
+                    seenIds.remove(record.repoId());
+                    throw new IllegalArgumentException("重复路径: " + record.path());
+                }
+                loaded.add(record);
+            } catch (IllegalArgumentException e) {
+                ctx.markRecordSkipped("第 " + i + " 条无效（" + e.getMessage() + "）");
+            }
+        }
+        return List.copyOf(loaded);
+    }
+
+    private static RepositoryRecord decodeRecord(JsonObject obj, JsonDocumentLoader.DecodeContext ctx) {
+        String repoId = JsonFieldReader.requireUuid(obj, "repoId");
+        String path = JsonFieldReader.requireString(obj, "path", 1, RepositoryRecord.MAX_PATH_LENGTH);
+        // 先验证路径可解析，避免后续加载时崩溃
+        Path.of(path);
+        String displayName = JsonFieldReader.requireString(
+                obj, "displayName", 1, RepositoryRecord.MAX_DISPLAY_NAME_LENGTH);
+        String rootCommitHash = JsonFieldReader.optionalString(obj, "rootCommitHash", 64);
+        OffsetDateTime firstOpenedAt = JsonFieldReader.requireOffsetDateTime(obj, "firstOpenedAt");
+        OffsetDateTime lastOpenedAt = JsonFieldReader.requireOffsetDateTime(obj, "lastOpenedAt");
+        int openCount = JsonFieldReader.requireInt(obj, "openCount", 1, Integer.MAX_VALUE);
+        int lastCommitCount = JsonFieldReader.requireInt(obj, "lastCommitCount", 0, Integer.MAX_VALUE);
+        boolean pinned = JsonFieldReader.requireBoolean(obj, "pinned");
+        boolean archived = JsonFieldReader.requireBoolean(obj, "archived");
+        ActiveTab lastActiveTab = JsonFieldReader.requireEnumWithFallback(
+                obj, "lastActiveTab", ActiveTab.class, ActiveTab.HISTORY,
+                reason -> ctx.markFieldRepaired("lastActiveTab " + reason));
+        String defaultPresetId = JsonFieldReader.optionalUuidWithRepair(
+                obj, "defaultPresetId",
+                reason -> ctx.markFieldRepaired("defaultPresetId " + reason));
+
+        return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
+                openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
     /** 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。 */
@@ -181,15 +247,13 @@ public final class RepositoryStore {
     /**
      * 把内存中的完整数据序列化成字符串快照，交给写线程整文件重写。在调用线程（JavaFX 应用线程）上序列化。
      *
-     * <p>由 {@link #unsaved} 创建时直接返回：原文件读不出来，写下去只会覆盖用户数据与备份。
+     * <p>只读模式或文件版本高于当前程序时直接返回，绝不覆写磁盘上的高版本字段或用户数据。
      */
     public synchronized void save() {
         if (!persistent) {
             return;
         }
-        FileFormat format = new FileFormat();
-        format.repositories = new ArrayList<>(records);
-        writeSink.accept(GitVizJson.toJson(format));
+        writeSink.accept(serialize(schemaVersion, records));
     }
 
     /** 路径比较键：绝对化、规范化；Windows 下再转小写（路径不区分大小写）。 */

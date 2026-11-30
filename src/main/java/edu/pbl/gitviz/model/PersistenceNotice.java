@@ -26,6 +26,10 @@ public record PersistenceNotice(
     public enum Kind {
         /** 数据目录不可写，程序处于只读模式（持续警告）。 */
         READ_ONLY_MODE,
+        /** 文件格式版本高于当前程序，只读不写回（持续警告）。 */
+        HIGHER_SCHEMA_VERSION,
+        /** 数据文件损坏后已从备份恢复、跳过异常记录或回退默认。 */
+        RECOVERED_OR_REPAIRED,
         /** 运行期写盘失败，修改暂存内存中。 */
         WRITE_FAILED
     }
@@ -52,6 +56,74 @@ public record PersistenceNotice(
                 tech);
     }
 
+    /** JSON 解析或顶层结构损坏，已隔离原文件并从 .bak 恢复成功。 */
+    public static PersistenceNotice recoveredFromBackup(String displayName, String corruptFileName) {
+        String label = nonBlank(displayName, "数据");
+        String quarantined = nonBlank(corruptFileName, "损坏副本");
+        return new PersistenceNotice(
+                Kind.RECOVERED_OR_REPAIRED,
+                label + "文件已损坏，已从备份恢复",
+                "原文件已改名保留为 " + quarantined + "，程序已从 .bak 备份自动恢复数据。",
+                false,
+                true,
+                null);
+    }
+
+    /** 主文件损坏且无可用备份（或备份也损坏），已回退为默认值或空列表。 */
+    public static PersistenceNotice corruptWithoutBackup(String displayName, String corruptFileName,
+                                                         String fallbackDescription, boolean backupAlsoCorrupt) {
+        String label = nonBlank(displayName, "数据");
+        String fallback = nonBlank(fallbackDescription, "默认值");
+        String summary = backupAlsoCorrupt
+                ? label + "文件及备份均已损坏，已使用" + fallback
+                : label + "文件已损坏且无可用备份，已使用" + fallback;
+        String detail = corruptFileName == null || corruptFileName.isBlank()
+                ? "无法读取原文件，程序已回退为" + fallback + "以继续启动。"
+                : "损坏的原文件已保留为 " + corruptFileName + "，程序已使用" + fallback + "启动。";
+        return new PersistenceNotice(Kind.RECOVERED_OR_REPAIRED, summary, detail, false, true, null);
+    }
+
+    /** 列表类文件中部分记录缺少主键、类型错误或约束无效：已复制原文件为 .corrupt 并跳过坏记录。 */
+    public static PersistenceNotice partialRecordsSkipped(String displayName, int skippedCount, String backupCopyName) {
+        String label = nonBlank(displayName, "数据");
+        String copyHint = backupCopyName == null || backupCopyName.isBlank()
+                ? "异常记录已被跳过"
+                : "原文件已备份为 " + backupCopyName;
+        return new PersistenceNotice(
+                Kind.RECOVERED_OR_REPAIRED,
+                label + "中跳过 " + skippedCount + " 条无效记录",
+                copyHint + "，其余有效记录仍可正常使用。",
+                false,
+                true,
+                null);
+    }
+
+    /** 设置类文件中部分字段校验失败：仅失效字段恢复默认，其余字段保留。 */
+    public static PersistenceNotice settingsRepaired(String displayName, int repairedCount) {
+        String label = nonBlank(displayName, "设置");
+        return new PersistenceNotice(
+                Kind.RECOVERED_OR_REPAIRED,
+                label + "文件中 " + repairedCount + " 项无效配置已恢复默认值",
+                "其余有效配置已保留；如需永久生效请检查数据目录中的配置文件。",
+                false,
+                true,
+                null);
+    }
+
+    /** 文件 schemaVersion 高于当前程序支持的格式版本：尽力读取并禁止本次写回。 */
+    public static PersistenceNotice higherSchemaVersion(String displayName, String fileName,
+                                                        int fileVersion, int supportedVersion) {
+        String label = nonBlank(displayName, "数据");
+        return new PersistenceNotice(
+                Kind.HIGHER_SCHEMA_VERSION,
+                label + "文件来自更新版本的程序，已只读加载",
+                fileName + " 的格式版本（v" + fileVersion + "）高于当前程序支持的版本（v" + supportedVersion
+                        + "），为避免覆盖新版字段，本次运行不会写回该文件。",
+                true,
+                true,
+                "文件：" + fileName + "\n文件版本：v" + fileVersion + "，支持版本：v" + supportedVersion);
+    }
+
     /** 运行期写盘失败的非崩溃提示。 */
     public static PersistenceNotice writeFailed(Throwable cause) {
         return new PersistenceNotice(
@@ -61,5 +133,9 @@ public record PersistenceNotice(
                 false,
                 true,
                 cause == null ? null : cause.toString());
+    }
+
+    private static String nonBlank(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
     }
 }

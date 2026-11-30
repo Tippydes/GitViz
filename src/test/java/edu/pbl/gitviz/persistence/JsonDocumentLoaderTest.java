@@ -1,0 +1,263 @@
+package edu.pbl.gitviz.persistence;
+
+import com.google.gson.JsonObject;
+import edu.pbl.gitviz.model.PersistenceNotice;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class JsonDocumentLoaderTest {
+
+    private static final Clock CLOCK =
+            Clock.fixed(Instant.parse("2026-11-30T09:30:00Z"), ZoneId.of("Asia/Shanghai"));
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+
+    @TempDir
+    Path temp;
+
+    enum SampleTheme {
+        LIGHT, DARK, SYSTEM
+    }
+
+    record SampleSettings(int schemaVersion, SampleTheme theme, int fontSize, String label) {
+        static SampleSettings defaults() {
+            return new SampleSettings(1, SampleTheme.SYSTEM, 14, "默认");
+        }
+    }
+
+    @Test
+    void quarantinesTruncatedJsonAndRestoresFromBackupAndWritesBack() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path file = dataRoot.resolve("settings.json");
+        Path backup = AtomicFileWriter.backupFileFor(file);
+        Files.createDirectories(dataRoot);
+
+        String validBackup = "{\"schemaVersion\":1,\"theme\":\"DARK\",\"fontSize\":16,\"label\":\"中文配置\"}";
+        String brokenMain = "{\"schemaVersion\":1,\"theme\":\"DARK\",";
+        Files.writeString(file, brokenMain, StandardCharsets.UTF_8);
+        Files.writeString(backup, validBackup, StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            JsonDocumentLoader.LoadOutcome<SampleSettings> outcome =
+                    JsonDocumentLoader.load(runtime, settingsSpec(file, 1, Map.of()));
+            assertTrue(runtime.awaitWrites(TIMEOUT));
+
+            assertEquals(new SampleSettings(1, SampleTheme.DARK, 16, "中文配置"), outcome.value());
+            assertTrue(outcome.persistent());
+
+            List<Path> quarantined = findFilesMatching(dataRoot, "settings.json.corrupt-");
+            assertEquals(1, quarantined.size(), "损坏的原文件必须改名为 .corrupt-<时间戳> 保留");
+            assertEquals(brokenMain, Files.readString(quarantined.get(0), StandardCharsets.UTF_8));
+
+            // 恢复成功后立即写回主文件，下次启动不再重复提示恢复
+            String rewritten = Files.readString(file, StandardCharsets.UTF_8);
+            assertTrue(rewritten.contains("\"theme\": \"DARK\""));
+            assertEquals(1, runtime.notices().size());
+            assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, runtime.notices().get(0).kind());
+            assertTrue(runtime.notices().get(0).summary().contains("已从备份恢复"));
+            assertTrue(runtime.notices().get(0).offerOpenDataDirectory());
+        }
+    }
+
+    @Test
+    void fallsBackToDefaultsWhenBothMainAndBackupAreCorruptWithoutRenamingBackup() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path file = dataRoot.resolve("settings.json");
+        Path backup = AtomicFileWriter.backupFileFor(file);
+        Files.createDirectories(dataRoot);
+
+        Files.writeString(file, "{ 坏掉的主文件", StandardCharsets.UTF_8);
+        Files.writeString(backup, "{ 坏掉的备份", StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            JsonDocumentLoader.LoadOutcome<SampleSettings> outcome =
+                    JsonDocumentLoader.load(runtime, settingsSpec(file, 1, Map.of()));
+
+            assertEquals(SampleSettings.defaults(), outcome.value());
+            assertEquals(1, findFilesMatching(dataRoot, "settings.json.corrupt-").size());
+            assertEquals("{ 坏掉的备份", Files.readString(backup, StandardCharsets.UTF_8),
+                    "损坏的 .bak 保持原样不额外改名");
+            assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, runtime.notices().get(0).kind());
+        }
+    }
+
+    @Test
+    void settingsStyleValidationResetsOnlyInvalidFieldsAndKeepsValidOnes() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path file = dataRoot.resolve("settings.json");
+        Files.createDirectories(dataRoot);
+
+        // fontSize 超出范围（99，合法 12..20）、theme 为未知枚举值；label 与其余字段有效
+        String partialBad = """
+                {
+                  "schemaVersion": 1,
+                  "theme": "NEON",
+                  "fontSize": 99,
+                  "label": "保留的有效标题"
+                }
+                """;
+        Files.writeString(file, partialBad, StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            JsonDocumentLoader.LoadOutcome<SampleSettings> outcome =
+                    JsonDocumentLoader.load(runtime, settingsSpec(file, 1, Map.of()));
+
+            assertEquals(SampleTheme.SYSTEM, outcome.value().theme(), "未知枚举应回退默认值");
+            assertEquals(14, outcome.value().fontSize(), "超界字段应恢复默认值");
+            assertEquals("保留的有效标题", outcome.value().label(), "有效字段必须保留");
+            assertTrue(outcome.persistent());
+            assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, runtime.notices().get(0).kind());
+        }
+    }
+
+    @Test
+    void lowerSchemaVersionCopiesVersionBackupMigratesStepByStepAndWritesBack() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path file = dataRoot.resolve("settings.json");
+        Files.createDirectories(dataRoot);
+
+        String v1Content = "{\"schemaVersion\":1,\"theme\":\"LIGHT\",\"fontSize\":15,\"oldLabel\":\"v1文本\"}";
+        Files.writeString(file, v1Content, StandardCharsets.UTF_8);
+
+        Map<Integer, SchemaMigration> migrations = Map.of(
+                1, obj -> {
+                    JsonObject copy = obj.deepCopy();
+                    copy.addProperty("label", copy.get("oldLabel").getAsString() + "-m2");
+                    copy.remove("oldLabel");
+                    return copy;
+                },
+                2, obj -> {
+                    JsonObject copy = obj.deepCopy();
+                    copy.addProperty("label", copy.get("label").getAsString() + "-m3");
+                    return copy;
+                }
+        );
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            JsonDocumentLoader.LoadOutcome<SampleSettings> outcome =
+                    JsonDocumentLoader.load(runtime, settingsSpec(file, 3, migrations));
+            assertTrue(runtime.awaitWrites(TIMEOUT));
+
+            assertEquals(3, outcome.loadedSchemaVersion());
+            assertEquals("v1文本-m2-m3", outcome.value().label(), "应逐级执行 v1->v2->v3 迁移");
+            assertTrue(outcome.persistent());
+
+            Path versionBackup = file.resolveSibling("settings.json.v1.bak");
+            assertTrue(Files.exists(versionBackup), "低版本迁移前必须复制为 .v<旧版本号>.bak");
+            assertEquals(v1Content, Files.readString(versionBackup, StandardCharsets.UTF_8));
+
+            String upgraded = Files.readString(file, StandardCharsets.UTF_8);
+            assertTrue(upgraded.contains("\"schemaVersion\": 3"), "迁移结果应写回主文件");
+            assertTrue(upgraded.contains("v1文本-m2-m3"));
+        }
+    }
+
+    @Test
+    void higherSchemaVersionReadsBestEffortDisablesWriteBackAndEmitsPersistentNotice() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path file = dataRoot.resolve("settings.json");
+        Files.createDirectories(dataRoot);
+
+        String newerVersion = """
+                {
+                  "schemaVersion": 2,
+                  "theme": "DARK",
+                  "fontSize": 18,
+                  "label": "新版保留",
+                  "futureSetting": true
+                }
+                """;
+        Files.writeString(file, newerVersion, StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            JsonDocumentLoader.LoadOutcome<SampleSettings> outcome =
+                    JsonDocumentLoader.load(runtime, settingsSpec(file, 1, Map.of()));
+            assertTrue(runtime.awaitWrites(TIMEOUT));
+
+            assertFalse(outcome.persistent(), "高版本文件本次运行不能写回，以免覆盖新版本字段");
+            assertEquals(SampleTheme.DARK, outcome.value().theme());
+            assertEquals(18, outcome.value().fontSize());
+            assertEquals("新版保留", outcome.value().label());
+            assertEquals(newerVersion, Files.readString(file, StandardCharsets.UTF_8));
+
+            assertEquals(1, runtime.notices().size());
+            PersistenceNotice notice = runtime.notices().get(0);
+            assertEquals(PersistenceNotice.Kind.HIGHER_SCHEMA_VERSION, notice.kind());
+            assertTrue(notice.persistent());
+            assertTrue(notice.offerOpenDataDirectory());
+        }
+    }
+
+    @Test
+    void rejectsNonObjectOrTrailingTokensAsCorruptAndRecoversFromBackup() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path file = dataRoot.resolve("settings.json");
+        Path backup = AtomicFileWriter.backupFileFor(file);
+        Files.createDirectories(dataRoot);
+
+        Files.writeString(file, "{\"schemaVersion\":1,\"theme\":\"LIGHT\",\"fontSize\":14,\"label\":\"ok\"} extra",
+                StandardCharsets.UTF_8);
+        Files.writeString(backup, "{\"schemaVersion\":1,\"theme\":\"DARK\",\"fontSize\":15,\"label\":\"备份\"}",
+                StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            JsonDocumentLoader.LoadOutcome<SampleSettings> outcome =
+                    JsonDocumentLoader.load(runtime, settingsSpec(file, 1, Map.of()));
+            assertTrue(runtime.awaitWrites(TIMEOUT));
+
+            assertEquals("备份", outcome.value().label());
+            assertEquals(1, findFilesMatching(dataRoot, "settings.json.corrupt-").size());
+        }
+    }
+
+    private static JsonDocumentLoader.JsonDocumentSpec<SampleSettings> settingsSpec(
+            Path file, int currentVersion, Map<Integer, SchemaMigration> migrations) {
+        return new JsonDocumentLoader.JsonDocumentSpec<>(
+                file,
+                "设置",
+                "默认设置",
+                currentVersion,
+                migrations,
+                (root, ctx) -> {
+                    SampleSettings defaults = SampleSettings.defaults();
+                    SampleTheme theme = JsonFieldReader.enumWithFallback(
+                            root, "theme", SampleTheme.class, defaults.theme(),
+                            reason -> ctx.markFieldRepaired("theme: " + reason));
+                    int fontSize = JsonFieldReader.intInRangeWithFallback(
+                            root, "fontSize", 12, 20, defaults.fontSize(),
+                            reason -> ctx.markFieldRepaired("fontSize: " + reason));
+                    String label = JsonFieldReader.stringWithFallback(
+                            root, "label", 1, 50, defaults.label(),
+                            reason -> ctx.markFieldRepaired("label: " + reason));
+                    return new SampleSettings(ctx.targetSchemaVersion(), theme, fontSize, label);
+                },
+                SampleSettings::defaults,
+                GitVizJson::toJson,
+                JsonDocumentLoader.ValidationMode.SETTINGS
+        );
+    }
+
+    private static List<Path> findFilesMatching(Path dir, String prefix) throws IOException {
+        try (Stream<Path> entries = Files.list(dir)) {
+            return entries
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().startsWith(prefix))
+                    .toList();
+        }
+    }
+}

@@ -1,0 +1,326 @@
+package edu.pbl.gitviz.persistence;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import edu.pbl.gitviz.model.PersistenceNotice;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalInt;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * 所有用户 JSON 文件共用的“加载 → schemaVersion 检查与迁移 → 损坏隔离与 .bak 恢复 → 字段校验”引擎（§3.5、§3.7）。
+ *
+ * <p>同时服务于设置类（单对象字段级回退默认）与列表类（逐条跳过坏记录前先复制 {@code .corrupt-<时间戳>}）
+ * 两类 JSON 文件，供 {@link RepositoryStore} 以及后续设置、筛选方案、书签存储复用。
+ */
+public final class JsonDocumentLoader {
+
+    private static final DateTimeFormatter CORRUPT_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
+
+    /** 校验模式：决定部分失效时按设置字段恢复默认，还是按列表记录复制 .corrupt 并跳过坏记录。 */
+    public enum ValidationMode {
+        SETTINGS,
+        LIST
+    }
+
+    @FunctionalInterface
+    public interface JsonDocumentDecoder<T> {
+        /** 解析并校验已通过 schemaVersion 检查的顶层 JSON 对象；若顶层结构不合法应抛出 {@link IllegalStateException}。 */
+        T decode(JsonObject root, DecodeContext context);
+    }
+
+    /** 一种 JSON 文件的加载规格：避免在各个调用点散落大量参数。 */
+    public record JsonDocumentSpec<T>(
+            Path file,
+            String displayName,
+            String fallbackDescription,
+            int currentVersion,
+            Map<Integer, SchemaMigration> migrations,
+            JsonDocumentDecoder<T> decoder,
+            Supplier<T> defaultSupplier,
+            Function<T, String> serializer,
+            ValidationMode validationMode) {
+
+        public JsonDocumentSpec {
+            Objects.requireNonNull(file, "file");
+            Objects.requireNonNull(displayName, "displayName");
+            Objects.requireNonNull(fallbackDescription, "fallbackDescription");
+            if (currentVersion < 1) {
+                throw new IllegalArgumentException("currentVersion 必须 >= 1");
+            }
+            migrations = migrations == null ? Map.of() : Map.copyOf(migrations);
+            Objects.requireNonNull(decoder, "decoder");
+            Objects.requireNonNull(defaultSupplier, "defaultSupplier");
+            Objects.requireNonNull(serializer, "serializer");
+            Objects.requireNonNull(validationMode, "validationMode");
+        }
+    }
+
+    /** 加载结果：值、本次运行是否允许写回该文件，以及实际对应的格式版本号。 */
+    public record LoadOutcome<T>(T value, boolean persistent, int loadedSchemaVersion) {
+    }
+
+    /** 解码过程中的诊断上下文，由具体 Store 报告跳过的记录或修复的字段。 */
+    public static final class DecodeContext {
+
+        private final int targetSchemaVersion;
+        private final List<String> skippedReasons = new ArrayList<>();
+        private final List<String> repairedReasons = new ArrayList<>();
+
+        private DecodeContext(int targetSchemaVersion) {
+            this.targetSchemaVersion = targetSchemaVersion;
+        }
+
+        public int targetSchemaVersion() {
+            return targetSchemaVersion;
+        }
+
+        public void markRecordSkipped(String reason) {
+            skippedReasons.add(reason);
+        }
+
+        public void markFieldRepaired(String reason) {
+            repairedReasons.add(reason);
+        }
+
+        public int skippedCount() {
+            return skippedReasons.size();
+        }
+
+        public int repairedCount() {
+            return repairedReasons.size();
+        }
+
+        List<String> skippedReasons() {
+            return skippedReasons;
+        }
+
+        List<String> repairedReasons() {
+            return repairedReasons;
+        }
+    }
+
+    private JsonDocumentLoader() {
+    }
+
+    public static <T> LoadOutcome<T> load(PersistenceRuntime runtime, JsonDocumentSpec<T> spec) {
+        Objects.requireNonNull(runtime, "runtime");
+        Objects.requireNonNull(spec, "spec");
+        return load(runtime.clock(), runtime.log(), runtime.isReadOnly(),
+                runtime::submitWrite, runtime::reportNotice, spec);
+    }
+
+    static <T> LoadOutcome<T> load(Clock clock, AppLog log, boolean readOnly,
+                                   BiConsumer<Path, String> writeSink, Consumer<PersistenceNotice> noticeSink,
+                                   JsonDocumentSpec<T> spec) {
+        Path file = spec.file();
+        if (!Files.exists(file)) {
+            return new LoadOutcome<>(spec.defaultSupplier().get(), !readOnly, spec.currentVersion());
+        }
+
+        try {
+            DecodedFile<T> primary = readAndProcessFile(file, false, readOnly, clock, log, writeSink, spec);
+            if (primary.higherVersion()) {
+                noticeSink.accept(PersistenceNotice.higherSchemaVersion(
+                        spec.displayName(), file.getFileName().toString(),
+                        primary.fileSchemaVersion(), spec.currentVersion()));
+            } else {
+                emitValidationNotices(spec, primary, null, noticeSink);
+            }
+            return new LoadOutcome<>(primary.value(), primary.persistent(), primary.effectiveSchemaVersion());
+        } catch (Exception primaryFailure) {
+            log.warn("加载 " + file + " 失败，尝试隔离并从备份恢复", primaryFailure);
+            String corruptName = quarantineCorruptFile(file, clock, log, readOnly);
+            Path backup = AtomicFileWriter.backupFileFor(file);
+            if (Files.exists(backup)) {
+                try {
+                    DecodedFile<T> recovered = readAndProcessFile(
+                            backup, true, readOnly, clock, log, writeSink, spec);
+                    if (!readOnly && !recovered.higherVersion()) {
+                        // 恢复后立即写回主文件：此时原文件已被移走为 .corrupt，不会顶掉 .bak
+                        writeSink.accept(file, spec.serializer().apply(recovered.value()));
+                    }
+                    if (recovered.higherVersion()) {
+                        noticeSink.accept(PersistenceNotice.higherSchemaVersion(
+                                spec.displayName(), backup.getFileName().toString(),
+                                recovered.fileSchemaVersion(), spec.currentVersion()));
+                    } else {
+                        noticeSink.accept(PersistenceNotice.recoveredFromBackup(spec.displayName(), corruptName));
+                        emitValidationNotices(spec, recovered, null, noticeSink);
+                    }
+                    return new LoadOutcome<>(recovered.value(), recovered.persistent(),
+                            recovered.effectiveSchemaVersion());
+                } catch (Exception backupFailure) {
+                    log.error("备份文件也不可用，保留 .bak 原样并回退默认值：" + backup, backupFailure);
+                    noticeSink.accept(PersistenceNotice.corruptWithoutBackup(
+                            spec.displayName(), corruptName, spec.fallbackDescription(), true));
+                    boolean allowFutureWrites = !readOnly && corruptName != null;
+                    return new LoadOutcome<>(spec.defaultSupplier().get(), allowFutureWrites, spec.currentVersion());
+                }
+            }
+            noticeSink.accept(PersistenceNotice.corruptWithoutBackup(
+                    spec.displayName(), corruptName, spec.fallbackDescription(), false));
+            boolean allowFutureWrites = !readOnly && corruptName != null;
+            return new LoadOutcome<>(spec.defaultSupplier().get(), allowFutureWrites, spec.currentVersion());
+        }
+    }
+
+    private static <T> DecodedFile<T> readAndProcessFile(Path sourceFile, boolean sourceIsBackup,
+                                                           boolean readOnly, Clock clock, AppLog log,
+                                                           BiConsumer<Path, String> writeSink,
+                                                           JsonDocumentSpec<T> spec) throws IOException {
+        String raw = GitVizJson.readString(sourceFile);
+        JsonObject root;
+        try {
+            root = JsonFieldReader.parseStrictObject(raw);
+        } catch (JsonParseException | IllegalStateException e) {
+            throw new IllegalStateException("JSON 解析失败：" + sourceFile, e);
+        }
+
+        OptionalInt versionOpt = JsonFieldReader.readStrictInt(root, "schemaVersion");
+        if (versionOpt.isEmpty() || versionOpt.getAsInt() < 1) {
+            throw new IllegalStateException("缺少或无效的 schemaVersion：" + sourceFile);
+        }
+        int fileVersion = versionOpt.getAsInt();
+
+        if (fileVersion > spec.currentVersion()) {
+            log.warn(sourceFile.getFileName() + " 的版本 v" + fileVersion
+                    + " 高于当前程序支持版本 v" + spec.currentVersion() + "，将以只读方式尽力加载");
+            DecodeContext ctx = new DecodeContext(spec.currentVersion());
+            T value = spec.decoder().decode(root, ctx);
+            return new DecodedFile<>(value, false, true, fileVersion, spec.currentVersion(), ctx, null);
+        }
+
+        boolean migrated = false;
+        if (fileVersion < spec.currentVersion()) {
+            if (!readOnly && !sourceIsBackup) {
+                copyVersionBackup(sourceFile, fileVersion, log);
+            }
+            root = applyMigrations(root, fileVersion, spec.currentVersion(), spec.migrations());
+            migrated = true;
+            log.info("已将 " + sourceFile.getFileName() + " 从 v" + fileVersion + " 迁移至 v" + spec.currentVersion());
+        }
+
+        DecodeContext ctx = new DecodeContext(spec.currentVersion());
+        T value = spec.decoder().decode(root, ctx);
+
+        String skippedBackupName = null;
+        if (spec.validationMode() == ValidationMode.LIST && ctx.skippedCount() > 0) {
+            for (String reason : ctx.skippedReasons()) {
+                log.warn(spec.displayName() + " 跳过无效记录：" + reason);
+            }
+            if (!readOnly && !sourceIsBackup) {
+                skippedBackupName = copyCorruptSnapshot(sourceFile, clock, log);
+            }
+        }
+        if (spec.validationMode() == ValidationMode.SETTINGS && ctx.repairedCount() > 0) {
+            for (String reason : ctx.repairedReasons()) {
+                log.warn(spec.displayName() + " 字段已恢复默认：" + reason);
+            }
+        }
+
+        if (migrated && !readOnly && !sourceIsBackup) {
+            writeSink.accept(spec.file(), spec.serializer().apply(value));
+        }
+
+        return new DecodedFile<>(value, !readOnly, false, fileVersion, spec.currentVersion(), ctx, skippedBackupName);
+    }
+
+    private static JsonObject applyMigrations(JsonObject root, int fromVersion, int targetVersion,
+                                              Map<Integer, SchemaMigration> migrations) {
+        JsonObject current = root;
+        for (int v = fromVersion; v < targetVersion; v++) {
+            SchemaMigration step = migrations.get(v);
+            if (step == null) {
+                throw new IllegalStateException("缺少从 v" + v + " 到 v" + (v + 1) + " 的迁移步骤");
+            }
+            current = Objects.requireNonNull(step.migrate(current), "迁移步骤返回了 null");
+        }
+        current = current.deepCopy();
+        current.addProperty("schemaVersion", targetVersion);
+        return current;
+    }
+
+    private static <T> void emitValidationNotices(JsonDocumentSpec<T> spec, DecodedFile<T> decoded,
+                                                  String overrideBackupName, Consumer<PersistenceNotice> noticeSink) {
+        if (spec.validationMode() == ValidationMode.LIST && decoded.ctx().skippedCount() > 0) {
+            String backupName = overrideBackupName != null ? overrideBackupName : decoded.skippedBackupName();
+            noticeSink.accept(PersistenceNotice.partialRecordsSkipped(
+                    spec.displayName(), decoded.ctx().skippedCount(), backupName));
+        } else if (spec.validationMode() == ValidationMode.SETTINGS && decoded.ctx().repairedCount() > 0) {
+            noticeSink.accept(PersistenceNotice.settingsRepaired(
+                    spec.displayName(), decoded.ctx().repairedCount()));
+        }
+    }
+
+    private static void copyVersionBackup(Path file, int oldVersion, AppLog log) throws IOException {
+        Path versionBackup = file.resolveSibling(file.getFileName() + ".v" + oldVersion + ".bak");
+        Files.copy(file, versionBackup, StandardCopyOption.REPLACE_EXISTING);
+        log.info("迁移前已保存旧版本备份：" + versionBackup.getFileName());
+    }
+
+    private static String quarantineCorruptFile(Path file, Clock clock, AppLog log, boolean readOnly) {
+        if (readOnly || !Files.isRegularFile(file)) {
+            return null;
+        }
+        Path target = uniqueCorruptPath(file, clock);
+        try {
+            Files.move(file, target);
+            log.warn("已隔离损坏文件：" + target.getFileName());
+            return target.getFileName().toString();
+        } catch (IOException e) {
+            log.error("隔离损坏文件失败：" + file, e);
+            return null;
+        }
+    }
+
+    private static String copyCorruptSnapshot(Path file, Clock clock, AppLog log) {
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        Path target = uniqueCorruptPath(file, clock);
+        try {
+            Files.copy(file, target);
+            log.warn("跳过无效记录前已备份原文件：" + target.getFileName());
+            return target.getFileName().toString();
+        } catch (IOException e) {
+            log.error("备份含无效记录的文件失败：" + file, e);
+            return null;
+        }
+    }
+
+    private static Path uniqueCorruptPath(Path file, Clock clock) {
+        String stamp = CORRUPT_TIMESTAMP.format(OffsetDateTime.now(clock));
+        String baseName = file.getFileName() + ".corrupt-" + stamp;
+        Path candidate = file.resolveSibling(baseName);
+        int seq = 1;
+        while (Files.exists(candidate)) {
+            candidate = file.resolveSibling(baseName + "-" + seq++);
+        }
+        return candidate;
+    }
+
+    private record DecodedFile<T>(
+            T value,
+            boolean persistent,
+            boolean higherVersion,
+            int fileSchemaVersion,
+            int effectiveSchemaVersion,
+            DecodeContext ctx,
+            String skippedBackupName) {
+    }
+}
