@@ -104,13 +104,16 @@ public final class FakeGit {
     }
 
     /**
-     * 把自己看到的 {@code LC_ALL} 打印出来。用来验证 git 的消息语言被固定成英文——
-     * 错误类型靠 stderr 的英文文本判定，系统语言一变判定就失效。
+     * 把看到的语言相关变量打印成一行：{@code LC_ALL=[..] LC_MESSAGES=[..] LANGUAGE=[..]}。
+     * 用来验证 git 的消息语言被固定成英文，同时 {@code LC_ALL} 没有被传下去（否则字符集会被一起降级）。
      */
     public static Path echoingLanguage(Path dir) {
         return Platform.isWindows()
-                ? script(dir, "fake-git-lang.cmd", "@echo off\r\necho %LC_ALL%\r\n")
-                : script(dir, "fake-git-lang.sh", "#!/bin/sh\nprintf '%s\\n' \"$LC_ALL\"\n");
+                ? script(dir, "fake-git-lang.cmd",
+                        "@echo off\r\necho LC_ALL=[%LC_ALL%] LC_MESSAGES=[%LC_MESSAGES%] LANGUAGE=[%LANGUAGE%]\r\n")
+                : script(dir, "fake-git-lang.sh", "#!/bin/sh\n"
+                        + "printf 'LC_ALL=[%s] LC_MESSAGES=[%s] LANGUAGE=[%s]\\n' "
+                        + "\"${LC_ALL-}\" \"${LC_MESSAGES-}\" \"${LANGUAGE-}\"\n");
     }
 
     private static Path script(Path dir, String name, String content) {
