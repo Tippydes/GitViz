@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.service.git.GitException;
+import edu.pbl.gitviz.service.git.GitResult;
 import edu.pbl.gitviz.service.git.GitVersion;
 import org.junit.jupiter.api.Test;
 
@@ -11,6 +13,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ErrorInfoTest {
@@ -109,6 +112,34 @@ class ErrorInfoTest {
     }
 
     @Test
+    void aGitPermissionDeniedKeepsTheCommandTheExitCodeAndTheRawOutput() {
+        ErrorInfo info = ErrorInfo.from(failedGit("fatal: cannot open '.git/objects': Permission denied"), PATH);
+
+        assertEquals(ErrorType.ACCESS_DENIED, info.type());
+        assertEquals(List.of(ErrorAction.CLOSE), info.actions());
+        String details = info.technicalDetails();
+        assertTrue(details.contains("rev-parse"), "技术详情要保留执行的命令：" + details);
+        assertTrue(details.contains("退出码：128"), "技术详情要保留退出码：" + details);
+        assertTrue(details.contains("Permission denied"), "技术详情要保留 git 的原始输出：" + details);
+    }
+
+    @Test
+    void untrustedOwnershipAddsTheRepositoryRootThatGitReports() {
+        // 用户选的是子目录。safe.directory 必须写仓库根目录，否则用户复制执行后仍然被拒绝
+        ErrorInfo info = ErrorInfo.from(failedGit("""
+                fatal: detected dubious ownership in repository at '/data/repo'
+                To add an exception for this directory, call:
+
+                \tgit config --global --add safe.directory /data/repo
+                """), Path.of("/data/repo/src/main"));
+
+        assertEquals(ErrorType.DUBIOUS_OWNERSHIP, info.type());
+        assertEquals("git config --global --add safe.directory \"/data/repo\"", info.copyCommandText());
+        assertEquals(Path.of("/data/repo").toString(), info.pathText(), "路径一栏显示命令实际指向的目录");
+        assertTrue(info.message().contains(info.copyCommandText()), "说明里的命令与复制的内容要一致");
+    }
+
+    @Test
     void commandFailureOffersRetryingAndCopyingTheDetails() {
         ErrorInfo info = ErrorInfo.commandFailed(PATH, new IOException("磁盘读取出错"));
 
@@ -143,5 +174,11 @@ class ErrorInfoTest {
             assertFalse(info.actions().isEmpty(), info.type() + " 没有提供任何操作");
             assertTrue(info.actions().contains(ErrorAction.CLOSE), info.type() + " 必须可以关闭");
         }
+    }
+
+    /** 构造一个真实的 GitException：命令以 128 退出，stderr 是指定的文本。 */
+    private static GitException failedGit(String stderr) {
+        GitResult<String> result = new GitResult<>(List.of("git", "rev-parse", "--show-toplevel"), 128, "", stderr);
+        return assertThrows(GitException.class, result::requireSuccess);
     }
 }

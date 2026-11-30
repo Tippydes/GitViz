@@ -11,7 +11,6 @@ import edu.pbl.gitviz.service.git.GitService;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -106,12 +105,12 @@ public final class RepositoryLoader {
             // 用 readAttributes 而不是 exists()：没有权限时 exists() 会安静地返回 false，
             // 会把"没有权限"误报成"路径不存在"
             attributes = Files.readAttributes(path, BasicFileAttributes.class);
-        } catch (NoSuchFileException e) {
-            throw OpenFailure.of(ErrorInfo.missingPath(path), e);
         } catch (AccessDeniedException e) {
             throw OpenFailure.of(ErrorInfo.accessDenied(path, e), e);
         } catch (IOException e) {
-            throw OpenFailure.of(ErrorInfo.accessDenied(path, e), e);
+            // 其余情况（路径不存在、把文件当成目录的 readme.txt/sub 等）都不是权限问题：
+            // 报"没有权限"会把用户引向权限设置，而他真正该做的是重新选一个路径
+            throw OpenFailure.of(ErrorInfo.missingPath(path, e), e);
         }
         if (!attributes.isDirectory()) {
             throw OpenFailure.of(ErrorInfo.notDirectory(path));
@@ -123,7 +122,13 @@ public final class RepositoryLoader {
         try {
             environment = git.environment();
         } catch (GitException e) {
-            throw OpenFailure.from(e, path);
+            if (e.kind() == GitException.Kind.TIMED_OUT || e.kind() == GitException.Kind.CANCELLED) {
+                // 超时或取消不是"没装 Git"，交给通用分支说明真实原因
+                throw OpenFailure.from(e, path);
+            }
+            // 表 3 把"git --version 无法执行"整体归为"未找到 Git"。这里必须与 P1 胶囊的判定一致：
+            // 胶囊对所有异常都显示"未检测到 Git"，不能同一个原因在对话框里说成"读取提交历史失败"
+            throw OpenFailure.of(ErrorInfo.gitMissing(path, e), e);
         }
         if (!environment.isSupported()) {
             throw OpenFailure.of(ErrorInfo.gitTooOld(environment.version(), path));

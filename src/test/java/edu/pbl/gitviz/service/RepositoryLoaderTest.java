@@ -161,6 +161,34 @@ class RepositoryLoaderTest {
     }
 
     @Test
+    void aPathThatRunsThroughAFileIsReportedAsMissingNotAsAPermissionProblem() throws IOException {
+        // readme.md/sub：既不是权限问题，也不是"仓库损坏"。报"没有读取权限"会把用户引向权限设置
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("readme.md", "文档\n").commit("初始化");
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(repo.gitService())
+                .load(repo.root().resolve("readme.md").resolve("sub")));
+
+        assertEquals(ErrorType.PATH_MISSING, failure.info().type());
+    }
+
+    @Test
+    void aGitThatStopsRespondingWhileReadingIsReportedAsATimeout() {
+        // 版本检测正常，读取提交时卡住：这不是"未检测到 Git"，要说超时（表 3 第七行）
+        TestRepo repo = TestRepo.init(temp.resolve("repo"));
+        repo.write("a.txt", "1\n").commit("初始化");
+        GitService hangingGit = new GitService(new GitRunner(
+                FakeGit.versionThenHangs(temp, 6).toString(), Duration.ofSeconds(2), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> new RepositoryLoader(hangingGit).load(repo.root()));
+
+        assertEquals(ErrorType.COMMAND_FAILED, failure.info().type());
+        assertTrue(failure.info().message().contains("超时"), failure.info().message());
+        assertTrue(failure.info().technicalDetails().contains("rev-parse"), "技术详情要保留被卡住的命令");
+    }
+
+    @Test
     void anEmptyRepositoryOpensWithAnEmptyCommitList() throws OpenFailure, IOException {
         TestRepo repo = TestRepo.init(temp);
 

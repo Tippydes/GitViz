@@ -4,9 +4,13 @@ import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitVersion;
 
 import java.nio.file.AccessDeniedException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 打开仓库失败时交给 P9 的数据（T04 的 ErrorInfo）：错误类型、给初学者看的中文说明、出错的路径、
@@ -26,6 +30,12 @@ public record ErrorInfo(
 
     public static final String SAFE_DIRECTORY_PREFIX = "git config --global --add safe.directory ";
 
+    /**
+     * git 在 dubious ownership 的 stderr 里写出的仓库根目录：
+     * {@code fatal: detected dubious ownership in repository at '/data/repo'}。
+     */
+    private static final Pattern REPOSITORY_IN_MESSAGE = Pattern.compile("in repository at '([^']+)'");
+
     public ErrorInfo {
         if (type == null || title == null || message == null) {
             throw new IllegalArgumentException("type、title、message 不能为空");
@@ -35,11 +45,23 @@ public record ErrorInfo(
 
     /** 路径不存在（表 3 第一行）。 */
     public static ErrorInfo missingPath(Path path) {
+        return missingPath(path, null);
+    }
+
+    /**
+     * 路径不存在，{@code cause} 放进技术详情。
+     *
+     * <p>没有"权限不足"或"不是仓库"这些明确原因的文件系统错误（例如把文件当成目录的
+     * {@code readme.txt/sub}）也归到这里：它提供的"重新选择"才是用户该做的事，
+     * 说成"读取提交历史失败，仓库可能损坏"会把人引向错误的方向。
+     */
+    public static ErrorInfo missingPath(Path path, Throwable cause) {
+        GitFields git = GitFields.of(cause);
         return new ErrorInfo(ErrorType.PATH_MISSING,
                 "找不到这个文件夹",
                 "路径不存在：这个文件夹可能已经被移动、重命名或删除。\n\n"
                         + "请确认输入的路径是否正确；如果是最近打开过的仓库，可以重新选择它现在的位置。",
-                text(path), null, -1, null,
+                text(path), git.command(), git.exitCode(), git.output(),
                 List.of(ErrorAction.RESELECT, ErrorAction.CLOSE));
     }
 
@@ -65,14 +87,14 @@ public record ErrorInfo(
 
     /** 未找到 Git（表 3 第三行）。 */
     public static ErrorInfo gitMissing(Path path, GitException cause) {
+        GitFields git = GitFields.of(cause);
         return new ErrorInfo(ErrorType.GIT_MISSING,
                 "未检测到 Git",
                 "读取提交历史需要 Git，但程序在系统的 PATH 中找不到 git 命令。\n\n"
                         + "解决方法：从 https://git-scm.com/downloads 下载并安装 Git，"
                         + "安装时保持默认的“将 Git 加入 PATH”选项，然后重新打开本程序。\n"
                         + "如果已经安装过，可以在设置中指定 git 所在的路径。",
-                text(path), cause == null ? null : cause.commandLineText(),
-                cause == null ? -1 : cause.exitCode(), cause == null ? null : cause.stderr(),
+                text(path), git.command(), git.exitCode(), git.output(),
                 List.of(ErrorAction.OPEN_SETTINGS, ErrorAction.CLOSE));
     }
 
@@ -90,19 +112,26 @@ public record ErrorInfo(
 
     /** 不是 Git 仓库（表 3 第四行）。 */
     public static ErrorInfo notRepository(Path path, GitException cause) {
+        GitFields git = GitFields.of(cause);
         return new ErrorInfo(ErrorType.NOT_A_REPOSITORY,
                 "所选文件夹不是 Git 仓库",
                 "该文件夹及其上级目录中都没有 .git，所以这里没有可以读取的提交历史。\n\n"
                         + "如果仓库在别的位置，请重新选择；如果这里还没有初始化仓库，"
                         + "可以先在命令行中执行 git init，完成第一次提交后再打开。",
-                text(path), cause == null ? null : cause.commandLineText(),
-                cause == null ? -1 : cause.exitCode(), cause == null ? null : cause.stderr(),
+                text(path), git.command(), git.exitCode(), git.output(),
                 List.of(ErrorAction.RESELECT, ErrorAction.CLOSE));
     }
 
-    /** 仓库所有者不受信任（表 3 第五行）：只给命令，由用户自己执行。 */
+    /**
+     * 仓库所有者不受信任（表 3 第五行）：只给命令，由用户自己执行。
+     *
+     * <p>命令用的是 git 在 stderr 里报告的仓库根目录，而不是用户选的路径。用户可能选的是子目录，
+     * 而 safe.directory 必须写仓库根目录，否则复制执行后仍然会被拒绝。
+     */
     public static ErrorInfo dubiousOwnership(Path path, GitException cause) {
-        String command = safeDirectoryCommand(path);
+        Path target = repositoryPathIn(cause).orElse(path);
+        String command = safeDirectoryCommand(target);
+        GitFields git = GitFields.of(cause);
         return new ErrorInfo(ErrorType.DUBIOUS_OWNERSHIP,
                 "这个仓库的所有者不是当前用户",
                 "Git 出于安全考虑，默认不读取属于其他用户的仓库"
@@ -111,19 +140,19 @@ public record ErrorInfo(
                         + "这需要执行一次命令，程序不会替你修改 Git 配置：\n\n"
                         + "    " + command + "\n\n"
                         + "在命令行中执行后，再重新打开这个文件夹。",
-                text(path), cause == null ? null : cause.commandLineText(),
-                cause == null ? -1 : cause.exitCode(), cause == null ? null : cause.stderr(),
+                text(target), git.command(), git.exitCode(), git.output(),
                 List.of(ErrorAction.COPY_COMMAND, ErrorAction.CLOSE));
     }
 
-    /** 没有访问权限（表 3 第六行）。 */
+    /** 没有访问权限（表 3 第六行）。原因可能来自文件系统，也可能来自 git 自己的检查。 */
     public static ErrorInfo accessDenied(Path path, Throwable cause) {
+        GitFields git = GitFields.of(cause);
         return new ErrorInfo(ErrorType.ACCESS_DENIED,
                 "没有读取该文件夹的权限",
                 "系统拒绝了对这个文件夹的访问。\n\n"
                         + "请检查文件夹的权限设置（右键 → 属性 → 安全），"
                         + "或者把它复制到你有权限的位置后再打开。",
-                text(path), null, -1, describe(cause),
+                text(path), git.command(), git.exitCode(), git.output(),
                 List.of(ErrorAction.CLOSE));
     }
 
@@ -136,13 +165,11 @@ public record ErrorInfo(
             message = "读取超时了。仓库可能非常大，或者磁盘响应很慢。\n\n"
                     + "可以点“重试”；如果一直超时，请复制技术详情，向老师或同学求助。";
         }
+        GitFields git = GitFields.of(cause);
         return new ErrorInfo(ErrorType.COMMAND_FAILED,
                 "读取提交历史失败",
                 message,
-                text(path),
-                cause instanceof GitException gitError ? gitError.commandLineText() : null,
-                cause instanceof GitException gitError ? gitError.exitCode() : -1,
-                cause == null ? null : rawOutput(cause),
+                text(path), git.command(), git.exitCode(), git.output(),
                 List.of(ErrorAction.RETRY, ErrorAction.COPY_DETAILS, ErrorAction.CLOSE));
     }
 
@@ -168,7 +195,7 @@ public record ErrorInfo(
             return accessDenied(path, error);
         }
         if (error instanceof NoSuchFileException) {
-            return missingPath(path);
+            return missingPath(path, error);
         }
         return commandFailed(path, error);
     }
@@ -208,14 +235,33 @@ public record ErrorInfo(
         return path == null ? null : path.toString();
     }
 
-    private static String rawOutput(Throwable cause) {
-        if (cause instanceof GitException gitError) {
-            return gitError.stderr();
+    /** 从异常里取出 git 的仓库根目录；stderr 里没有这个信息时为空。 */
+    private static Optional<Path> repositoryPathIn(GitException cause) {
+        if (cause == null) {
+            return Optional.empty();
         }
-        return cause.toString();
+        Matcher matcher = REPOSITORY_IN_MESSAGE.matcher(cause.stderr());
+        if (!matcher.find()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Path.of(matcher.group(1)));
+        } catch (InvalidPathException e) {
+            return Optional.empty();
+        }
     }
 
-    private static String describe(Throwable cause) {
-        return cause == null ? null : cause.toString();
+    /**
+     * git 命令的三项细节：执行的命令、退出码、原始输出（§2.2.6(b)）。原因不是 {@link GitException} 时
+     * 只有异常本身的文字。集中在一处提取，避免某个错误类型漏填——ACCESS_DENIED 曾经就是这样丢掉技术详情的。
+     */
+    private record GitFields(String command, int exitCode, String output) {
+
+        static GitFields of(Throwable cause) {
+            if (cause instanceof GitException gitError) {
+                return new GitFields(gitError.commandLineText(), gitError.exitCode(), gitError.stderr());
+            }
+            return new GitFields(null, -1, cause == null ? null : cause.toString());
+        }
     }
 }
