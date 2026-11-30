@@ -4,6 +4,7 @@ import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
 import edu.pbl.gitviz.testutil.FakeGit;
+import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -49,7 +52,7 @@ class RepositoryLoaderCancelTest {
     void cancellingStopsTheRunningGitProcessAndReportsACancellation() throws Exception {
         Path repoDir = Files.createDirectories(temp.resolve("repo"));
         Path heartbeat = temp.resolve("heartbeat.txt");
-        Path fakeGit = FakeGit.versionThenBeats(temp, heartbeat);
+        Path fakeGit = FakeGit.versionThenBeats(temp, heartbeat.getFileName().toString());
         RepositoryLoader loader = data.registry().newLoader(
                 new GitService(new GitRunner(fakeGit.toString(), Duration.ofMinutes(5), Map.of())));
         CancellationToken token = new CancellationToken();
@@ -83,6 +86,26 @@ class RepositoryLoaderCancelTest {
         long settled = Files.size(heartbeat);
         Thread.sleep(2000);
         assertEquals(settled, Files.size(heartbeat), "取消后假 git 仍在写心跳，说明子进程没有被结束");
+
+        assertTrue(data.registry().records().isEmpty(), "取消不写仓库记录");
+        assertFalse(Files.exists(data.repositoriesFile()), "取消不写 repositories.json");
+    }
+
+    @Test
+    void cancellingBeforeTheFirstStepEndsAsACancellationWithoutWritingAnything() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("初始化");
+        RepositoryLoader loader = data.registry().newLoader(repo.gitService());
+        CancellationToken token = new CancellationToken();
+        // 第一步就是 git --version：取消标志先于任何命令设置，validate 阶段也必须能感知（§2.2.6(a)）
+        token.cancel();
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> loader.load(repo.root(), token, LoadListener.NONE));
+
+        assertTrue(failure.isCancellation(), "第一步之前的取消也应当是取消，而不是 P9 的错误");
+        assertTrue(data.registry().records().isEmpty(), "取消不写仓库记录");
+        assertFalse(Files.exists(data.repositoriesFile()), "取消不写 repositories.json");
     }
 
     /** 等假 git 真的开始干活：在此之前取消，测的就不是"运行中的子进程"了。 */

@@ -79,12 +79,9 @@ final class LoadTask extends Task<RepositorySession> {
         LoadProgress update = latest.get();
         updateMessage(describe(update));
         loadProgress.set(update);
-        if (update.hasTotal()) {
-            updateProgress(update.done(), Math.max(update.total(), 1));
-        } else {
-            // 还不知道总数：进度条显示不确定态，而不是假装 0%
-            updateProgress(-1, 1);
-        }
+        // 总数未知时 fraction() 返回 -1，JavaFX 把进度条显示成不确定态，而不是假装 0%；
+        // 归一化到 0～1 也就统一了"总数 0"（空仓库）与"已完成"的处理
+        updateProgress(update.fraction(), 1);
     }
 
     /** 步骤在清单里的名字（不含实时数字）。 */

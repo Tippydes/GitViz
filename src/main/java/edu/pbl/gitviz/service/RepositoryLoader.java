@@ -109,7 +109,7 @@ public final class RepositoryLoader {
         Path path = repoPath.toAbsolutePath().normalize();
 
         listener.onProgress(LoadProgress.starting(LoadStep.VALIDATE));
-        validatePathAndGit(path);
+        validatePathAndGit(path, token);
 
         listener.onProgress(LoadProgress.starting(LoadStep.LOCATE_ROOT));
         Path root = locateRoot(path, token);
@@ -150,10 +150,10 @@ public final class RepositoryLoader {
     }
 
     /** 校验链的前两步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31。 */
-    private void validatePathAndGit(Path path) throws OpenFailure {
+    private void validatePathAndGit(Path path, CancellationToken token) throws OpenFailure {
         requireDirectory(path);
-        // 版本检测本身不传仓库路径（git --version 不需要），因此无法被取消；它很快结束，不影响取消的体感
-        requireSupportedGit(path);
+        // 版本检测不需要仓库路径，但照样要能取消：PATH 上是网络盘或包装脚本时，--version 也可能卡住
+        requireSupportedGit(path, token);
     }
 
     /** 校验链的第三步：定位并规范化仓库根目录（T02 允许用户选仓库中的任意子目录）。 */
@@ -186,10 +186,10 @@ public final class RepositoryLoader {
         }
     }
 
-    private void requireSupportedGit(Path path) throws OpenFailure {
+    private void requireSupportedGit(Path path, CancellationToken token) throws OpenFailure {
         GitEnvironment environment;
         try {
-            environment = git.environment();
+            environment = git.environment(token);
         } catch (GitException e) {
             if (e.kind() == GitException.Kind.TIMED_OUT || e.kind() == GitException.Kind.CANCELLED) {
                 // 超时或取消不是"没装 Git"，交给通用分支说明真实原因

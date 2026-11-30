@@ -390,6 +390,27 @@ class RepositoryLoaderTest {
         assertFalse(Files.exists(data.repositoriesFile()));
     }
 
+    @Test
+    void aFailedRefreshLeavesTheExistingRecordUntouched() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("初始化");
+        GitService git = repo.gitService();
+        RepositorySession opened = loader(git).load(repo.root());
+        data.registry().recordOpened(opened.record());
+        RepositoryRecord before = data.registry().records().get(0);
+
+        // 仓库被整个移走（或删掉）：工作区里的 F5 会失败，但原会话与已有记录必须原样保留
+        // （§2.3.1 规则 3：失败不留下半成品，也不改写已有数据）
+        Path original = repo.root();
+        Files.move(original, temp.resolve("moved-away"));
+
+        assertThrows(OpenFailure.class, () -> loader(git).loadForRefresh(original, new CancellationToken()));
+
+        assertEquals(List.of(before), data.registry().records());
+        assertEquals(before.openCount(), data.registry().records().get(0).openCount(),
+                "失败的刷新不是一次新的打开");
+    }
+
     private static List<String> hashes(List<CommitRecord> commits) {
         return commits.stream().map(CommitRecord::hash).toList();
     }

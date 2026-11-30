@@ -77,12 +77,14 @@ public final class FakeGit {
     }
 
     /**
-     * 版本检测正常（回答 2.45.1），其余命令一直往 {@code heartbeat} 里追加内容，直到被杀掉。
+     * 版本检测正常（回答 2.45.1），其余命令一直往 {@code dir/heartbeatFileName} 里追加内容，直到被杀掉。
      * 用来验证取消后 git 子进程确实结束了：取消之后心跳文件不再变大。
      *
-     * <p>{@code heartbeat} 必须是 ASCII 路径：脚本内容按 ASCII 写入，参数在 Linux 上按默认字符集编码。
+     * <p>只接受文件名而不是绝对路径：脚本内容按 ASCII 写入，绝对路径里的中文目录名会在生成脚本时
+     * 抛出 {@code UnmappableCharacterException}（中文 Windows 的用户名就是中文）。脚本用
+     * {@code %~dp0} / {@code dirname "$0"} 拼出自己所在目录，和 {@link #countingOutput} 一样只写 ASCII。
      */
-    public static Path versionThenBeats(Path dir, Path heartbeat) {
+    public static Path versionThenBeats(Path dir, String heartbeatFileName) {
         return Platform.isWindows()
                 ? script(dir, "fake-git-beat.cmd",
                         "@echo off\r\n"
@@ -92,7 +94,7 @@ public final class FakeGit {
                                 + "  exit /b 0\r\n"
                                 + ")\r\n"
                                 + ":beat\r\n"
-                                + "echo .>> \"" + heartbeat + "\"\r\n"
+                                + "echo .>> \"%~dp0" + heartbeatFileName + "\"\r\n"
                                 + "ping -n 2 127.0.0.1 > nul\r\n"
                                 + "goto beat\r\n")
                 : script(dir, "fake-git-beat.sh",
@@ -100,7 +102,8 @@ public final class FakeGit {
                                 + "case \"$*\" in\n"
                                 + "  *--version*) echo 'git version 2.45.1'; exit 0 ;;\n"
                                 + "esac\n"
-                                + "while :; do printf '.' >> '" + heartbeat + "'; sleep 1; done\n");
+                                + "dir=\"$(dirname \"$0\")\"\n"
+                                + "while :; do printf '.' >> \"$dir/" + heartbeatFileName + "\"; sleep 1; done\n");
     }
 
     /**

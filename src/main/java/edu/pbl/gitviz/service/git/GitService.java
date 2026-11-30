@@ -54,7 +54,16 @@ public final class GitService {
      *                      {@link GitException.Kind#START_FAILED} / {@link GitException.Kind#OUTPUT_UNREADABLE}
      */
     public GitEnvironment environment() throws GitException {
-        GitResult<String> result = runner.runText(null, GitCommand.of("--version")).requireSuccess();
+        return environment(new CancellationToken());
+    }
+
+    /**
+     * 同 {@link #environment()}，但可以取消：{@code git --version} 在 PATH 上有网络盘或包装脚本时可能卡住，
+     * P2 的"取消"必须能结束它（§2.2.6(a)：任何时刻都可取消）。
+     */
+    public GitEnvironment environment(CancellationToken token) throws GitException {
+        Objects.requireNonNull(token, "token");
+        GitResult<String> result = runner.runText(null, GitCommand.of("--version"), token).requireSuccess();
         GitVersion version;
         try {
             version = GitVersion.parse(result.stdout());

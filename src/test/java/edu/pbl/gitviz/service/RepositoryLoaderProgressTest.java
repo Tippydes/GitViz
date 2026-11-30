@@ -77,7 +77,7 @@ class RepositoryLoaderProgressTest {
     }
 
     @Test
-    void anEmptyRepositoryNeverReachesTheReadStep() throws OpenFailure {
+    void anEmptyRepositoryNeverReportsATotal() throws OpenFailure {
         TestRepo repo = TestRepo.init(temp);
         List<LoadProgress> events = new ArrayList<>();
 
@@ -85,7 +85,8 @@ class RepositoryLoaderProgressTest {
                 .load(repo.root(), new CancellationToken(), events::add);
 
         assertFalse(session.hasCommits());
-        // 空仓库直接进 P3 空状态，没有提交可读，也就没有总数的分母
+        // 空仓库照样走"读取提交"这一步（先确认有没有提交），但没有提交可读，也就没有分母：
+        // 进度条始终是不确定态，不会先跳到 100% 再进空状态
         assertTrue(events.stream().allMatch(progress -> !progress.hasTotal()));
         assertEquals(LoadStep.READ_COMMITS, events.get(events.size() - 1).step());
     }
