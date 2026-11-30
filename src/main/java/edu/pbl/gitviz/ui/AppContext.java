@@ -39,7 +39,7 @@ public final class AppContext {
     /** 首次启动时创建 {@code ~/.gitviz} 并清理残留的临时文件，然后读入仓库记录（§3.6 ①）。 */
     public static AppContext createDefault() {
         RepositoryRegistry registry = RepositoryRegistry.openDefault();
-        return new AppContext(registry, new RepositoryLoader(new GitService(), registry));
+        return new AppContext(registry, registry.newLoader(new GitService()));
     }
 
     public RepositoryRegistry registry() {

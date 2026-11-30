@@ -14,15 +14,18 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * P1 右侧的"最近打开的仓库"列表（§2.2.1 ③）。
  *
  * <p>置顶的在前、其余按最近打开时间倒序；右上角的输入框按名称或路径即时过滤；双击打开；
  * 底部显示"已显示 N / 10 条"，置顶的记录不计入上限。
+ *
+ * <p>规则本身由服务层算好（{@link RecentRepos.Listing}），本类只负责显示：过滤词一变就向服务层重新要一份，
+ * 这样上限是在过滤之后才截断的，第 11 条起的仓库同样能被搜到。
  * 右键菜单（置顶、重命名、重新定位、移除）与失效路径的显示由 #6、#20 加入。
  */
 final class RecentReposView extends VBox {
@@ -33,11 +36,11 @@ final class RecentReposView extends VBox {
     private final ListView<RepositoryRecord> list = new ListView<>();
     private final Label countLabel = new Label();
     private final Consumer<RepositoryRecord> onOpen;
+    private final Function<String, RecentRepos.Listing> listing;
 
-    private List<RepositoryRecord> records = List.of();
-
-    RecentReposView(Consumer<RepositoryRecord> onOpen) {
+    RecentReposView(Consumer<RepositoryRecord> onOpen, Function<String, RecentRepos.Listing> listing) {
         this.onOpen = Objects.requireNonNull(onOpen, "onOpen");
+        this.listing = Objects.requireNonNull(listing, "listing");
         getStyleClass().add("recent-panel");
         setSpacing(10);
 
@@ -62,21 +65,16 @@ final class RecentReposView extends VBox {
         countLabel.getStyleClass().add("recent-count");
 
         getChildren().addAll(header, list, countLabel);
-    }
-
-    /** 用最新的仓库记录重建列表；过滤文字保持不变。 */
-    void setRecords(List<RepositoryRecord> records) {
-        this.records = List.copyOf(records);
         refresh();
     }
 
-    private void refresh() {
-        RecentRepos.Listing listing =
-                RecentRepos.visible(records, RecentRepos.DEFAULT_MAX_RECENT, filterField.getText());
-        list.setItems(FXCollections.observableArrayList(listing.visible()));
-        String text = "已显示 " + listing.nonPinnedShown() + " / " + listing.maxRecent() + " 条";
-        if (listing.nonPinnedTotal() > listing.nonPinnedShown()) {
-            text += "（共 " + listing.nonPinnedTotal() + " 条未置顶）";
+    /** 按当前过滤词向服务层重新要一份列表；记录变化（打开、归档、置顶）后也调用它。 */
+    void refresh() {
+        RecentRepos.Listing current = listing.apply(filterField.getText());
+        list.setItems(FXCollections.observableArrayList(current.visible()));
+        String text = "已显示 " + current.nonPinnedShown() + " / " + current.maxRecent() + " 条";
+        if (current.nonPinnedTotal() > current.nonPinnedShown()) {
+            text += "（共 " + current.nonPinnedTotal() + " 条未置顶）";
         }
         countLabel.setText(text);
     }

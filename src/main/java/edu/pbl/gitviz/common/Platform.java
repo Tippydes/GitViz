@@ -22,8 +22,4 @@ public final class Platform {
     public static boolean isMac() {
         return OS_NAME.contains("mac");
     }
-
-    public static boolean isLinux() {
-        return !isWindows() && !isMac();
-    }
 }

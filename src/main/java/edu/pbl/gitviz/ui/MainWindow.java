@@ -50,11 +50,12 @@ public final class MainWindow {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
         this.welcomeView = new WelcomeView(this::openRepository, this::openRecent,
-                context.registry().dataDirectory(), this::openDataDirectory);
+                context.registry().dataDirectory(), this::openDataDirectory,
+                context.registry()::recentRepositories);
         this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh,
                 this::switchRepository, this::openOther);
         this.busyOverlay = createBusyOverlay();
-        welcomeView.setRecords(context.registry().recentRepositories());
+        welcomeView.refreshRecent();
 
         StackPane root = new StackPane(content, busyOverlay);
         // 读取期间窗口是模态的（§2.1）：鼠标点不到下面的界面，键盘也不行（包括 Tab 切到工具栏按钮后按回车）
@@ -124,7 +125,7 @@ public final class MainWindow {
         cancelLoading();
         session = null;
         workspaceView.clear();
-        welcomeView.setRecords(context.registry().recentRepositories());
+        welcomeView.refreshRecent();
         showWelcome();
     }
 

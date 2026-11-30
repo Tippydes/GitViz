@@ -1,6 +1,7 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.RecentRepos;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
@@ -14,9 +15,9 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * P1 欢迎页（§2.2.1）。
@@ -34,12 +35,13 @@ public final class WelcomeView extends BorderPane {
      * @param onOpenRecent       双击最近仓库打开
      * @param dataDirectory      数据目录，显示在页面底部
      * @param onOpenDataDirectory 点击数据目录时执行（由调用方放到后台线程）
+     * @param recentListing      按过滤词取最近仓库列表；规则由服务层计算
      */
     public WelcomeView(Consumer<String> onOpen, Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory,
-                       Runnable onOpenDataDirectory) {
+                       Runnable onOpenDataDirectory, Function<String, RecentRepos.Listing> recentListing) {
         Objects.requireNonNull(onOpen, "onOpen");
         getStyleClass().add("welcome-view");
-        recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"));
+        recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"), recentListing);
 
         Label title = new Label("Git 提交历史可视化与仓库分析工具");
         title.getStyleClass().add("welcome-title");
@@ -87,9 +89,9 @@ public final class WelcomeView extends BorderPane {
         setBottom(createFooter(dataDirectory, onOpenDataDirectory));
     }
 
-    /** 用最新的仓库记录刷新右侧列表。 */
-    public void setRecords(List<RepositoryRecord> records) {
-        recentRepos.setRecords(records);
+    /** 按当前过滤词刷新右侧列表；回到 P1 或打开仓库成功后调用。 */
+    public void refreshRecent() {
+        recentRepos.refresh();
     }
 
     public void focusPathField() {

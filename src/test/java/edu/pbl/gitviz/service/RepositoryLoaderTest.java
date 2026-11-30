@@ -7,7 +7,6 @@ import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
-import edu.pbl.gitviz.testutil.TestDataDirectory;
 import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -53,7 +52,7 @@ class RepositoryLoaderTest {
         if (data == null) {
             data = TestDataDirectory.create(temp.resolve("data"));
         }
-        return new RepositoryLoader(git, data.registry());
+        return data.registry().newLoader(git);
     }
 
     @Test

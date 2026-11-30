@@ -1,6 +1,4 @@
-package edu.pbl.gitviz.testutil;
-
-import edu.pbl.gitviz.service.RepositoryRegistry;
+package edu.pbl.gitviz.service;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -11,9 +9,12 @@ import java.time.Duration;
 /**
  * 测试用的数据目录：指向 {@code @TempDir} 下的子目录，从不触碰真实的 {@code ~/.gitviz}。
  *
+ * <p>放在 service 测试包内，才能调用门面的包级方法（等待写盘、读取全部记录），
+ * 不必为了测试把这些方法暴露成公开 API。
+ *
  * <p>用完调用 {@link #awaitWrites()} 等待写盘完成再读文件断言，或 {@link #close()} 结束写线程。
  */
-public final class TestDataDirectory implements AutoCloseable {
+final class TestDataDirectory implements AutoCloseable {
 
     private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(10);
 
@@ -26,11 +27,11 @@ public final class TestDataDirectory implements AutoCloseable {
     }
 
     /** 数据目录位于 {@code tempDir/data}，使用系统时钟。 */
-    public static TestDataDirectory create(Path tempDir) {
+    static TestDataDirectory create(Path tempDir) {
         return create(tempDir, Clock.systemDefaultZone());
     }
 
-    public static TestDataDirectory create(Path tempDir, Clock clock) {
+    static TestDataDirectory create(Path tempDir, Clock clock) {
         Path dataRoot = tempDir.resolve("data");
         try {
             return new TestDataDirectory(dataRoot, RepositoryRegistry.open(dataRoot, clock));
@@ -40,20 +41,20 @@ public final class TestDataDirectory implements AutoCloseable {
     }
 
     /** 服务层门面：界面层看到的就是这个对象。 */
-    public RepositoryRegistry registry() {
+    RepositoryRegistry registry() {
         return registry;
     }
 
-    public Path dataRoot() {
+    Path dataRoot() {
         return dataRoot;
     }
 
-    public Path repositoriesFile() {
+    Path repositoriesFile() {
         return dataRoot.resolve("repositories.json");
     }
 
     /** 等待排队的写入全部完成，便于随后读取文件做断言。 */
-    public void awaitWrites() {
+    void awaitWrites() {
         if (!registry.awaitWrites(WRITE_TIMEOUT)) {
             throw new AssertionError("等待写盘超时");
         }

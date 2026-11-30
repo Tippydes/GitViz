@@ -42,14 +42,18 @@ public final class RepositoryStore {
     private final PersistenceExecutor executor;
     private final Clock clock;
 
+    /** 是否允许写盘。读不出原文件时为 false：本次运行的数据只在内存里，绝不覆盖用户文件与备份。 */
+    private final boolean persistent;
+
     private final List<RepositoryRecord> records = new ArrayList<>();
     private final Map<String, RepositoryRecord> byRepoId = new HashMap<>();
     private final Map<String, RepositoryRecord> byPathKey = new HashMap<>();
 
-    private RepositoryStore(DataDirectory data, PersistenceExecutor executor, Clock clock) {
+    private RepositoryStore(DataDirectory data, PersistenceExecutor executor, Clock clock, boolean persistent) {
         this.data = data;
         this.executor = executor;
         this.clock = clock;
+        this.persistent = persistent;
     }
 
     /**
@@ -59,7 +63,7 @@ public final class RepositoryStore {
      */
     public static RepositoryStore load(DataDirectory data, PersistenceExecutor executor, Clock clock)
             throws IOException {
-        RepositoryStore store = new RepositoryStore(data, executor, clock);
+        RepositoryStore store = new RepositoryStore(data, executor, clock, true);
         Path file = data.repositoriesFile();
         if (!Files.exists(file)) {
             return store;
@@ -80,9 +84,19 @@ public final class RepositoryStore {
         return store;
     }
 
-    /** 不读取文件的空存储；首次启动或数据文件读不出来时使用。 */
+    /** 不读取文件的空存储；首次启动时使用，之后照常写盘。 */
     public static RepositoryStore empty(DataDirectory data, PersistenceExecutor executor, Clock clock) {
-        return new RepositoryStore(data, executor, clock);
+        return new RepositoryStore(data, executor, clock, true);
+    }
+
+    /**
+     * 原文件读不出来时的内存存储：照常提供记录，但<b>永不写盘</b>。
+     *
+     * <p>这样程序仍能启动（完整恢复见 #5），又不会因为下一次打开仓库就覆写用户的
+     * {@code repositories.json}，也不会把损坏的内容复制成 {@code .bak} 顶掉原本完好的备份。
+     */
+    public static RepositoryStore unsaved(DataDirectory data, PersistenceExecutor executor, Clock clock) {
+        return new RepositoryStore(data, executor, clock, false);
     }
 
     /** 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。 */
@@ -151,8 +165,13 @@ public final class RepositoryStore {
 
     /**
      * 把内存中的完整数据序列化成字符串快照，交给写线程整文件重写。在调用线程（JavaFX 应用线程）上序列化。
+     *
+     * <p>由 {@link #unsaved} 创建时直接返回：原文件读不出来，写下去只会覆盖用户数据与备份。
      */
     public synchronized void save() {
+        if (!persistent) {
+            return;
+        }
         FileFormat format = new FileFormat();
         format.repositories = new ArrayList<>(records);
         executor.submit(data.repositoriesFile(), GitVizJson.toJson(format));
