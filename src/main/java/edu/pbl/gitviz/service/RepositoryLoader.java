@@ -81,28 +81,52 @@ public final class RepositoryLoader {
         return read(repoPath, token, false);
     }
 
-    private RepositorySession read(Path repoPath, CancellationToken token, boolean countsAsOpen) throws OpenFailure {
-        Path path = repoPath.toAbsolutePath().normalize();
-        Path root = validate(path, token);
+    /**
+     * 只检查位置，不创建记录、不改变打开次数：用于重新定位时判断新位置是不是同一个仓库（§2.2.1 ④）。
+     *
+     * <p>校验链与打开仓库完全相同（路径、Git 环境、仓库根目录），失败时抛出的 {@link OpenFailure}
+     * 可以直接交给 P9 显示；成功时返回根目录、根提交哈希与提交数。
+     *
+     * @param repoPath 用户选择的新位置，可以是仓库根目录或其中任意子目录
+     */
+    public RepositoryLocation inspect(Path repoPath, CancellationToken token) throws OpenFailure {
+        Path root = validate(repoPath.toAbsolutePath().normalize(), token);
+        Snapshot snapshot = readSnapshot(root, token);
+        return new RepositoryLocation(root, rootCommitHash(snapshot.commits()), snapshot.commits().size());
+    }
 
+    private RepositorySession read(Path repoPath, CancellationToken token, boolean countsAsOpen) throws OpenFailure {
+        Path root = validate(repoPath.toAbsolutePath().normalize(), token);
+        Snapshot snapshot = readSnapshot(root, token);
+        String rootHash = rootCommitHash(snapshot.commits());
+        RepositoryRecord record = prepareRecord(root, rootHash, snapshot.commits().size(), countsAsOpen);
+        return snapshot.head()
+                .map(head -> new RepositorySession(root, head, snapshot.commits(), snapshot.warnings(), record))
+                .orElseGet(() -> RepositorySession.empty(root, record));
+    }
+
+    /**
+     * 读一次提交快照。HEAD 与提交列表锁定在同一个提交上：读取期间即使有人提交或切换分支，
+     * 会话里的 HEAD 与提交列表也一致。
+     */
+    private Snapshot readSnapshot(Path root, CancellationToken token) throws OpenFailure {
         try {
             if (!git.hasCommits(root, token)) {
                 // 新建的空仓库不是错误：进入 P3 并显示空状态（§2.2.2 空状态、§2.3.2①）
-                RepositoryRecord record = prepareRecord(root, null, 0, countsAsOpen);
-                return RepositorySession.empty(root, record);
+                return new Snapshot(Optional.empty(), List.of(), List.of());
             }
-            // 读取 HEAD，再按 HEAD 的哈希读取提交。两次读取锁定在同一个提交上：读取期间即使有人提交或切换分支，
-            // 会话里的 HEAD 与提交列表也一致。
             HeadInfo head = git.readHead(root, token);
             GitService.LogResult log = git.readLogWithWarnings(root, head.hash(), commit -> { }, token);
             List<CommitRecord> commits = new ArrayList<>(log.commits());
             commits.sort(NEWEST_FIRST);
-            String rootHash = rootCommitHash(commits);
-            RepositoryRecord record = prepareRecord(root, rootHash, commits.size(), countsAsOpen);
-            return new RepositorySession(root, head, commits, log.warnings(), record);
+            return new Snapshot(Optional.of(head), List.copyOf(commits), log.warnings());
         } catch (GitException e) {
             throw OpenFailure.from(e, root);
         }
+    }
+
+    /** 一次读取的结果；空仓库的 head 为空。 */
+    private record Snapshot(Optional<HeadInfo> head, List<CommitRecord> commits, List<String> warnings) {
     }
 
     private RepositoryRecord prepareRecord(Path root, String rootCommitHash, int commitCount, boolean countsAsOpen) {

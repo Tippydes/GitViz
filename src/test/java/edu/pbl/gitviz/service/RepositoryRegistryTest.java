@@ -2,6 +2,8 @@ package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.persistence.DataDirectory;
+import edu.pbl.gitviz.service.git.CancellationToken;
+import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -101,6 +103,62 @@ class RepositoryRegistryTest {
             assertEquals(1, filtered.visible().size(), "排在默认上限之外的仓库，过滤后仍要能搜到");
             assertEquals(12, registry.recentRepositories("").nonPinnedTotal(),
                     "底部“共 N 条未置顶”要用过滤后的总数，不能被提前截断");
+        }
+    }
+
+    @Test
+    void relocatingAMovedRepositoryKeepsTheRepoIdAndASingleRecord() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        String rootCommit = repo.write("a.txt", "1\n").commit("初始化");
+        Path original = repo.root();
+        Path moved = temp.resolve("移动后的仓库");
+
+        try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
+            RepositoryLocation before = registry.newLoader(repo.gitService())
+                    .inspect(original, new CancellationToken());
+            RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), before.root(),
+                    before.rootCommitHash(), before.commitCount(), OffsetDateTime.now(CLOCK));
+            registry.recordOpened(record);
+
+            Files.move(original, moved);
+
+            RepositoryLocation after = registry.newLoader(repo.gitService())
+                    .inspect(moved, new CancellationToken());
+            assertEquals(before.rootCommitHash(), after.rootCommitHash(), "移动文件夹不会改变根提交");
+            registry.relocate(record, after.root(), after.rootCommitHash());
+
+            assertEquals(1, registry.records().size(), "重新定位只改这一条记录，不会新增");
+            RepositoryRecord relocated = registry.records().get(0);
+            assertEquals(record.repoId(), relocated.repoId(), "repoId 不变，书签、方案与缓存才能保留");
+            assertEquals(moved.toRealPath().toString(), relocated.path());
+            assertEquals(rootCommit, relocated.rootCommitHash());
+            assertEquals(record.openCount(), relocated.openCount(), "重新定位不是一次新的打开");
+            assertTrue(registry.findByPath(moved).isPresent(), "按新位置应能找到这条记录");
+            assertEquals(1, registry.recentRepositories().size());
+        }
+    }
+
+    @Test
+    void pinningAndRenamingApplyToTheLatestRecordAndAreWrittenImmediately() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path repoPath = Files.createDirectories(temp.resolve("仓库"));
+        UUID repoId = UUID.randomUUID();
+
+        try (RepositoryRegistry registry = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryRecord record = RepositoryRecord.firstOpened(repoId, repoPath, null, 0,
+                    OffsetDateTime.now(CLOCK));
+            registry.recordOpened(record);
+            // 两次操作都拿最初的快照：第二次不能把第一次的置顶覆盖掉
+            registry.setPinned(record, true);
+            registry.rename(record, "  新名字  ");
+            registry.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        try (RepositoryRegistry reopened = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryRecord record = reopened.records().get(0);
+            assertEquals(repoId.toString(), record.repoId());
+            assertTrue(record.pinned(), "置顶要立即写进文件");
+            assertEquals("新名字", record.displayName());
         }
     }
 

@@ -5,6 +5,7 @@ import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.ErrorType;
 import edu.pbl.gitviz.service.OpenFailure;
+import edu.pbl.gitviz.service.RepositoryLocation;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
@@ -62,7 +63,7 @@ public final class MainWindow {
     public MainWindow(Stage stage, AppContext context) {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
-        this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder, this::openRecent,
+        this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder, recentActions(),
                 context.registry().dataDirectory(), this::openDataDirectory,
                 context.registry()::recentRepositories);
         this.workspaceView = new WorkspaceView(
@@ -139,6 +140,144 @@ public final class MainWindow {
     void openRecent(RepositoryRecord record) {
         welcomeView.setPathText(record.path());
         load(record.repoPath(), true);
+    }
+
+    /** 最近仓库列表上的操作；界面只发指令，窗口与服务层的协作都在这里（§2.2.1 ④）。 */
+    private RecentRepoActions recentActions() {
+        return new RecentRepoActions() {
+            @Override
+            public void open(RepositoryRecord record) {
+                openRecent(record);
+            }
+
+            @Override
+            public void setPinned(RepositoryRecord record, boolean pinned) {
+                pinRecent(record, pinned);
+            }
+
+            @Override
+            public void rename(RepositoryRecord record) {
+                renameRecent(record);
+            }
+
+            @Override
+            public void relocate(RepositoryRecord record) {
+                relocateRecent(record);
+            }
+        };
+    }
+
+    /** 置顶 / 取消置顶：立即写盘，然后重取列表——置顶的记录会移到最前（§3.6 ⑥）。 */
+    private void pinRecent(RepositoryRecord record, boolean pinned) {
+        context.registry().setPinned(record, pinned);
+        welcomeView.refreshRecent();
+    }
+
+    /**
+     * 重命名（§2.2.1 ④）：只改显示名称，磁盘上的文件夹不受影响。
+     * 1～50 字的规则由输入框实时校验，服务层再兜底一次。
+     */
+    private void renameRecent(RepositoryRecord record) {
+        MessageDialog.promptText(stage, "重命名仓库",
+                        "显示名称（1～50 字）。只改变本程序中的显示，不会重命名磁盘上的文件夹。",
+                        record.displayName(), RepositoryRecord.MAX_DISPLAY_NAME_LENGTH)
+                .ifPresent(name -> {
+                    try {
+                        context.registry().rename(record, name);
+                        welcomeView.refreshRecent();
+                    } catch (IllegalArgumentException e) {
+                        MessageDialog.inform(stage, "无法重命名", e.getMessage());
+                    }
+                });
+    }
+
+    /**
+     * 重新定位（§2.2.1 ④）：选新位置 → 后台校验并取根提交 → 一致只改路径，不一致由用户确认。
+     * 校验链与打开仓库相同，所以失败时能直接复用同一套 P9 文案。
+     */
+    private void relocateRecent(RepositoryRecord record) {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("选择仓库现在的位置");
+        Path initial = existingParent(record.repoPath());
+        if (initial != null) {
+            chooser.setInitialDirectory(initial.toFile());
+        }
+        File selected = chooser.showDialog(stage);
+        if (selected != null) {
+            inspectForRelocation(record, selected.toPath().toAbsolutePath().normalize());
+        }
+    }
+
+    /** 在后台确认新位置是 Git 仓库并取得根提交；读取提交可能耗时，不放在 JavaFX 应用线程上。 */
+    private void inspectForRelocation(RepositoryRecord record, Path chosen) {
+        CancellationToken token = new CancellationToken();
+        Task<RepositoryLocation> task = new Task<>() {
+            @Override
+            protected RepositoryLocation call() throws Exception {
+                return context.repositoryLoader().inspect(chosen, token);
+            }
+        };
+        task.setOnSucceeded(event -> applyRelocation(record, task.getValue()));
+        task.setOnFailed(event -> onRelocationFailed(record, chosen, task.getException()));
+        context.runInBackground(task);
+    }
+
+    /**
+     * 根提交一致：只更新 path，repoId 不变，书签、筛选方案与缓存随之保留；不一致时先请用户确认。
+     * 同一个文件夹不能同时属于两条记录，否则最近列表里会出现两条指向同一位置的条目。
+     */
+    private void applyRelocation(RepositoryRecord record, RepositoryLocation location) {
+        // 读取期间可能已经置顶或改名：以最新记录为准，避免把旧快照写回去
+        RepositoryRecord current = context.registry().findById(record.repoId()).orElse(record);
+        Optional<RepositoryRecord> occupied = context.registry().findByPath(location.root());
+        if (occupied.isPresent() && !occupied.get().repoId().equals(current.repoId())) {
+            MessageDialog.inform(stage, "这个位置已经是另一个仓库",
+                    "“" + occupied.get().displayName() + "”在最近列表中已经指向：\n" + location.root()
+                            + "\n\n同一个位置只能有一条记录。请先在列表中处理原来那条记录，或换一个位置。");
+            return;
+        }
+        if (!Objects.equals(current.rootCommitHash(), location.rootCommitHash())
+                && !confirmDifferentRoot(current, location)) {
+            return;
+        }
+        context.registry().relocate(current, location.root(), location.rootCommitHash());
+        welcomeView.refreshRecent();
+    }
+
+    /** 根提交不一致：P9 提醒“这可能不是同一个仓库”，默认按钮是“取消”（§2.2.6(c)）。 */
+    private boolean confirmDifferentRoot(RepositoryRecord record, RepositoryLocation location) {
+        return MessageDialog.confirm(stage, "这可能不是同一个仓库",
+                "新位置是 Git 仓库，但根提交与记录中的不一致：\n\n"
+                        + "记录中的根提交：" + describeRoot(record.rootCommitHash()) + "\n"
+                        + "新位置的根提交：" + describeRoot(location.rootCommitHash()) + "\n\n"
+                        + "这可能只是另一个仓库，也可能原仓库的历史被完全改写过。"
+                        + "继续使用会把这条记录指到新位置，书签、筛选方案和缓存仍然保留。",
+                "仍然使用这个位置");
+    }
+
+    private static String describeRoot(String hash) {
+        if (hash == null) {
+            return "（没有，是空仓库）";
+        }
+        return hash.length() > 8 ? hash.substring(0, 8) : hash;
+    }
+
+    /** 重新定位失败：与打开失败共用 P9；“重新选择…”再选一次，“重试”用同一个位置再读。 */
+    private void onRelocationFailed(RepositoryRecord record, Path chosen, Throwable error) {
+        ErrorInfo info = error instanceof OpenFailure failure ? failure.info() : ErrorInfo.from(error, chosen);
+        switch (MessageDialog.showError(stage, info).orElse(ErrorAction.CLOSE)) {
+            case RESELECT -> relocateRecent(record);
+            case RETRY -> inspectForRelocation(record, chosen);
+            default -> {
+                // 关闭：保持原记录不变
+            }
+        }
+    }
+
+    /** 目录选择器的初始位置：记录路径的父目录（记录本身可能已被移动）；都不可用时为空。 */
+    private static Path existingParent(Path repoPath) {
+        Path parent = repoPath.getParent();
+        return parent != null && Files.isDirectory(parent) ? parent : null;
     }
 
     /** "选择文件夹…"或 Ctrl+O：弹出系统目录选择器（初始位置是上次浏览的目录）。 */
@@ -239,6 +378,11 @@ public final class MainWindow {
     /** T04 / T05：显示 P9，按用户选择决定下一步。 */
     private void onOpenFailed(Path path, Throwable error, boolean countsAsOpen) {
         ErrorInfo info = error instanceof OpenFailure failure ? failure.info() : ErrorInfo.from(error, path);
+        // 路径来自最近仓库记录时，P9 除了“重新选择…”再给“重新定位…”（表 3 第一行）
+        if (path != null
+                && context.registry().findByPath(path.toAbsolutePath().normalize()).isPresent()) {
+            info = info.withRelocateAction();
+        }
         if (info.type() == ErrorType.GIT_MISSING || info.type() == ErrorType.GIT_TOO_OLD) {
             // Git 环境可能刚被改动（用户装了 Git），重新检测以刷新胶囊
             detectGitEnvironment();
@@ -256,6 +400,12 @@ public final class MainWindow {
             case RESELECT ->
                     // T05：直接弹出目录选择器；选中的目录会在加载成功后替换当前视图或会话
                     chooseFolder();
+            case RELOCATE -> {
+                if (retryPath != null) {
+                    context.registry().findByPath(retryPath.toAbsolutePath().normalize())
+                            .ifPresent(this::relocateRecent);
+                }
+            }
             case RETRY -> {
                 if (retryPath != null) {
                     load(retryPath, countsAsOpen);

@@ -7,6 +7,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -63,6 +64,23 @@ public record ErrorInfo(
                         + "请确认输入的路径是否正确；如果是最近打开过的仓库，可以重新选择它现在的位置。",
                 text(path), git.command(), git.exitCode(), git.output(),
                 List.of(ErrorAction.RESELECT, ErrorAction.CLOSE));
+    }
+
+    /**
+     * 这个路径来自最近仓库记录：在“重新选择”之外再提供“重新定位…”，让被移动过的仓库
+     * 直接指到新位置，书签与方案都保留（§2.2.6 表 3 第一行）。
+     *
+     * <p>只对“路径不存在”生效；其他错误类型原样返回。
+     */
+    public ErrorInfo withRelocateAction() {
+        if (type != ErrorType.PATH_MISSING || actions.contains(ErrorAction.RELOCATE)) {
+            return this;
+        }
+        List<ErrorAction> withRelocate = new ArrayList<>(actions);
+        withRelocate.add(withRelocate.size() - 1, ErrorAction.RELOCATE);
+        return new ErrorInfo(type, title,
+                message + "\n\n如果这个仓库只是被移动了，可以点“重新定位…”选择它现在的位置。",
+                pathText, commandText, exitCode, rawOutput, withRelocate);
     }
 
     /** 路径框里的文字无法解析成路径（例如含有非法字符），按"路径不存在"提示。 */

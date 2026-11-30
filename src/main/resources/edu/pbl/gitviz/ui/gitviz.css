@@ -554,3 +554,26 @@
     -fx-background-color: -gv-row-bg;
     -fx-border-color: -gv-accent transparent -gv-accent transparent;
 }
+
+/* P1 最近仓库：失效路径与右键菜单（§2.2.1 ③④） */
+
+.recent-list .list-cell.recent-missing .recent-name,
+.recent-list .list-cell.recent-missing .recent-path {
+    -fx-text-fill: -gv-muted;
+}
+
+.recent-warning {
+    -fx-text-fill: #9a6700;
+    -fx-font-size: 14px;
+}
+
+.recent-relocate {
+    -fx-font-size: 11px;
+    -fx-padding: 2 8;
+}
+
+/* 重命名输入框下方的校验说明 */
+.dialog-error {
+    -fx-text-fill: -gv-deletion;
+    -fx-font-size: 12px;
+}

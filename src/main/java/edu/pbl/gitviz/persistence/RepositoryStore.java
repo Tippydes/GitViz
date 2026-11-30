@@ -164,6 +164,32 @@ public final class RepositoryStore {
     }
 
     /**
+     * 修改一条已有记录并立即写盘：置顶、重命名、重新定位（§3.6 ⑥）。
+     *
+     * <p>与 {@link #commit} 的区别是语义：commit 处理“打开成功”的结果，允许新增记录；
+     * 这里只更新已经存在的记录，repoId 不变，因此书签、方案与缓存目录不受影响。
+     *
+     * @throws IllegalArgumentException 记录不存在（例如数据文件被手工删除）
+     */
+    public synchronized void update(RepositoryRecord record) {
+        Objects.requireNonNull(record, "record");
+        RepositoryRecord previous = byRepoId.get(record.repoId());
+        if (previous == null) {
+            throw new IllegalArgumentException("没有这条仓库记录：" + record.repoId());
+        }
+        int index = records.indexOf(previous);
+        if (index < 0) {
+            records.add(record);
+        } else {
+            records.set(index, record);
+        }
+        byRepoId.put(record.repoId(), record);
+        removePathIndex(previous);
+        indexPath(record);
+        save();
+    }
+
+    /**
      * 把内存中的完整数据序列化成字符串快照，交给写线程整文件重写。在调用线程（JavaFX 应用线程）上序列化。
      *
      * <p>由 {@link #unsaved} 创建时直接返回：原文件读不出来，写下去只会覆盖用户数据与备份。

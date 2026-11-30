@@ -23,6 +23,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RepositoryStoreTest {
@@ -168,6 +169,51 @@ class RepositoryStoreTest {
 
         assertTrue(store.findByPath(oldPath).isEmpty(), "旧路径不应再指向这条记录");
         assertEquals(newPath.toString(), store.findByPath(newPath).orElseThrow().path());
+    }
+
+    @Test
+    void updatingPinnedWritesImmediatelyAndSurvivesRestart() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord record = store.prepareOpen(temp.resolve("repo"), null, 1);
+        store.commit(record);
+
+        store.update(record.withPinned(true));
+        awaitWrites();
+
+        RepositoryStore nextRun = RepositoryStore.load(data, executor(), CLOCK);
+        assertTrue(nextRun.findById(record.repoId()).orElseThrow().pinned(), "置顶要立即写进文件");
+        assertEquals(1, nextRun.records().size());
+    }
+
+    @Test
+    void updatingThePathMovesTheIndexAndKeepsOneRecord() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        Path oldPath = temp.resolve("旧位置");
+        Path newPath = temp.resolve("新位置");
+        RepositoryRecord record = store.prepareOpen(oldPath, "e".repeat(40), 4);
+        store.commit(record);
+
+        store.update(record.relocatedTo(newPath, record.rootCommitHash()));
+        awaitWrites();
+
+        assertTrue(store.findByPath(oldPath).isEmpty(), "旧路径不应再指向这条记录");
+        assertEquals(record.repoId(), store.findByPath(newPath).orElseThrow().repoId());
+        assertEquals(1, store.records().size(), "重新定位只改这一条记录，不会新增");
+    }
+
+    @Test
+    void updatingAnUnknownRecordIsRejected() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord unknown = store.prepareOpen(temp.resolve("repo"), null, 1);
+
+        assertThrows(IllegalArgumentException.class, () -> store.update(unknown));
+        assertTrue(store.records().isEmpty());
     }
 
     private PersistenceExecutor executor() {

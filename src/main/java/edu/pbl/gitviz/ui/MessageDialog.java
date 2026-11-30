@@ -3,6 +3,7 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.git.GitException;
+import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar.ButtonData;
@@ -11,6 +12,7 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -133,6 +135,89 @@ final class MessageDialog {
         return dialog.showAndWait().orElse(false);
     }
 
+    /**
+     * 单行文本输入（重命名仓库用，§2.2.1 ④）。内容去掉首尾空格后为空或超过上限时不能确定，
+     * 并在输入框下方说明原因。
+     *
+     * @return 用户确认后的名称（已去首尾空格）；取消时为 empty
+     */
+    static Optional<String> promptText(Window owner, String title, String message, String initial, int maxLength) {
+        Dialog<String> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle(title);
+        dialog.setResizable(true);
+
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
+        pane.getStyleClass().add("message-dialog");
+        pane.setGraphic(icon("✎", "dialog-icon-question"));
+        pane.setHeaderText(title);
+
+        Label hint = new Label(message);
+        hint.setWrapText(true);
+        hint.setMaxWidth(420);
+        TextField field = new TextField(initial == null ? "" : initial);
+        field.setPrefColumnCount(28);
+        Label problem = new Label();
+        problem.getStyleClass().add("dialog-error");
+        problem.setWrapText(true);
+        problem.setMaxWidth(420);
+        VBox content = new VBox(8, hint, field, problem);
+        pane.setContent(content);
+        pane.setPrefWidth(460);
+        pane.setMinHeight(Region.USE_PREF_SIZE);
+
+        ButtonType confirm = new ButtonType("确定", ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType("取消", ButtonData.CANCEL_CLOSE);
+        pane.getButtonTypes().addAll(confirm, cancel);
+        Button confirmButton = (Button) pane.lookupButton(confirm);
+
+        Runnable validate = () -> {
+            String text = field.getText() == null ? "" : field.getText().strip();
+            String error = text.isEmpty() ? "名称不能为空"
+                    : text.length() > maxLength ? "最多 " + maxLength + " 字，当前 " + text.length() + " 字"
+                    : null;
+            problem.setText(error == null ? "" : error);
+            problem.setVisible(error != null);
+            problem.setManaged(error != null);
+            if (confirmButton != null) {
+                confirmButton.setDisable(error != null);
+            }
+        };
+        field.textProperty().addListener((observable, previous, current) -> validate.run());
+        validate.run();
+
+        dialog.setResultConverter(button -> button == confirm ? field.getText().strip() : null);
+        Platform.runLater(() -> {
+            field.requestFocus();
+            field.selectAll();
+        });
+        return Optional.ofNullable(dialog.showAndWait().orElse(null));
+    }
+
+    /** 只说明一件事的提示框（例如“这个文件夹已经是列表中的另一个仓库”），只有一个“知道了”。 */
+    static void inform(Window owner, String title, String message) {
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle(title);
+
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
+        pane.getStyleClass().add("message-dialog");
+        pane.setGraphic(icon("i", "dialog-icon-question"));
+        pane.setHeaderText(title);
+        Label text = new Label(message);
+        text.setWrapText(true);
+        text.setMaxWidth(520);
+        pane.setContent(new VBox(text));
+        pane.setPrefWidth(560);
+        pane.setMinHeight(Region.USE_PREF_SIZE);
+        pane.getButtonTypes().add(new ButtonType("知道了", ButtonData.CANCEL_CLOSE));
+        dialog.showAndWait();
+    }
+
     private static VBox content(ErrorInfo info) {
         Label message = new Label(info.message());
         message.setWrapText(true);
@@ -226,6 +311,7 @@ final class MessageDialog {
     private static String label(ErrorAction action) {
         return switch (action) {
             case RESELECT -> "重新选择…";
+            case RELOCATE -> "重新定位…";
             case OPEN_SETTINGS -> "打开设置";
             case RETRY -> "重试";
             case COPY_COMMAND -> "复制命令";
