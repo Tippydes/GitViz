@@ -521,7 +521,7 @@ public final class CommitDetailView extends VBox {
             fileListView.setPlaceholder(new Label("该提交没有变更文件"));
             diffPathLabel.setText("（无变更文件）");
             diffPathLabel.setTooltip(null);
-            showDiffMessage("该提交没有修改任何文件");
+            resetDiffArea("该提交没有修改任何文件");
         } else {
             fileListView.setPlaceholder(new Label("没有匹配的文件"));
             fileListView.getSelectionModel().select(0);
@@ -562,7 +562,7 @@ public final class CommitDetailView extends VBox {
         diffLoadSlot.cancel();
         diffPathLabel.setText("");
         diffPathLabel.setTooltip(null);
-        showDiffMessage(message);
+        resetDiffArea(message);
     }
 
     private void loadDiffFor(FileChange change) {
@@ -677,6 +677,17 @@ public final class CommitDetailView extends VBox {
     private void hideEncodingBanner() {
         encodingBannerLabel.setText("");
         setShown(encodingBanner, false);
+    }
+
+    /**
+     * 清空差异区并给出占位说明。编码提示与 {@link #currentDiff} 必须一起失效：
+     * 否则上一条文件的"可能不是 UTF-8"会残留到下一条（尤其切到没有变更文件的提交、
+     * 或过滤条件把已选文件筛掉时，不会经过 {@link #loadDiffFor} 的重置）。
+     */
+    private void resetDiffArea(String text) {
+        hideEncodingBanner();
+        currentDiff = null;
+        showDiffMessage(text);
     }
 
     private void showDiffMessage(String text) {

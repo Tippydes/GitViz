@@ -198,6 +198,29 @@ class DiffServiceTest {
         assertEquals(4, callCount(counterFile));
     }
 
+    @Test
+    void binaryFilesDoNotTakeSlotsInTheDiffCache() throws GitException, IOException {
+        Path counterFile = temp.resolve("diff-calls.log");
+        Path fakeGit = FakeGit.countingOutput(temp, "diff-calls.log", "# 不是真正的补丁\n");
+        // 容量设为 1：二进制一旦占位，就会把唯一的文本差异挤出去
+        DiffService service = new DiffService(
+                new GitService(new GitRunner(fakeGit.toString(), Duration.ofSeconds(5), Map.of())), 100, 1);
+        String hash = "8".repeat(40);
+        FileChange text = new FileChange("src/App.java", null, ChangeType.M, 1, 1, false);
+        FileChange binary = new FileChange("assets/logo.png", null, ChangeType.M, 0, 0, true);
+
+        service.readFileDiff(temp, hash, text, DiffOptions.DEFAULTS, new CancellationToken());
+        assertEquals(1, callCount(counterFile));
+
+        // 二进制直接返回标记：不启动 git，也不写入缓存
+        assertTrue(service.readFileDiff(temp, hash, binary, DiffOptions.DEFAULTS, new CancellationToken()).binary());
+        assertEquals(1, callCount(counterFile));
+
+        // 文本差异仍在缓存里，没有被二进制挤掉
+        service.readFileDiff(temp, hash, text, DiffOptions.DEFAULTS, new CancellationToken());
+        assertEquals(1, callCount(counterFile));
+    }
+
     private static List<FileChange> manyChanges(int count) {
         List<FileChange> changes = new ArrayList<>();
         for (int i = 1; i <= count; i++) {

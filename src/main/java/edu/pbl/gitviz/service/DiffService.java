@@ -89,6 +89,12 @@ public final class DiffService {
         Objects.requireNonNull(options, "options");
         Objects.requireNonNull(token, "token");
 
+        // 二进制不产生 git 调用，结果也不值得占 20 份文本差异的缓存槽位（否则连看几个图片就会把
+        // 之前读过的文本差异挤出去）。直接返回标记，查询缓存前短路。
+        if (change.binary()) {
+            return FileDiff.binary(change);
+        }
+
         DiffKey key = new DiffKey(repoRoot.toAbsolutePath().normalize(), commitHash,
                 change.path(), change.oldPath(), change.changeType(), options);
         synchronized (diffCache) {

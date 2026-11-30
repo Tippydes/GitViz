@@ -229,6 +229,10 @@ public final class GitService {
         // 当路径含非 ASCII 字符且返回补丁未命中目标分段时（例如 ASCII ↔ 非 ASCII 重命名仅匹配到 ASCII 侧的整文件删/增），
         // 改读该提交完整补丁再按 UTF-8 路径精确匹配。
         if (hasNonAsciiPath(change) && !GitDiffParser.hasTargetSection(change, decoded.text())) {
+            // 已知限制：这条回退读的是整次提交的补丁，nonUtf8 也就成了"整份补丁里有没有坏字节"。
+            // 若同一次提交还改了另一个 GBK 文件，本身是合法 UTF-8 的目标文件会被连带标成 nonUtf8，
+            // 界面上只是多一条黄色提示，文本显示不受影响。要精确到单文件得按 diff 分段切原始字节，
+            // 而这条路径只在非 ASCII 路径没命中分段时才会走到，暂不为此增加解码复杂度。
             decoded = readPatch(repo, buildDiffArgs(commitHash, change, options, false), token);
         }
         return GitDiffParser.parse(change, decoded.text(), options.ignoreWhitespace(), decoded.nonUtf8());
