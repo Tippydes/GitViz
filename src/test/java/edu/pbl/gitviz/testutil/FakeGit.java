@@ -26,6 +26,48 @@ public final class FakeGit {
                 : script(dir, "fake-git-sleep.sh", "#!/bin/sh\nsleep " + seconds + "\n");
     }
 
+    /**
+     * 执行 {@code --version} 时输出指定内容的假 git，用来模拟"版本过低"和无法识别的版本输出。
+     * 内容只能是 ASCII（进程参数和环境变量在 Linux 上按默认字符集编码）。
+     */
+    public static Path version(Path dir, String versionOutput) {
+        return isWindows()
+                ? script(dir, "fake-git-version.cmd", "@echo off\r\necho " + versionOutput + "\r\n")
+                : script(dir, "fake-git-version.sh", "#!/bin/sh\nprintf '%s\\n' '" + versionOutput + "'\n");
+    }
+
+    /**
+     * 版本检测正常（回答 2.45.1），其余命令一律卡住不退出。用来验证"读取提交历史时超时"
+     * 这一条：它必须发生在通过版本校验之后，否则会被当成"未检测到 Git"。
+     */
+    public static Path versionThenHangs(Path dir, int seconds) {
+        return isWindows()
+                ? script(dir, "fake-git-hang.cmd",
+                        "@echo off\r\n"
+                                + "echo %* | findstr /C:\"--version\" > nul\r\n"
+                                + "if not errorlevel 1 (\r\n"
+                                + "  echo git version 2.45.1\r\n"
+                                + "  exit /b 0\r\n"
+                                + ")\r\n"
+                                + "ping -n " + (seconds + 1) + " 127.0.0.1 > nul\r\n")
+                : script(dir, "fake-git-hang.sh",
+                        "#!/bin/sh\n"
+                                + "case \"$*\" in\n"
+                                + "  *--version*) echo 'git version 2.45.1'; exit 0 ;;\n"
+                                + "esac\n"
+                                + "sleep " + seconds + "\n");
+    }
+
+    /**
+     * 把自己看到的 {@code LC_ALL} 打印出来。用来验证 git 的消息语言被固定成英文——
+     * 错误类型靠 stderr 的英文文本判定，系统语言一变判定就失效。
+     */
+    public static Path echoingLanguage(Path dir) {
+        return isWindows()
+                ? script(dir, "fake-git-lang.cmd", "@echo off\r\necho %LC_ALL%\r\n")
+                : script(dir, "fake-git-lang.sh", "#!/bin/sh\nprintf '%s\\n' \"$LC_ALL\"\n");
+    }
+
     private static Path script(Path dir, String name, String content) {
         try {
             Path file = dir.resolve(name);

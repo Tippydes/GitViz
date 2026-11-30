@@ -4,10 +4,15 @@ import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.service.git.CancellationToken;
+import edu.pbl.gitviz.service.git.GitEnvironment;
 import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitService;
 
+import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -15,8 +20,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * "打开仓库"流程（§2.3.2）。本 ticket 只做最窄的主线：读 HEAD → 读全部提交 → 排序 → 构建会话。
- * 校验链、进度、缓存、仓库记录由后续 ticket 加入。
+ * "打开仓库"流程（§2.3.2）。本 ticket 实现校验阶段（图 10 第一泳道）与最窄的主线：
+ * 校验路径 → 校验 Git 环境 → 定位根目录 → 判断有没有提交 → 读全部提交并排序 → 构建会话。
+ * 进度、缓存、仓库记录由后续 ticket 加入。
  *
  * <p>在后台线程调用；本类不接触任何界面对象。
  */
@@ -47,20 +53,85 @@ public final class RepositoryLoader {
         this.git = Objects.requireNonNull(git, "git");
     }
 
-    public RepositorySession load(Path repoPath) throws GitException {
+    /** {@link #load(Path, CancellationToken)} 的不可取消版本。 */
+    public RepositorySession load(Path repoPath) throws OpenFailure {
         return load(repoPath, new CancellationToken());
     }
 
     /**
-     * 读取 HEAD，再按 HEAD 的哈希读取提交。两次读取锁定在同一个提交上：读取期间即使有人提交或切换分支，
-     * 会话里的 HEAD 与提交列表也一致。
+     * 打开仓库。用户给的是仓库根目录或其中任意子目录都可以。
+     *
+     * <p>校验顺序由“代价从低到高、原因从简单到复杂”决定（§2.3.2①）：先做不需要启动子进程的文件系统检查，
+     * 再启动 Git；先排除环境问题，再判断目录本身。任何一步失败立即停止，只报告最根本的原因——例如没装 Git 时
+     * 不会误报成"不是 Git 仓库"。
+     *
+     * @throws OpenFailure 任一校验步骤失败，或 git 命令失败。异常里带着 P9 要显示的 {@link ErrorInfo}
      */
-    public RepositorySession load(Path repoPath, CancellationToken token) throws GitException {
-        Path root = repoPath.toAbsolutePath().normalize();
-        HeadInfo head = git.readHead(root, token);
-        GitService.LogResult log = git.readLogWithWarnings(root, head.hash(), commit -> { }, token);
-        List<CommitRecord> commits = new ArrayList<>(log.commits());
-        commits.sort(NEWEST_FIRST);
-        return new RepositorySession(root, head, commits, log.warnings());
+    public RepositorySession load(Path repoPath, CancellationToken token) throws OpenFailure {
+        Path path = repoPath.toAbsolutePath().normalize();
+        Path root = validate(path);
+
+        try {
+            if (!git.hasCommits(root, token)) {
+                // 新建的空仓库不是错误：进入 P3 并显示空状态（§2.2.2 空状态、§2.3.2①）
+                return RepositorySession.empty(root);
+            }
+            // 读取 HEAD，再按 HEAD 的哈希读取提交。两次读取锁定在同一个提交上：读取期间即使有人提交或切换分支，
+            // 会话里的 HEAD 与提交列表也一致。
+            HeadInfo head = git.readHead(root, token);
+            GitService.LogResult log = git.readLogWithWarnings(root, head.hash(), commit -> { }, token);
+            List<CommitRecord> commits = new ArrayList<>(log.commits());
+            commits.sort(NEWEST_FIRST);
+            return new RepositorySession(root, head, commits, log.warnings());
+        } catch (GitException e) {
+            throw OpenFailure.from(e, root);
+        }
+    }
+
+    /** 校验链的三步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31；定位仓库根目录。 */
+    private Path validate(Path path) throws OpenFailure {
+        requireDirectory(path);
+        requireSupportedGit(path);
+        try {
+            return git.findRepositoryRoot(path);
+        } catch (GitException e) {
+            throw OpenFailure.from(e, path);
+        }
+    }
+
+    private static void requireDirectory(Path path) throws OpenFailure {
+        BasicFileAttributes attributes;
+        try {
+            // 用 readAttributes 而不是 exists()：没有权限时 exists() 会安静地返回 false，
+            // 会把"没有权限"误报成"路径不存在"
+            attributes = Files.readAttributes(path, BasicFileAttributes.class);
+        } catch (AccessDeniedException e) {
+            throw OpenFailure.of(ErrorInfo.accessDenied(path, e), e);
+        } catch (IOException e) {
+            // 其余情况（路径不存在、把文件当成目录的 readme.txt/sub 等）都不是权限问题：
+            // 报"没有权限"会把用户引向权限设置，而他真正该做的是重新选一个路径
+            throw OpenFailure.of(ErrorInfo.missingPath(path, e), e);
+        }
+        if (!attributes.isDirectory()) {
+            throw OpenFailure.of(ErrorInfo.notDirectory(path));
+        }
+    }
+
+    private void requireSupportedGit(Path path) throws OpenFailure {
+        GitEnvironment environment;
+        try {
+            environment = git.environment();
+        } catch (GitException e) {
+            if (e.kind() == GitException.Kind.TIMED_OUT || e.kind() == GitException.Kind.CANCELLED) {
+                // 超时或取消不是"没装 Git"，交给通用分支说明真实原因
+                throw OpenFailure.from(e, path);
+            }
+            // 表 3 把"git --version 无法执行"整体归为"未找到 Git"。这里必须与 P1 胶囊的判定一致：
+            // 胶囊对所有异常都显示"未检测到 Git"，不能同一个原因在对话框里说成"读取提交历史失败"
+            throw OpenFailure.of(ErrorInfo.gitMissing(path, e), e);
+        }
+        if (!environment.isSupported()) {
+            throw OpenFailure.of(ErrorInfo.gitTooOld(environment.version(), path));
+        }
     }
 }

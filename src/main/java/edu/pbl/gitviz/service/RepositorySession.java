@@ -19,6 +19,7 @@ import java.util.Optional;
 public final class RepositorySession {
 
     private final Path repoRoot;
+    /** 空仓库没有 HEAD，此时为 null；对外用 {@link #head()} 返回 Optional。 */
     private final HeadInfo head;
     private final List<CommitRecord> commits;
     private final Map<String, CommitRecord> commitsByHash;
@@ -35,8 +36,13 @@ public final class RepositorySession {
      * @param warnings 读取过程中 git 给出的提示，面向用户（例如重命名检测被跳过）
      */
     public RepositorySession(Path repoRoot, HeadInfo head, List<CommitRecord> commits, List<String> warnings) {
+        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings);
+    }
+
+    private RepositorySession(Path repoRoot, Optional<HeadInfo> head, List<CommitRecord> commits,
+                              List<String> warnings) {
         this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot");
-        this.head = Objects.requireNonNull(head, "head");
+        this.head = head.orElse(null);
         this.commits = List.copyOf(commits);
         Map<String, CommitRecord> index = new LinkedHashMap<>();
         for (CommitRecord commit : this.commits) {
@@ -44,6 +50,14 @@ public final class RepositorySession {
         }
         this.commitsByHash = index;
         this.warnings = List.copyOf(warnings);
+    }
+
+    /**
+     * 还没有任何提交的仓库（§2.3.2①）：新建的仓库没有 HEAD，许多 git 命令都会失败，
+     * 所以不读取提交，直接构建一个空会话，由 P3 显示空状态。
+     */
+    public static RepositorySession empty(Path repoRoot) {
+        return new RepositorySession(repoRoot, Optional.empty(), List.of(), List.of());
     }
 
     /** 读取过程中的提示，没有时为空列表。 */
@@ -55,8 +69,14 @@ public final class RepositorySession {
         return repoRoot;
     }
 
-    public HeadInfo head() {
-        return head;
+    /** 当前 HEAD；空仓库（还没有任何提交）时为空。 */
+    public Optional<HeadInfo> head() {
+        return Optional.ofNullable(head);
+    }
+
+    /** 仓库是否已经有提交。空仓库也进 P3，但显示空状态。 */
+    public boolean hasCommits() {
+        return head != null;
     }
 
     /** 全部提交，作者时间倒序。 */

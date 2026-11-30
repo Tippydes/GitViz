@@ -29,6 +29,8 @@ public final class HistoryView extends VBox {
 
     private final TableView<CommitRecord> table = new TableView<>();
     private final Label summaryLabel = new Label();
+    private final Label emptyRepositoryTitle = new Label();
+    private final Label emptyRepositoryHint = new Label();
     private final ObservableValue<TimeDisplay> timeDisplay;
 
     public HistoryView(ObservableValue<TimeDisplay> timeDisplay) {
@@ -42,6 +44,13 @@ public final class HistoryView extends VBox {
         header.setAlignment(Pos.BASELINE_LEFT);
 
         configureTable();
+        emptyRepositoryTitle.setText("该仓库还没有任何提交");
+        emptyRepositoryTitle.getStyleClass().add("empty-state-title");
+        emptyRepositoryHint.setText("可以先在命令行中完成第一次提交（git add、git commit），再回到这里按 F5 刷新。");
+        emptyRepositoryHint.getStyleClass().add("muted");
+        emptyRepositoryHint.setWrapText(true);
+        emptyRepositoryHint.setMaxWidth(420);
+
         VBox.setVgrow(table, Priority.ALWAYS);
         getChildren().addAll(header, table);
 
@@ -50,10 +59,20 @@ public final class HistoryView extends VBox {
     }
 
     public void setCommits(List<CommitRecord> commits) {
+        table.setPlaceholder(new Label("没有可显示的提交"));
         table.setItems(FXCollections.observableArrayList(commits));
         summaryLabel.setText(commits.isEmpty() ? "" : "共 " + commits.size() + " 条，按提交时间倒序");
         if (!commits.isEmpty()) {
             table.scrollTo(0);
+        }
+    }
+
+    /** 空仓库：内容区显示"该仓库还没有任何提交"以及下一步该做什么（§2.2.2 空状态）。 */
+    public void setEmptyRepository(boolean empty) {
+        if (empty) {
+            VBox placeholder = new VBox(6, emptyRepositoryTitle, emptyRepositoryHint);
+            placeholder.setAlignment(Pos.CENTER);
+            table.setPlaceholder(placeholder);
         }
     }
 
