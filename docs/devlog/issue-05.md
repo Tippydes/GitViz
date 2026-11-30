@@ -79,3 +79,47 @@
 - [RepositoryRegistryTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryRegistryTest.java)：7 个用例（验证损坏的 `repositories.json` 隔离为 `.corrupt` 后从 `.bak` 恢复、无备份时隔离并回退空列表）。
 - 运行 `.\mvnw.cmd test "-Dtest=JsonDocumentLoaderTest,RepositoryStoreTest,RepositoryRegistryTest,PersistenceServiceTest"`：25 个测试全部通过（0 失败，编译 54 个主类与 27 个测试类无警告）。
 
+---
+
+## 小任务 3：界面非阻塞提示接入、单实例启动提示与双轴审查整改
+
+### 完成内容
+1. **活动提醒管理模型（`PersistenceNoticeBoard`）**
+   - 新增 [PersistenceNoticeBoard.java](../../src/main/java/edu/pbl/gitviz/service/PersistenceNoticeBoard.java)：
+     - 维护当前界面的活动持久化提醒队列，持续性警告（`READ_ONLY_MODE`、`HIGHER_SCHEMA_VERSION`）优先置顶且不可关闭，普通恢复或运行期写盘失败提示允许手动关闭；
+     - 自动去重相同提醒并生成工作区状态栏摘要（含完整 tooltip、`hasDismissible` 与 `hasOpenDataDirectory` 标志）。
+
+2. **启动单实例锁检查与退出提示（`AppContext`、`GitVizApp`、`MessageDialog`、`RepositoryRegistry`）**
+   - 更新 [AppContext.java](../../src/main/java/edu/pbl/gitviz/ui/AppContext.java)：改为先调用 `PersistenceService.openDefault()` 获取共享生命周期（抛出 `AppAlreadyRunningException`），再借用它打开 `RepositoryRegistry`；退出 `shutdown()` 时停止后台线程并关闭 `PersistenceService`（等待排队写入完成并释放 `app.lock`，T25）。
+   - 移除 [RepositoryRegistry.java](../../src/main/java/edu/pbl/gitviz/service/RepositoryRegistry.java) 中临时性的 `openDefault()` 包装方法。
+   - 更新 [MessageDialog.java](../../src/main/java/edu/pbl/gitviz/ui/MessageDialog.java) 与 [GitVizApp.java](../../src/main/java/edu/pbl/gitviz/GitVizApp.java)：启动时若捕获 `AppAlreadyRunningException`，弹出 P9 风格的“程序已在运行”模态提示（展示占用原因与数据目录路径），用户确认或关闭后调用 `Platform.exit()` 正常退出（T01）。
+
+3. **P1 欢迎页提示条与工作区状态栏联动（`WelcomeView`、`WorkspaceView`、`MainWindow`、`gitviz.css`）**
+   - 更新 [WelcomeView.java](../../src/main/java/edu/pbl/gitviz/ui/WelcomeView.java)：在顶部与打开区之间加入默认隐藏的 `noticeBox`，按警告/恢复类别渲染内联提示条，提供“打开数据目录”入口，并仅对可关闭提示显示“知道了”按钮。
+   - 更新 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)：在底部状态栏加入独立的 `persistenceStatusBox`（与具体仓库会话警告 `warningLabel` 隔离，切换/刷新仓库不会被覆盖），同步展示摘要、完整悬停提示、“打开数据目录”链接及可关闭提示的 `×` 按钮。
+   - 更新 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java)：持有 `PersistenceNoticeBoard` 并订阅 `PersistenceService` 的实时写盘失败通知（经 `Platform.runLater` 切回 JavaFX 应用线程），将活动提醒同步刷新到 P1 与工作区；窗口关闭时移除监听。
+   - 更新 [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css)：将所有新增语义配色收敛到 `.root` 变量（`-gv-warning`、`-gv-warning-bg`、`-gv-warning-border`、`-gv-info-bg`、`-gv-info-border`），并修正状态栏样式层叠顺序。
+
+### 代码审查与整改（`/code-review` 双轴并行审查）
+- 审查基准：`8c0c1ad`..工作区全量改动（涵盖任务 1～3 全部代码与文档）。
+- **Spec 轴发现与整改**：
+  1. 修复 [JsonFieldReader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonFieldReader.java) `requireEnumWithFallback` 对缺失或 `null` 必填枚举键静默回退而非抛出类型错误的缺陷，使其符合 §3.4.1/§3.4.3 表 11 约定；
+  2. 修复 [RepositoryStore.java](../../src/main/java/edu/pbl/gitviz/persistence/RepositoryStore.java) `decodeRecord` 未校验 `path` 非空白且为绝对路径的问题（并同步调整 [RepositoryStoreTest.java](../../src/test/java/edu/pbl/gitviz/persistence/RepositoryStoreTest.java) 的跨平台绝对路径构造）；
+  3. 修复 [JsonDocumentLoader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonDocumentLoader.java) 对高 `schemaVersion` 且顶层结构不兼容文件误隔离/允许覆写的风险（改为保留原文件不变、回退内存空数据并保持只读）；
+  4. 修复 `.bak` 恢复写回前未校验 `corruptName != null` 的风险（仅当损坏主文件已安全移走时写回）及只读模式下恢复文案的表述，并补充 `RepositoryStore` 双重损坏与高版本兼容单测。
+- **Standards 轴发现与整改**：
+  1. 同步更新 [system-design.md](../design/system-design.md) §2.2.1、§2.2.6 表 3 与 §3.7 表 18，使其与 P1 提示条、工作区状态栏同步、锁失败 vs 只读区分、`.bak` 恢复写回及列表校验约定保持一致；
+  2. 在 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java) 改为先注册通知监听再读取初始通知、统一从 `context.persistence().dataDirectory()` 取数据目录；
+  3. 清理 [JsonDocumentLoader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonDocumentLoader.java) 中的死参数、重复 fallback 分支与 7 参数数据泥团，抽取 `PersistenceNotice.isWarning()` 与 `MessageDialog.wrappedLabel`。
+
+### 测试与手工走查说明
+- **自动化测试**：
+  - 新增 [PersistenceNoticeBoardTest.java](../../src/test/java/edu/pbl/gitviz/service/PersistenceNoticeBoardTest.java)：2 个用例（持续警告不可关闭与排序、去重与状态栏摘要计算）。
+  - 扩充 [JsonDocumentLoaderTest.java](../../src/test/java/edu/pbl/gitviz/persistence/JsonDocumentLoaderTest.java)（7 个用例）与 [RepositoryStoreTest.java](../../src/test/java/edu/pbl/gitviz/persistence/RepositoryStoreTest.java)（10 个用例）。
+  - **整改后全量复验**：运行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`），55 个主类与 28 个测试类编译无警告，**210 个测试全部通过（0 失败，0 错误，0 跳过）**。
+- **JavaFX 界面手工检查步骤（对应未设 headless UI 框架的界面层验收）**：
+  1. **单实例提示退出**：运行两次 `.\mvnw.cmd javafx:run`，第二个实例应弹出“程序已在运行”模态框，点“退出”后正常结束，不损坏第一个实例的 `app.lock` 与数据；关闭第一个实例后 `app.lock` 释放，可再次正常启动。
+  2. **损坏恢复提示与打开数据目录**：在 `~/.gitviz/repositories.json` 写入截断 JSON（保留完好的 `.bak`）后启动程序，确认 P1 顶部显示“仓库列表文件已损坏，已从备份恢复”，点击“打开数据目录”可在资源管理器中看到 `.corrupt-<时间戳>` 文件，打开仓库进入工作区后状态栏同步保留提示，点击“知道了”或 `×` 可关闭。
+  3. **只读模式 / 高版本只读持续警告**：将 `~/.gitviz/repositories.json` 的 `schemaVersion` 改为 `99` 后启动，确认 P1 提示条与工作区状态栏均持续显示只读提醒（无关闭按钮），切换或刷新仓库后提示不被清除，退出后原文件 `schemaVersion: 99` 与新版字段不被覆写。
+
+

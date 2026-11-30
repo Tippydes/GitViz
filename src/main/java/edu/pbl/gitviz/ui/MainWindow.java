@@ -1,13 +1,16 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.ErrorType;
 import edu.pbl.gitviz.service.OpenFailure;
+import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
+import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.event.Event;
 import javafx.geometry.Pos;
@@ -30,6 +33,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * 主窗口（§2.1）：单窗口应用，根视图在欢迎页（P1）和工作区之间切换。
@@ -53,6 +57,8 @@ public final class MainWindow {
     private final Label busyMessage = new Label();
     private final WelcomeView welcomeView;
     private final WorkspaceView workspaceView;
+    private final PersistenceNoticeBoard noticeBoard;
+    private final Consumer<PersistenceNotice> noticeListener;
 
     private RepositorySession session;
     private LoadAttempt inFlight;
@@ -63,12 +69,20 @@ public final class MainWindow {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
         this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder, this::openRecent,
-                context.registry().dataDirectory(), this::openDataDirectory,
+                context.persistence().dataDirectory(), this::openDataDirectory,
                 context.registry()::recentRepositories);
         this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh,
                 this::switchRepository, this::openOther);
+        this.noticeBoard = new PersistenceNoticeBoard(java.util.List.of());
+        this.noticeListener = notice -> Platform.runLater(() -> addPersistenceNotice(notice));
+        // 先注册监听再读取启动期通知，避免两条路径之间错失运行期通知（PersistenceNoticeBoard 自带去重）
+        context.persistence().addNoticeListener(noticeListener);
+        for (PersistenceNotice notice : context.persistence().notices()) {
+            noticeBoard.add(notice);
+        }
         this.busyOverlay = createBusyOverlay();
         welcomeView.refreshRecent();
+        refreshNotices();
 
         StackPane root = new StackPane(content, busyOverlay);
         // 读取期间窗口是模态的（§2.1）：鼠标点不到下面的界面，键盘也不行（包括 Tab 切到工具栏按钮后按回车）
@@ -90,14 +104,45 @@ public final class MainWindow {
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
         stage.setMinHeight(MIN_HEIGHT);
-        stage.setOnHidden(event -> cancelLoading());
+        stage.setOnHidden(event -> {
+            context.persistence().removeNoticeListener(noticeListener);
+            cancelLoading();
+        });
         showWelcome();
         detectGitEnvironment();
+    }
+
+    /** T01：启动时获取单实例锁失败，提示“程序已在运行”后退出。 */
+    public static void showAlreadyRunning(Path dataDirectory) {
+        MessageDialog.showAlreadyRunning(dataDirectory);
     }
 
     public void show() {
         stage.show();
         welcomeView.focusPathField();
+    }
+
+    private void addPersistenceNotice(PersistenceNotice notice) {
+        noticeBoard.add(notice);
+        refreshNotices();
+    }
+
+    private void dismissPersistenceNotice(PersistenceNotice notice) {
+        if (noticeBoard.dismiss(notice)) {
+            refreshNotices();
+        }
+    }
+
+    private void dismissAllDismissibleNotices() {
+        if (noticeBoard.dismissAllDismissible()) {
+            refreshNotices();
+        }
+    }
+
+    private void refreshNotices() {
+        welcomeView.setPersistenceNotices(noticeBoard.active(), this::openDataDirectory, this::dismissPersistenceNotice);
+        workspaceView.setPersistenceNotice(noticeBoard.statusSummary(), this::openDataDirectory,
+                this::dismissAllDismissibleNotices);
     }
 
     /** P1 的三种打开方式都走这里（T02）：路径交给校验链，成功才进入工作区。 */
@@ -166,9 +211,9 @@ public final class MainWindow {
         showWelcome();
     }
 
-    /** P1 底部数据目录：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */
+    /** P1 底部数据目录或恢复提示：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */
     void openDataDirectory() {
-        Path directory = context.registry().dataDirectory();
+        Path directory = context.persistence().dataDirectory();
         context.runInBackground(new Task<Void>() {
             @Override
             protected Void call() {

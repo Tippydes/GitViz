@@ -31,16 +31,6 @@ public final class RepositoryRegistry implements AutoCloseable {
         this.store = Objects.requireNonNull(store, "store");
     }
 
-    /** 使用真实数据目录 {@code ~/.gitviz}（§3.2）；后续任务接入界面启动提示时将改由 {@link PersistenceService} 直接处理锁冲突。 */
-    public static RepositoryRegistry openDefault() {
-        try {
-            PersistenceService persistence = PersistenceService.openDefault();
-            return new RepositoryRegistry(persistence, true, RepositoryStore.load(persistence.runtime()));
-        } catch (AppAlreadyRunningException e) {
-            throw new IllegalStateException("程序已在运行：" + e.dataDirectory(), e);
-        }
-    }
-
     /** 在共享的 {@link PersistenceService} 上打开仓库登记簿；关闭登记簿时不会关闭共享的生命周期。 */
     public static RepositoryRegistry open(PersistenceService persistence) {
         Objects.requireNonNull(persistence, "persistence");

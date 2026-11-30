@@ -156,8 +156,7 @@ public final class JsonFieldReader {
         Objects.requireNonNull(fallback, "fallback");
         JsonElement el = obj.get(key);
         if (el == null || el.isJsonNull()) {
-            onFallback.accept("缺失，回退为 " + fallback.name());
-            return fallback;
+            throw new IllegalArgumentException(key + " 不能为空");
         }
         if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
             throw new IllegalArgumentException(key + " 必须是字符串枚举值");

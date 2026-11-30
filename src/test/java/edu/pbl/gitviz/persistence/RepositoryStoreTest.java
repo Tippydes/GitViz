@@ -55,8 +55,9 @@ class RepositoryStoreTest {
         data.createIfMissing();
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
 
+        Path repoPath = temp.resolve("仓库 A").toAbsolutePath().normalize();
         RepositoryRecord record = new RepositoryRecord(UUID.randomUUID().toString(),
-                "D:\\pbl\\仓库 A", "仓库 A（中文名）", "a".repeat(40),
+                repoPath.toString(), "仓库 A（中文名）", "a".repeat(40),
                 OffsetDateTime.parse("2026-10-08T19:20:11+08:00"),
                 OffsetDateTime.parse("2026-11-30T09:00:00+08:00"),
                 3, 58, false, false, ActiveTab.STATS, null);
@@ -67,7 +68,8 @@ class RepositoryStoreTest {
         assertTrue(json.contains("\"schemaVersion\": 1"), "schemaVersion 固定为 1");
         assertTrue(json.contains("\"defaultPresetId\": null"), "null 字段也要写出，方便查看");
         assertTrue(json.contains("仓库 A（中文名）"), "中文按 UTF-8 原样保存，不转义成 \\uXXXX");
-        assertTrue(json.contains("D:\\\\pbl\\\\仓库 A"), "Windows 路径里的反斜杠要正确转义");
+        assertTrue(GitVizJson.toJson(Map.of("path", "D:\\pbl\\仓库 A")).contains("D:\\\\pbl\\\\仓库 A"),
+                "Windows 路径里的反斜杠要正确转义");
 
         RepositoryStore reloaded = RepositoryStore.load(data, executor(), CLOCK);
         assertEquals(List.of(record), reloaded.records(), "保存后再读取，所有字段都应相等");
@@ -339,6 +341,65 @@ class RepositoryStoreTest {
             assertEquals(v2Disk, Files.readString(file, StandardCharsets.UTF_8), "高版本文件本次运行不能写回");
             assertEquals(PersistenceNotice.Kind.HIGHER_SCHEMA_VERSION, runtime.notices().get(0).kind());
             assertTrue(runtime.notices().get(0).persistent());
+        }
+    }
+
+    @Test
+    void skipsMissingLastActiveTabAndRelativePathAndRecoversEmptyWhenBothMainAndBackupCorrupt() throws Exception {
+        Path dataRoot = temp.resolve("data-strict");
+        Files.createDirectories(dataRoot);
+        Path file = new DataDirectory(dataRoot).repositoriesFile();
+        String partialInvalid = """
+                {
+                  "schemaVersion": 1,
+                  "repositories": [
+                    {
+                      "repoId": "%s",
+                      "path": "relative/repo",
+                      "displayName": "相对路径应跳过",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "缺少lastActiveTab应跳过",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "defaultPresetId": null
+                    }
+                  ]
+                }
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(),
+                temp.resolve("有效绝对路径").toString().replace("\\", "\\\\"));
+        Files.writeString(file, partialInvalid, StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            RepositoryStore store = RepositoryStore.load(runtime);
+            assertTrue(store.records().isEmpty(), "相对路径与缺失必填枚举键的记录均应跳过");
+            assertEquals(1, findCorruptCopies(dataRoot).size());
+        }
+
+        // 进一步测试：主文件与 .bak 都截断损坏时，仓库存储仍安全回到空列表启动
+        Files.writeString(file, "{ 截断主文件", StandardCharsets.UTF_8);
+        Files.writeString(AtomicFileWriter.backupFileFor(file), "{ 截断备份", StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            RepositoryStore fallback = RepositoryStore.load(runtime);
+            assertTrue(fallback.records().isEmpty());
+            assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, runtime.notices().get(0).kind());
         }
     }
 

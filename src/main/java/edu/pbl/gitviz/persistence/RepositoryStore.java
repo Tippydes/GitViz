@@ -158,8 +158,13 @@ public final class RepositoryStore {
     private static RepositoryRecord decodeRecord(JsonObject obj, JsonDocumentLoader.DecodeContext ctx) {
         String repoId = JsonFieldReader.requireUuid(obj, "repoId");
         String path = JsonFieldReader.requireString(obj, "path", 1, RepositoryRecord.MAX_PATH_LENGTH);
-        // 先验证路径可解析，避免后续加载时崩溃
-        Path.of(path);
+        if (path.isBlank()) {
+            throw new IllegalArgumentException("path 不能为空白");
+        }
+        Path parsedPath = Path.of(path);
+        if (!parsedPath.isAbsolute()) {
+            throw new IllegalArgumentException("path 必须是绝对路径：" + path);
+        }
         String displayName = JsonFieldReader.requireString(
                 obj, "displayName", 1, RepositoryRecord.MAX_DISPLAY_NAME_LENGTH);
         String rootCommitHash = JsonFieldReader.optionalString(obj, "rootCommitHash", 64);

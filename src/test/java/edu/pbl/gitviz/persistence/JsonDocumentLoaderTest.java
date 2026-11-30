@@ -204,6 +204,39 @@ class JsonDocumentLoaderTest {
     }
 
     @Test
+    void higherSchemaVersionWithIncompatibleTopLevelStructureIsNotQuarantinedOrOverwritten() throws Exception {
+        Path dataRoot = temp.resolve("data-higher-incompatible");
+        Path file = dataRoot.resolve("repositories.json");
+        Files.createDirectories(dataRoot);
+        String futureLayout = "{\"schemaVersion\":9,\"items\":[{\"id\":\"1\"}]}";
+        Files.writeString(file, futureLayout, StandardCharsets.UTF_8);
+
+        JsonDocumentLoader.JsonDocumentSpec<List<String>> strictListSpec = new JsonDocumentLoader.JsonDocumentSpec<>(
+                file, "仓库列表", "空列表", 1, Map.of(),
+                (root, ctx) -> {
+                    if (!root.has("repositories")) {
+                        throw new IllegalStateException("repositories 缺失");
+                    }
+                    return List.of();
+                },
+                List::of,
+                items -> "{\"schemaVersion\":1,\"repositories\":[]}",
+                JsonDocumentLoader.ValidationMode.LIST
+        );
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            JsonDocumentLoader.LoadOutcome<List<String>> outcome = JsonDocumentLoader.load(runtime, strictListSpec);
+            assertTrue(runtime.awaitWrites(TIMEOUT));
+
+            assertFalse(outcome.persistent());
+            assertEquals(List.of(), outcome.value());
+            assertEquals(futureLayout, Files.readString(file, StandardCharsets.UTF_8), "高版本原文件不得被改写或移走");
+            assertEquals(0, findFilesMatching(dataRoot, "repositories.json.corrupt-").size());
+            assertEquals(PersistenceNotice.Kind.HIGHER_SCHEMA_VERSION, runtime.notices().get(0).kind());
+        }
+    }
+
+    @Test
     void rejectsNonObjectOrTrailingTokensAsCorruptAndRecoversFromBackup() throws Exception {
         Path dataRoot = temp.resolve("data");
         Path file = dataRoot.resolve("settings.json");

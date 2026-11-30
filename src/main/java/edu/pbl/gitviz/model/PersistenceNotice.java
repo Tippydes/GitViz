@@ -42,6 +42,10 @@ public record PersistenceNotice(
         detail = detail == null ? "" : detail;
     }
 
+    public boolean isWarning() {
+        return kind != Kind.RECOVERED_OR_REPAIRED;
+    }
+
     /** 数据目录无法创建或写入探测失败时进入只读模式的持续警告。 */
     public static PersistenceNotice readOnlyMode(Path dataDirectory, Throwable cause) {
         Objects.requireNonNull(dataDirectory, "dataDirectory");
@@ -59,11 +63,13 @@ public record PersistenceNotice(
     /** JSON 解析或顶层结构损坏，已隔离原文件并从 .bak 恢复成功。 */
     public static PersistenceNotice recoveredFromBackup(String displayName, String corruptFileName) {
         String label = nonBlank(displayName, "数据");
-        String quarantined = nonBlank(corruptFileName, "损坏副本");
+        String detail = corruptFileName == null || corruptFileName.isBlank()
+                ? "原文件仍保留在原处（只读状态下未改名），程序已从 .bak 备份临时恢复本次数据。"
+                : "原文件已改名保留为 " + corruptFileName + "，程序已从 .bak 备份自动恢复数据。";
         return new PersistenceNotice(
                 Kind.RECOVERED_OR_REPAIRED,
                 label + "文件已损坏，已从备份恢复",
-                "原文件已改名保留为 " + quarantined + "，程序已从 .bak 备份自动恢复数据。",
+                detail,
                 false,
                 true,
                 null);

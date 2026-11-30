@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.service.AppAlreadyRunningException;
+import edu.pbl.gitviz.service.PersistenceService;
 import edu.pbl.gitviz.service.RepositoryLoader;
 import edu.pbl.gitviz.service.RepositoryRegistry;
 import edu.pbl.gitviz.service.TimeDisplay;
@@ -15,19 +17,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 界面层用到的服务与共享状态，程序启动时创建一份。
  *
- * <p>这里只持有服务层的对象：持久化层的类由 {@link RepositoryRegistry} 在内部使用，
- * 界面层不直接接触（§1.3 单向依赖）。
+ * <p>这里只持有服务层的对象：持久化层的类由 {@link PersistenceService} 与 {@link RepositoryRegistry}
+ * 在内部使用，界面层不直接接触（§1.3 单向依赖）。
  */
 public final class AppContext {
 
     private final GitService gitService;
+    private final PersistenceService persistence;
     private final RepositoryRegistry registry;
     private final RepositoryLoader repositoryLoader;
     private final ObjectProperty<TimeDisplay> timeDisplay = new SimpleObjectProperty<>(TimeDisplay.defaults());
     private final ExecutorService background;
 
-    private AppContext(GitService gitService, RepositoryRegistry registry, RepositoryLoader repositoryLoader) {
+    private AppContext(GitService gitService, PersistenceService persistence,
+                       RepositoryRegistry registry, RepositoryLoader repositoryLoader) {
         this.gitService = gitService;
+        this.persistence = persistence;
         this.registry = registry;
         this.repositoryLoader = repositoryLoader;
         AtomicInteger counter = new AtomicInteger();
@@ -38,11 +43,24 @@ public final class AppContext {
         });
     }
 
-    /** 首次启动时创建 {@code ~/.gitviz} 并清理残留的临时文件，然后读入仓库记录（§3.6 ①）。 */
-    public static AppContext createDefault() {
+    /**
+     * 启动共享持久化生命周期（含单实例锁、只读探测、日志初始化与数据恢复），
+     * 并加载仓库记录（§3.6 ①、T01）。
+     */
+    public static AppContext createDefault() throws AppAlreadyRunningException {
         GitService gitService = new GitService();
-        RepositoryRegistry registry = RepositoryRegistry.openDefault();
-        return new AppContext(gitService, registry, registry.newLoader(gitService));
+        PersistenceService persistence = PersistenceService.openDefault();
+        try {
+            RepositoryRegistry registry = RepositoryRegistry.open(persistence);
+            return new AppContext(gitService, persistence, registry, registry.newLoader(gitService));
+        } catch (RuntimeException e) {
+            persistence.close();
+            throw e;
+        }
+    }
+
+    public PersistenceService persistence() {
+        return persistence;
     }
 
     public RepositoryRegistry registry() {
@@ -71,9 +89,10 @@ public final class AppContext {
         background.execute(task);
     }
 
-    /** 退出：停止后台任务，并等排队中的写盘完成（最多 3 秒，T25）。 */
+    /** 退出：停止后台任务，排空排队写盘并释放单实例锁（最多等 3 秒，T25）。 */
     public void shutdown() {
         background.shutdownNow();
         registry.close();
+        persistence.close();
     }
 }

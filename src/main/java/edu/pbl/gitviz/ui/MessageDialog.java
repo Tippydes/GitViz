@@ -20,18 +20,20 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Window;
 
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * P9 消息提示（§2.2.6）的两种形态：
+ * P9 消息提示（§2.2.6）的形态：
  *
  * <ul>
  *   <li><b>错误</b>：图标、标题、给初学者看的中文说明、出错的路径、默认折叠的"技术详情"（命令、退出码、
  *       原始输出，可复制），以及按错误类型给出的操作（表 3）；</li>
- *   <li><b>确认</b>：说明 + "确认 / 取消"，默认按钮是"取消"，误按 Enter 不会执行危险操作。</li>
+ *   <li><b>确认</b>：说明 + "确认 / 取消"，默认按钮是"取消"，误按 Enter 不会执行危险操作；</li>
+ *   <li><b>单实例提示</b>：启动检测到 {@code app.lock} 被占用时提示“程序已在运行”后退出（T01）。</li>
  * </ul>
  *
  * <p>"复制命令""复制详情"做成内容区里的小按钮，而不是底部操作按钮：底部按钮会自动关闭对话框，
@@ -51,6 +53,32 @@ final class MessageDialog {
     private MessageDialog() {
     }
 
+    /** T01：启动时未获得单实例锁，提示“程序已在运行”后由调用方退出。 */
+    static void showAlreadyRunning(Path dataDirectory) {
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle("程序已在运行");
+        dialog.setResizable(true);
+
+        DialogPane pane = configurePane(dialog, "!", "dialog-icon-error", "程序已在运行", 560);
+        Label message = wrappedLabel(
+                "另一个 GitViz 窗口正在运行。为避免同时修改本地数据文件导致覆盖，同一时刻只允许打开一个实例。\n\n"
+                        + "请切换到已打开的窗口继续使用；如果确认没有其他实例，可检查数据目录中的 app.lock 是否被占用。",
+                500);
+        Label path = wrappedLabel("数据目录：" + dataDirectory, 500);
+        path.getStyleClass().add("dialog-path");
+        pane.setContent(new VBox(10, message, path));
+
+        ButtonType exit = new ButtonType("退出", ButtonData.OK_DONE);
+        pane.getButtonTypes().add(exit);
+        Button exitButton = (Button) pane.lookupButton(exit);
+        if (exitButton != null) {
+            exitButton.setDefaultButton(true);
+            exitButton.setCancelButton(true);
+        }
+        dialog.showAndWait();
+    }
+
     /**
      * 显示错误提示，返回用户选择的操作（关闭窗口或按 Esc 时返回 {@link ErrorAction#CLOSE}）。
      */
@@ -61,14 +89,8 @@ final class MessageDialog {
         dialog.setTitle("打开仓库失败");
         dialog.setResizable(true);
 
-        DialogPane pane = dialog.getDialogPane();
-        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
-        pane.getStyleClass().add("message-dialog");
-        pane.setGraphic(icon("!", "dialog-icon-error"));
-        pane.setHeaderText(info.title());
+        DialogPane pane = configurePane(dialog, "!", "dialog-icon-error", info.title(), 620);
         pane.setContent(content(info));
-        pane.setPrefWidth(620);
-        pane.setMinHeight(Region.USE_PREF_SIZE);
 
         Map<ButtonType, ErrorAction> actions = new LinkedHashMap<>();
         for (ErrorAction action : info.actions()) {
@@ -102,17 +124,8 @@ final class MessageDialog {
         dialog.setTitle(title);
         dialog.setResizable(true);
 
-        DialogPane pane = dialog.getDialogPane();
-        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
-        pane.getStyleClass().add("message-dialog");
-        pane.setGraphic(icon("?", "dialog-icon-question"));
-        pane.setHeaderText(title);
-        Label text = new Label(message);
-        text.setWrapText(true);
-        text.setMaxWidth(520);
-        pane.setContent(new VBox(text));
-        pane.setPrefWidth(560);
-        pane.setMinHeight(Region.USE_PREF_SIZE);
+        DialogPane pane = configurePane(dialog, "?", "dialog-icon-question", title, 560);
+        pane.setContent(new VBox(wrappedLabel(message, 520)));
 
         ButtonType confirm = new ButtonType(confirmText, ButtonData.OK_DONE);
         ButtonType cancel = new ButtonType("取消", ButtonData.CANCEL_CLOSE);
@@ -130,17 +143,32 @@ final class MessageDialog {
         return dialog.showAndWait().orElse(false);
     }
 
+    private static DialogPane configurePane(Dialog<?> dialog, String glyph, String iconStyle,
+                                            String headerText, double prefWidth) {
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
+        pane.getStyleClass().add("message-dialog");
+        pane.setGraphic(icon(glyph, iconStyle));
+        pane.setHeaderText(headerText);
+        pane.setPrefWidth(prefWidth);
+        pane.setMinHeight(Region.USE_PREF_SIZE);
+        return pane;
+    }
+
+    private static Label wrappedLabel(String text, double maxWidth) {
+        Label label = new Label(text);
+        label.setWrapText(true);
+        label.setMaxWidth(maxWidth);
+        return label;
+    }
+
     private static VBox content(ErrorInfo info) {
-        Label message = new Label(info.message());
-        message.setWrapText(true);
-        message.setMaxWidth(540);
+        Label message = wrappedLabel(info.message(), 540);
 
         VBox content = new VBox(10, message);
 
         if (info.pathText() != null && !info.pathText().isBlank()) {
-            Label path = new Label("路径：" + info.pathText());
-            path.setWrapText(true);
-            path.setMaxWidth(540);
+            Label path = wrappedLabel("路径：" + info.pathText(), 540);
             path.getStyleClass().add("dialog-path");
             content.getChildren().add(path);
         }
