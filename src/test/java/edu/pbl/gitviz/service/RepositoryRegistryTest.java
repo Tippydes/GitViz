@@ -16,6 +16,7 @@ import java.time.ZoneId;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -30,7 +31,7 @@ class RepositoryRegistryTest {
     Path temp;
 
     @Test
-    void recentRepositoriesExcludeArchivedOnes() throws IOException {
+    void recentRepositoriesExcludeArchivedOnes() throws Exception {
         try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
             Path first = Files.createDirectories(temp.resolve("仓库A"));
             Path second = Files.createDirectories(temp.resolve("仓库B"));
@@ -51,7 +52,7 @@ class RepositoryRegistryTest {
     }
 
     @Test
-    void dataDirectoryIsCreatedOnFirstRun() throws IOException {
+    void dataDirectoryIsCreatedOnFirstRun() throws Exception {
         Path dataRoot = temp.resolve("data");
 
         try (RepositoryRegistry registry = RepositoryRegistry.open(dataRoot, CLOCK)) {
@@ -61,7 +62,7 @@ class RepositoryRegistryTest {
     }
 
     @Test
-    void aBrokenDataFileStillLetsTheProgramStart() throws IOException {
+    void aBrokenDataFileStillLetsTheProgramStart() throws Exception {
         Path dataRoot = temp.resolve("data");
         Files.createDirectories(dataRoot);
         Files.writeString(new DataDirectory(dataRoot).repositoriesFile(), "{ 这不是合法 JSON");
@@ -72,7 +73,7 @@ class RepositoryRegistryTest {
     }
 
     @Test
-    void aBrokenDataFileIsNeverOverwrittenByALaterOpen() throws IOException {
+    void aBrokenDataFileIsNeverOverwrittenByALaterOpen() throws Exception {
         Path dataRoot = temp.resolve("data");
         Files.createDirectories(dataRoot);
         Path file = new DataDirectory(dataRoot).repositoriesFile();
@@ -89,7 +90,7 @@ class RepositoryRegistryTest {
     }
 
     @Test
-    void filteringStillFindsRecordsBeyondTheVisibleLimit() throws IOException {
+    void filteringStillFindsRecordsBeyondTheVisibleLimit() throws Exception {
         try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
             for (int i = 1; i <= 12; i++) {
                 registry.recordOpened(recordFor(Files.createDirectories(temp.resolve("repo-" + i))));
@@ -101,6 +102,24 @@ class RepositoryRegistryTest {
             assertEquals(1, filtered.visible().size(), "排在默认上限之外的仓库，过滤后仍要能搜到");
             assertEquals(12, registry.recentRepositories("").nonPinnedTotal(),
                     "底部“共 N 条未置顶”要用过滤后的总数，不能被提前截断");
+        }
+    }
+
+    @Test
+    void unwritableDataRootStillStartsInMemoryWithoutCrashing() throws Exception {
+        Path fileAsDir = Files.writeString(temp.resolve("not-a-dir"), "x");
+        try (RepositoryRegistry registry = RepositoryRegistry.open(fileAsDir, CLOCK)) {
+            registry.recordOpened(recordFor(Files.createDirectories(temp.resolve("仓库D"))));
+            assertEquals(1, registry.recentRepositories().size());
+        }
+    }
+
+    @Test
+    void secondStandaloneRegistryOnSameDirectoryIsRejected() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        try (RepositoryRegistry first = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            assertEquals(dataRoot.toAbsolutePath().normalize(), first.dataDirectory());
+            assertThrows(AppAlreadyRunningException.class, () -> RepositoryRegistry.open(dataRoot, CLOCK));
         }
     }
 

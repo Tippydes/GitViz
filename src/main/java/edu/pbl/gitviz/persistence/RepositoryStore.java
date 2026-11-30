@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * repositories.json 的内存副本与写入（§3.4.3）。
@@ -38,22 +39,34 @@ public final class RepositoryStore {
         List<RepositoryRecord> repositories = new ArrayList<>();
     }
 
-    private final DataDirectory data;
-    private final PersistenceExecutor executor;
+    private final Consumer<String> writeSink;
     private final Clock clock;
 
-    /** 是否允许写盘。读不出原文件时为 false：本次运行的数据只在内存里，绝不覆盖用户文件与备份。 */
+    /** 是否允许写盘。读不出原文件或处于只读模式时为 false：本次运行的数据只在内存里，绝不覆盖用户文件与备份。 */
     private final boolean persistent;
 
     private final List<RepositoryRecord> records = new ArrayList<>();
     private final Map<String, RepositoryRecord> byRepoId = new HashMap<>();
     private final Map<String, RepositoryRecord> byPathKey = new HashMap<>();
 
-    private RepositoryStore(DataDirectory data, PersistenceExecutor executor, Clock clock, boolean persistent) {
-        this.data = data;
-        this.executor = executor;
-        this.clock = clock;
+    private RepositoryStore(Consumer<String> writeSink, Clock clock, boolean persistent) {
+        this.writeSink = Objects.requireNonNull(writeSink, "writeSink");
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.persistent = persistent;
+    }
+
+    /**
+     * 读取共享运行时中的 repositories.json；文件不存在时视为空列表，只读模式下照常读取但不写盘。
+     *
+     * @throws IOException 文件存在但无法读取或解析
+     */
+    public static RepositoryStore load(PersistenceRuntime runtime) throws IOException {
+        Objects.requireNonNull(runtime, "runtime");
+        DataDirectory data = runtime.dataDirectory();
+        return loadFrom(data,
+                content -> runtime.submitWrite(data.repositoriesFile(), content),
+                runtime.clock(),
+                !runtime.isReadOnly());
     }
 
     /**
@@ -63,7 +76,13 @@ public final class RepositoryStore {
      */
     public static RepositoryStore load(DataDirectory data, PersistenceExecutor executor, Clock clock)
             throws IOException {
-        RepositoryStore store = new RepositoryStore(data, executor, clock, true);
+        Objects.requireNonNull(executor, "executor");
+        return loadFrom(data, content -> executor.submit(data.repositoriesFile(), content), clock, true);
+    }
+
+    private static RepositoryStore loadFrom(DataDirectory data, Consumer<String> writeSink, Clock clock,
+                                            boolean persistent) throws IOException {
+        RepositoryStore store = new RepositoryStore(writeSink, clock, persistent);
         Path file = data.repositoriesFile();
         if (!Files.exists(file)) {
             return store;
@@ -84,19 +103,15 @@ public final class RepositoryStore {
         return store;
     }
 
-    /** 不读取文件的空存储；首次启动时使用，之后照常写盘。 */
-    public static RepositoryStore empty(DataDirectory data, PersistenceExecutor executor, Clock clock) {
-        return new RepositoryStore(data, executor, clock, true);
-    }
-
     /**
      * 原文件读不出来时的内存存储：照常提供记录，但<b>永不写盘</b>。
      *
-     * <p>这样程序仍能启动（完整恢复见 #5），又不会因为下一次打开仓库就覆写用户的
-     * {@code repositories.json}，也不会把损坏的内容复制成 {@code .bak} 顶掉原本完好的备份。
+     * <p>这样程序仍能启动，又不会因为下一次打开仓库就覆写用户的 {@code repositories.json}，
+     * 也不会把损坏的内容复制成 {@code .bak} 顶掉原本完好的备份。
      */
-    public static RepositoryStore unsaved(DataDirectory data, PersistenceExecutor executor, Clock clock) {
-        return new RepositoryStore(data, executor, clock, false);
+    public static RepositoryStore unsaved(PersistenceRuntime runtime) {
+        Objects.requireNonNull(runtime, "runtime");
+        return new RepositoryStore(content -> { }, runtime.clock(), false);
     }
 
     /** 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。 */
@@ -174,7 +189,7 @@ public final class RepositoryStore {
         }
         FileFormat format = new FileFormat();
         format.repositories = new ArrayList<>(records);
-        executor.submit(data.repositoriesFile(), GitVizJson.toJson(format));
+        writeSink.accept(GitVizJson.toJson(format));
     }
 
     /** 路径比较键：绝对化、规范化；Windows 下再转小写（路径不区分大小写）。 */

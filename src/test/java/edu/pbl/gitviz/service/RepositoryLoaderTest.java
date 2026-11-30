@@ -394,14 +394,17 @@ class RepositoryLoaderTest {
         return commits.stream().map(CommitRecord::hash).toList();
     }
 
-    /** 相对路径 → 大小、修改时间、内容摘要，覆盖 .git 在内的全部文件。 */
+    /** 相对路径 → 大小、修改时间、内容摘要，覆盖 .git 在内的全部文件；运行中的 app.lock 在 Windows 上持有强制锁，只校验元数据。 */
     private static Map<String, String> snapshot(Path root) {
         Map<String, String> files = new TreeMap<>();
         try (Stream<Path> paths = Files.walk(root)) {
             paths.filter(Files::isRegularFile).forEach(file -> {
                 try {
-                    files.put(root.relativize(file).toString(), Files.size(file) + " "
-                            + Files.getLastModifiedTime(file).toMillis() + " " + sha256(Files.readAllBytes(file)));
+                    String metadata = Files.size(file) + " " + Files.getLastModifiedTime(file).toMillis();
+                    String digest = file.getFileName().toString().equals("app.lock")
+                            ? "<locked>"
+                            : sha256(Files.readAllBytes(file));
+                    files.put(root.relativize(file).toString(), metadata + " " + digest);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }

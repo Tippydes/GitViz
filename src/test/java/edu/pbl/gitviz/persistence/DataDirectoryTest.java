@@ -9,6 +9,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DataDirectoryTest {
@@ -38,5 +39,22 @@ class DataDirectoryTest {
         DataDirectory data = new DataDirectory(temp.resolve("不存在"));
 
         assertEquals(0, data.deleteStaleTempFiles());
+    }
+
+    @Test
+    void writeProbeSucceedsWithoutLeavingProbeFileAndFailsWhenDirectoryMissing() throws IOException {
+        DataDirectory writable = new DataDirectory(temp.resolve("writable"));
+        writable.createIfMissing();
+
+        writable.probeWritable();
+
+        try (var files = Files.list(writable.path())) {
+            assertEquals(0, files.count(), "写入探测完成后不应残留探测文件");
+        }
+        assertEquals(writable.path().resolve("app.lock"), writable.lockFile());
+        assertEquals(writable.path().resolve("logs"), writable.logsDirectory());
+
+        DataDirectory missing = new DataDirectory(temp.resolve("missing"));
+        assertThrows(IOException.class, missing::probeWritable);
     }
 }
