@@ -214,10 +214,208 @@
     -fx-text-fill: -gv-deletion;
 }
 
-.commit-detail-placeholder {
+.commit-detail-split {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.commit-detail-split > .split-pane-divider {
+    -fx-background-color: transparent;
+    -fx-padding: 0 4;
+}
+
+.detail-card-pane {
     -fx-background-color: -gv-card;
     -fx-background-radius: 8;
     -fx-border-color: -gv-border;
     -fx-border-radius: 8;
+    -fx-padding: 12;
+}
+
+.section-subtitle {
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.panel-header-bar {
+    -fx-padding: 0 0 2 0;
+}
+
+.changed-files-list {
+    -fx-background-color: transparent;
+    -fx-border-color: -gv-border transparent -gv-border transparent;
+}
+
+.changed-files-list .list-cell {
+    -fx-padding: 6 6;
+    -fx-background-color: transparent;
+}
+
+.changed-files-list .list-cell:filled:hover {
+    -fx-background-color: -gv-surface;
+}
+
+.changed-files-list .list-cell:filled:selected {
+    -fx-background-color: -gv-accent;
+    -fx-text-fill: white;
+}
+
+.changed-files-list .list-cell:filled:selected .label {
+    -fx-text-fill: white;
+}
+
+.change-badge {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-border-color: -gv-border;
+    -fx-padding: 1 4;
+    -fx-background-color: -gv-surface;
+    -fx-text-fill: -gv-text;
+}
+
+.change-type-a {
+    -fx-text-fill: -gv-addition;
+    -fx-border-color: #aceebb;
+    -fx-background-color: #dafbe1;
+}
+
+.change-type-d {
+    -fx-text-fill: -gv-deletion;
+    -fx-border-color: #ffcecb;
+    -fx-background-color: #ffebe9;
+}
+
+.change-type-m,
+.change-type-r,
+.change-type-c,
+.change-type-t {
+    -fx-text-fill: #0550ae;
+    -fx-border-color: #b6e3ff;
+    -fx-background-color: #ddf4ff;
+}
+
+.binary-badge {
+    -fx-font-size: 11px;
+    -fx-text-fill: -gv-muted;
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 1 7;
+}
+
+.file-legend {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-path-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: -gv-text;
+}
+
+.merge-diff-notice {
+    -fx-background-color: #ddf4ff;
+    -fx-border-color: #b6e3ff;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10;
+}
+
+.merge-diff-notice .label {
+    -fx-font-size: 12px;
+    -fx-text-fill: #0550ae;
+}
+
+.diff-status-box {
     -fx-padding: 24;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 6;
+    -fx-background-color: -gv-surface;
+    -fx-background-radius: 6;
+}
+
+.diff-lines-list {
+    -fx-background-color: -gv-card;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 0;
+}
+
+.diff-lines-list .list-cell {
+    -fx-padding: 1 8 1 0;
+    -fx-background-color: -gv-card;
+}
+
+.diff-gutter {
+    -fx-font-size: 12px;
+    -fx-text-fill: #6e7781;
+    -fx-padding: 0 6 0 4;
+}
+
+.diff-code-text {
+    -fx-font-size: 13px;
+    -fx-text-fill: -gv-text;
+}
+
+.diff-lines-list .list-cell.diff-line-hunk {
+    -fx-background-color: #ddf4ff;
+}
+
+.diff-lines-list .list-cell.diff-line-hunk .diff-code-text {
+    -fx-text-fill: #0550ae;
+}
+
+.diff-lines-list .list-cell.diff-line-add {
+    -fx-background-color: #dafbe1;
+}
+
+.diff-lines-list .list-cell.diff-line-add .diff-gutter {
+    -fx-background-color: #ccffd8;
+    -fx-text-fill: #1a7f37;
+}
+
+.diff-lines-list .list-cell.diff-line-del {
+    -fx-background-color: #ffebe9;
+}
+
+.diff-lines-list .list-cell.diff-line-del .diff-gutter {
+    -fx-background-color: #ffd7d5;
+    -fx-text-fill: #cf222e;
+}
+
+.diff-lines-list .list-cell.diff-line-note {
+    -fx-background-color: -gv-surface;
+}
+
+.diff-lines-list .list-cell.diff-line-note .diff-code-text {
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-lines-list .list-cell.diff-line-context:filled:selected {
+    -fx-background-color: -gv-card;
+    -fx-border-color: #0969da transparent #0969da transparent;
+}
+
+.diff-lines-list .list-cell.diff-line-hunk:filled:selected {
+    -fx-background-color: #ddf4ff;
+    -fx-border-color: #0969da transparent #0969da transparent;
+}
+
+.diff-lines-list .list-cell.diff-line-add:filled:selected {
+    -fx-background-color: #dafbe1;
+    -fx-border-color: #0969da transparent #0969da transparent;
+}
+
+.diff-lines-list .list-cell.diff-line-del:filled:selected {
+    -fx-background-color: #ffebe9;
+    -fx-border-color: #0969da transparent #0969da transparent;
+}
+
+.diff-lines-list .list-cell.diff-line-note:filled:selected {
+    -fx-background-color: -gv-surface;
+    -fx-border-color: #0969da transparent #0969da transparent;
 }

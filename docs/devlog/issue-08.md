@@ -59,3 +59,24 @@
 ### 自动化测试（TDD）
 - [CommitNavigationTest.java](../../src/test/java/edu/pbl/gitviz/service/CommitNavigationTest.java)：4 个用例（上下条移动与首尾禁用、外部列表修改不影响快照、经父提交跳离快照后的位置文本/禁用与“回到原快照提交”锚点记忆、跳回快照内提交后的锚点更新）。
 - 运行 `.\mvnw.cmd test -Dtest=CommitNavigationTest`：编译 31 个主类与 15 个测试类无警告，4 个测试全部通过（0 失败）。
+
+---
+
+## 小任务 3：P5 变更文件列表、过滤与异步统一差异区渲染
+
+### 完成内容
+1. **文件展示与过滤规则（`FileChangeFormat`）**
+   - 新增工具类 [FileChangeFormat.java](../../src/main/java/edu/pbl/gitviz/service/FileChangeFormat.java)：
+     - 简短路径仅保留最后一级目录与文件名（`lastDir/fileName`），重命名/复制展示为 `旧名 → 新名`；
+     - 悬停与差异顶部展示完整路径（含 `oldPath → path`）；
+     - 文件过滤按完整路径（含旧路径）做大小写不敏感子串匹配。
+
+2. **P5 变更文件列表与差异区实现（`CommitDetailView`、`gitviz.css`）**
+   - 在 [CommitDetailView.java](../../src/main/java/edu/pbl/gitviz/ui/CommitDetailView.java) 用 `SplitPane` 替换占位区：
+     - **左侧变更文件列表**：显示 `变更文件 (N)` 标题、名称过滤输入框、`A/M/D/R/C/T` 变更字母徽标、简短路径与完整路径悬停、增删行数或“二进制”标记、底部图例说明；进入提交时默认选中第 1 个文件；空提交展示“该提交没有变更文件”；过滤时若原选中文件仍在结果中则保留选中，若被过滤掉则清空选中但不自动选中第一项，提示用户手动选择或调整过滤条件。
+     - **右侧统一差异区**：顶部显示完整路径（重命名含旧路径）；合并提交在顶部以提示条明确标出相对第一父提交的差异；后台线程通过 `DiffService.readFileDiff` 即时读取并在读取期间显示加载动画，快速切换文件、切换提交或离开页面时立即取消前序未完成读取；`ListView` 虚拟化渲染统一差异行，左侧两列为旧/新行号，新增绿底、删除红底、`@@` 块头单独成行、`No newline at end of file` 附中文说明且不递增行号；二进制文件直接显示“二进制文件，不显示文本差异”且绝不按文本渲染；纯重命名/空文件/类型变化等无文本块场景给出对应中文说明；读取失败时内嵌中文提示与默认折叠的“技术详情”。
+   - 在 [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css) 中补充变更徽标、二进制徽标、合并提示条及差异行红/绿/蓝语义配色（保留选中边框而不遮挡行语义底色）。
+
+### 自动化测试（TDD）
+- [FileChangeFormatTest.java](../../src/test/java/edu/pbl/gitviz/service/FileChangeFormatTest.java)：3 个用例（最后一级目录与文件名截取、重命名/复制的旧新路径展示、大小写不敏感子串过滤含旧路径与中文路径）。
+- 运行 `.\mvnw.cmd test "-Dtest=FileChangeFormatTest,CommitNavigationTest"`：编译 32 个主类与 16 个测试类无警告，7 个测试全部通过（0 失败）。
