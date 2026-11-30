@@ -16,12 +16,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class AppContext {
 
+    private final GitService gitService;
     private final RepositoryLoader repositoryLoader;
     private final ObjectProperty<TimeDisplay> timeDisplay = new SimpleObjectProperty<>(TimeDisplay.defaults());
     private final ExecutorService background;
 
-    private AppContext(RepositoryLoader repositoryLoader) {
-        this.repositoryLoader = repositoryLoader;
+    private AppContext(GitService gitService) {
+        this.gitService = gitService;
+        this.repositoryLoader = new RepositoryLoader(gitService);
         AtomicInteger counter = new AtomicInteger();
         this.background = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "gitviz-background-" + counter.incrementAndGet());
@@ -31,11 +33,16 @@ public final class AppContext {
     }
 
     public static AppContext createDefault() {
-        return new AppContext(new RepositoryLoader(new GitService()));
+        return new AppContext(new GitService());
     }
 
     public RepositoryLoader repositoryLoader() {
         return repositoryLoader;
+    }
+
+    /** 检测 Git 环境（启动时显示状态胶囊）用。只在后台线程调用。 */
+    public GitService gitService() {
+        return gitService;
     }
 
     /**

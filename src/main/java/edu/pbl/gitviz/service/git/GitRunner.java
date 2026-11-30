@@ -99,6 +99,11 @@ public final class GitRunner {
         }
     }
 
+    /** 正在使用的 git 可执行文件，用于显示版本状态。 */
+    public String executable() {
+        return executable;
+    }
+
     /** 读取标准输出的方式；在调用线程上执行，可以边读边解析。 */
     @FunctionalInterface
     public interface StdoutReader<T> {

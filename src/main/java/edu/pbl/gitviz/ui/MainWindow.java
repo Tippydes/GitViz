@@ -1,7 +1,12 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.service.ErrorAction;
+import edu.pbl.gitviz.service.ErrorInfo;
+import edu.pbl.gitviz.service.ErrorType;
+import edu.pbl.gitviz.service.OpenFailure;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
+import edu.pbl.gitviz.service.git.GitEnvironment;
 import javafx.concurrent.Task;
 import javafx.event.Event;
 import javafx.geometry.Pos;
@@ -15,15 +20,21 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 
+import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Objects;
-import java.util.function.Consumer;
+import java.util.Optional;
 
 /**
  * 主窗口（§2.1）：单窗口应用，根视图在欢迎页（P1）和工作区之间切换。
+ *
+ * <p>所有打开仓库的入口（三种打开方式、刷新）最后都走到 {@link #load(Path, boolean)}，由
+ * {@link edu.pbl.gitviz.service.RepositoryLoader} 统一校验（T02 → T03 / T04 / T05）。
  */
 public final class MainWindow {
 
@@ -44,11 +55,13 @@ public final class MainWindow {
 
     private RepositorySession session;
     private LoadAttempt inFlight;
+    /** 上次浏览的目录，作为目录选择器的初始位置；持久化到 settings 是 #18 的事。 */
+    private Path lastBrowsedDirectory;
 
     public MainWindow(Stage stage, AppContext context) {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
-        this.welcomeView = new WelcomeView(this::openRepository);
+        this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder);
         this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh);
         this.busyOverlay = createBusyOverlay();
 
@@ -66,12 +79,15 @@ public final class MainWindow {
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F5), this::refresh);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DIGIT1, KeyCombination.SHORTCUT_DOWN),
                 workspaceView::showHistory);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
+                this::chooseFolder);
 
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
         stage.setMinHeight(MIN_HEIGHT);
         stage.setOnHidden(event -> cancelLoading());
         showWelcome();
+        detectGitEnvironment();
     }
 
     public void show() {
@@ -79,26 +95,47 @@ public final class MainWindow {
         welcomeView.focusPathField();
     }
 
-    /** P1 点"打开"：在后台读取仓库，成功后进入工作区。 */
+    /** P1 的三种打开方式都走这里（T02）：路径交给校验链，成功才进入工作区。 */
     void openRepository(String pathText) {
+        if (pathText == null || pathText.isBlank()) {
+            return;
+        }
         Path path;
         try {
             path = Path.of(stripQuotes(pathText.strip()));
         } catch (InvalidPathException e) {
-            ErrorDialogs.showInvalidPath(stage, pathText);
+            showOpenFailure(null, ErrorInfo.invalidPath(pathText), true);
             return;
         }
-        load(path, this::showWorkspace);
+        lastBrowsedDirectory = Files.isDirectory(path) ? path : path.getParent();
+        welcomeView.setPathText(path.toString());
+        load(path, true);
     }
 
-    /** 工具栏"刷新"或 F5：重新读取当前仓库并替换会话；失败时保留原会话。 */
+    /** "选择文件夹…"或 Ctrl+O：弹出系统目录选择器（初始位置是上次浏览的目录）。 */
+    void chooseFolder() {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("选择 Git 仓库文件夹");
+        Path initial = initialDirectory();
+        if (initial != null) {
+            chooser.setInitialDirectory(initial.toFile());
+        }
+        File selected = chooser.showDialog(stage);
+        if (selected == null) {
+            return;
+        }
+        lastBrowsedDirectory = selected.toPath();
+        openRepository(selected.getAbsolutePath());
+    }
+
+    /** 工具栏"刷新"或 F5：重新读取当前仓库并替换会话；失败时保留原会话（T22）。 */
     void refresh() {
         if (session != null) {
-            load(session.repoRoot(), this::showWorkspace);
+            load(session.repoRoot(), false);
         }
     }
 
-    /** 工具栏"首页"：回到 P1 并释放会话。 */
+    /** 工具栏"首页"：回到 P1 并释放会话（T20）。 */
     void goHome() {
         cancelLoading();
         session = null;
@@ -106,7 +143,7 @@ public final class MainWindow {
         showWelcome();
     }
 
-    private void load(Path path, Consumer<RepositorySession> onLoaded) {
+    private void load(Path path, boolean fromWelcome) {
         if (inFlight != null) {
             return;
         }
@@ -122,18 +159,71 @@ public final class MainWindow {
                 return;
             }
             finishLoading();
-            onLoaded.accept(task.getValue());
+            showWorkspace(task.getValue());
         });
         task.setOnFailed(event -> {
             if (!isCurrent(task)) {
                 return;
             }
             finishLoading();
-            ErrorDialogs.showLoadFailure(stage, path, task.getException());
+            onOpenFailed(path, task.getException(), fromWelcome);
         });
         inFlight = new LoadAttempt(token, task);
         busyMessage.setText("正在读取提交历史…");
         busyOverlay.setVisible(true);
+        context.runInBackground(task);
+    }
+
+    /** T04 / T05：显示 P9，按用户选择决定下一步。 */
+    private void onOpenFailed(Path path, Throwable error, boolean fromWelcome) {
+        ErrorInfo info = error instanceof OpenFailure failure ? failure.info() : ErrorInfo.from(error, path);
+        if (info.type() == ErrorType.GIT_MISSING || info.type() == ErrorType.GIT_TOO_OLD) {
+            // Git 环境可能刚被改动（用户装了 Git），重新检测以刷新胶囊
+            detectGitEnvironment();
+        }
+        showOpenFailure(path, info, fromWelcome);
+    }
+
+    private void showOpenFailure(Path retryPath, ErrorInfo info, boolean fromWelcome) {
+        // "打开设置"由 #18 接上；此时不显示该按钮，避免出现点了没反应的按钮
+        Optional<ErrorAction> chosen = MessageDialog.showError(stage, info, null);
+        switch (chosen.orElse(ErrorAction.CLOSE)) {
+            case RESELECT -> {
+                // 从工作区发起的失败：先回首页再选目录（T05）
+                if (!fromWelcome) {
+                    goHome();
+                }
+                chooseFolder();
+            }
+            case RETRY -> {
+                if (retryPath != null) {
+                    load(retryPath, fromWelcome);
+                }
+            }
+            default -> {
+                // 关闭、打开设置（#18 之前不会出现）：什么都不做
+            }
+        }
+    }
+
+    /** 启动后在后台检测 Git 环境，结果显示在 P1 右上角的胶囊上（§2.2.1①）。 */
+    private void detectGitEnvironment() {
+        welcomeView.setGitChecking();
+        Task<GitEnvironment> task = new Task<>() {
+            @Override
+            protected GitEnvironment call() throws Exception {
+                return context.gitService().environment();
+            }
+        };
+        task.setOnSucceeded(event -> {
+            GitEnvironment environment = task.getValue();
+            if (environment.isSupported()) {
+                welcomeView.setGitReady(environment.version());
+            } else {
+                welcomeView.setGitTooOld(environment.version());
+            }
+        });
+        task.setOnFailed(event -> welcomeView.setGitMissing());
         context.runInBackground(task);
     }
 
@@ -171,10 +261,20 @@ public final class MainWindow {
         session = newSession;
         workspaceView.setSession(newSession);
         content.getChildren().setAll(workspaceView);
-        stage.setTitle(BASE_TITLE + " — " + newSession.displayName());
+        String name = newSession.hasCommits() ? newSession.displayName() : newSession.displayName() + "（空仓库）";
+        stage.setTitle(BASE_TITLE + " — " + name);
     }
 
-    /** 读取期间盖在界面上，阻止重复操作。进度对话框（P2）由后续 ticket 实现。 */
+    /** 目录选择器的初始位置：上次浏览的目录；它已不存在时回到用户主目录。 */
+    private Path initialDirectory() {
+        if (lastBrowsedDirectory != null && Files.isDirectory(lastBrowsedDirectory)) {
+            return lastBrowsedDirectory;
+        }
+        Path home = Path.of(System.getProperty("user.home", "."));
+        return Files.isDirectory(home) ? home : null;
+    }
+
+    /** 读取期间盖在界面上，阻止重复操作。进度对话框（P2）由 #3 实现。 */
     private StackPane createBusyOverlay() {
         ProgressIndicator indicator = new ProgressIndicator();
         indicator.setMaxSize(48, 48);

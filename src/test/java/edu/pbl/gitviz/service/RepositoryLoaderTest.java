@@ -4,16 +4,19 @@ import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
+import edu.pbl.gitviz.testutil.FakeGit;
 import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -22,6 +25,7 @@ import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,7 +36,7 @@ class RepositoryLoaderTest {
     Path temp;
 
     @Test
-    void sortsByAuthorTimeNewestFirstEvenWhenGitLogOrderDiffers() throws GitException {
+    void sortsByAuthorTimeNewestFirstEvenWhenGitLogOrderDiffers() throws GitException, OpenFailure {
         TestRepo repo = TestRepo.init(temp);
         String later = repo.at("2026-11-02T10:00:00+08:00").write("a.txt", "1\n").commit("作者时间较晚的父提交");
         String earlier = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "2\n").commit("作者时间较早的子提交");
@@ -45,7 +49,7 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void keepsGitLogOrderForCommitsWithTheSameAuthorTime() throws GitException {
+    void keepsGitLogOrderForCommitsWithTheSameAuthorTime() throws OpenFailure {
         TestRepo repo = TestRepo.init(temp);
         String first = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "1\n").commit("一");
         String second = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "2\n").commit("二");
@@ -57,7 +61,7 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void buildsASessionWithHeadAndAHashIndex() throws GitException {
+    void buildsASessionWithHeadAndAHashIndex() throws OpenFailure {
         TestRepo repo = TestRepo.init(temp);
         String first = repo.write("a.txt", "1\n").commit("一");
         String second = repo.write("a.txt", "2\n").commit("二");
@@ -66,14 +70,14 @@ class RepositoryLoaderTest {
 
         assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot());
         assertEquals("repo", session.displayName());
-        assertEquals(second, session.head().hash());
+        assertEquals(second, session.head().orElseThrow().hash());
         assertEquals(2, session.commitCount());
         assertSame(session.commits().get(1), session.findCommit(first).orElseThrow());
         assertTrue(session.findCommit("f".repeat(40)).isEmpty());
     }
 
     @Test
-    void openingARepositoryLeavesItExactlyAsItWas() throws GitException {
+    void openingARepositoryLeavesItExactlyAsItWas() throws OpenFailure {
         TestRepo repo = TestRepo.init(temp);
         repo.write("a.txt", "a\n").write(".gitignore", "*.log\n").commit("初始化");
         repo.write("a.txt", "未提交的改动\n").write("新文件.txt", "未跟踪\n").write("debug.log", "被忽略\n");
@@ -89,7 +93,7 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void theSessionsHeadAndCommitListComeFromTheSameSnapshot() throws GitException {
+    void theSessionsHeadAndCommitListComeFromTheSameSnapshot() throws OpenFailure {
         TestRepo repo = TestRepo.init(temp);
         String first = repo.write("a.txt", "1\n").commit("第一次");
         RepositoryLoader loader = new RepositoryLoader(repo.gitService());
@@ -97,12 +101,12 @@ class RepositoryLoaderTest {
         repo.write("a.txt", "2\n").commit("加载之后又有人提交");
 
         // 同一次加载内部：HEAD 与列表都来自 readHead 得到的哈希，而不是各自再去读 HEAD
-        assertEquals(first, session.head().hash());
+        assertEquals(first, session.head().orElseThrow().hash());
         assertEquals(List.of(first), hashes(session.commits()));
     }
 
     @Test
-    void preEpochCommitsHaveUnknownTimesSortLastAndTheWholeRepositoryStillOpens() throws GitException {
+    void preEpochCommitsHaveUnknownTimesSortLastAndTheWholeRepositoryStillOpens() throws OpenFailure {
         // 实测 git 2.56：所有 1970 年以前的提交都输出空的 %at/%ai，所以两条都是"未知"
         TestRepo repo = TestRepo.init(temp);
         String normal = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "1\n").commit("正常提交");
@@ -116,14 +120,14 @@ class RepositoryLoaderTest {
 
         // 有时间的排在前面；时间未知的排在最后，保持 git log 的顺序（HEAD 在前）
         assertEquals(List.of(normal, second, first), hashes(session.commits()));
-        assertEquals(second, session.head().hash());
+        assertEquals(second, session.head().orElseThrow().hash());
         assertEquals(TimeDisplay.UNKNOWN, TimeDisplay.defaults().format(session.commits().get(1)));
         assertEquals(TimeDisplay.UNKNOWN, TimeDisplay.defaults().format(session.commits().get(2)));
         assertEquals(3, session.commitCount(), "时间未知的提交不能让整个仓库打不开");
     }
 
     @Test
-    void openingAFolderThatIsNotARepositoryFailsWithAGitError() throws IOException {
+    void openingAFolderThatIsNotARepositoryIsReportedAsNotARepository() throws IOException {
         Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
         TestRepo isolated = TestRepo.init(temp.resolve("isolation"));
         // 不让 git 越过临时目录向上查找：上级目录恰好是某个仓库时，这个文件夹会被当成它的子目录
@@ -131,9 +135,100 @@ class RepositoryLoaderTest {
         environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
         GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
 
-        GitException error = assertThrows(GitException.class, () -> new RepositoryLoader(git).load(folder));
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(git).load(folder));
 
-        assertEquals(GitException.Kind.NON_ZERO_EXIT, error.kind());
+        assertEquals(ErrorType.NOT_A_REPOSITORY, failure.info().type());
+        assertTrue(failure.info().message().contains(".git"));
+    }
+
+    @Test
+    void aPathThatDoesNotExistIsReportedBeforeCheckingGit() {
+        // git 也不可用：先说路径不存在，这个原因更根本
+        GitService git = new GitService(new GitRunner(temp.resolve("no-such-git.exe").toString(),
+                Duration.ofSeconds(10), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> new RepositoryLoader(git).load(temp.resolve("不存在的文件夹")));
+
+        assertEquals(ErrorType.PATH_MISSING, failure.info().type());
+    }
+
+    @Test
+    void aFileCannotBeOpenedAsARepository() throws IOException {
+        TestRepo repo = TestRepo.init(temp);
+        Path file = repo.root().resolve("readme.md");
+        Files.writeString(file, "文档\n", StandardCharsets.UTF_8);
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(repo.gitService()).load(file));
+
+        assertEquals(ErrorType.NOT_A_DIRECTORY, failure.info().type());
+    }
+
+    @Test
+    void anEmptyRepositoryOpensWithAnEmptyCommitList() throws OpenFailure {
+        TestRepo repo = TestRepo.init(temp);
+
+        RepositorySession session = new RepositoryLoader(repo.gitService()).load(repo.root());
+
+        assertFalse(session.hasCommits());
+        assertTrue(session.head().isEmpty());
+        assertEquals(0, session.commitCount());
+        assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot());
+    }
+
+    @Test
+    void aSubdirectoryOfTheRepositoryResolvesToItsRoot() throws OpenFailure {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("src/main/java/A.java", "class A {}\n").commit("初始化");
+
+        RepositorySession session = new RepositoryLoader(repo.gitService())
+                .load(repo.root().resolve("src").resolve("main"));
+
+        assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot(), "要定位到仓库根目录");
+        assertEquals(1, session.commitCount());
+    }
+
+    @Test
+    void aMissingGitIsReportedInsteadOfNotARepository() throws IOException {
+        // 没装 Git 时，普通文件夹也不能误报成"不是 Git 仓库"：先排除环境问题（§2.3.2①）
+        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
+        GitService git = new GitService(new GitRunner(temp.resolve("no-such-git.exe").toString(),
+                Duration.ofSeconds(10), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(git).load(folder));
+
+        assertEquals(ErrorType.GIT_MISSING, failure.info().type());
+    }
+
+    @Test
+    void anOldGitIsRejectedBeforeReadingAnything() throws OpenFailure {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("初始化");
+        GitService oldGit = new GitService(new GitRunner(
+                FakeGit.version(temp, "git version 2.30.2.windows.1").toString(),
+                Duration.ofSeconds(10), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> new RepositoryLoader(oldGit).load(repo.root()));
+
+        assertEquals(ErrorType.GIT_TOO_OLD, failure.info().type());
+        assertTrue(failure.info().message().contains("2.30.2"));
+    }
+
+    @Test
+    void aFailedOpenWritesNothing() throws IOException {
+        // 场景三：选错了目录。整个过程中不写任何文件，也不留下任何记录
+        TestRepo isolated = TestRepo.init(temp.resolve("isolation"));
+        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
+        Map<String, String> environment = new HashMap<>(isolated.isolatedEnvironment());
+        environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
+        GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+        Map<String, String> before = snapshot(temp);
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(git).load(folder));
+
+        assertEquals(ErrorType.NOT_A_REPOSITORY, failure.info().type());
+        assertEquals(before, snapshot(temp), "打开失败时不能新增或修改任何文件");
     }
 
     private static List<String> hashes(List<CommitRecord> commits) {

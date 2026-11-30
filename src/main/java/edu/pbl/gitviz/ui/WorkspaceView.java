@@ -50,9 +50,22 @@ public final class WorkspaceView extends BorderPane {
         showHistory();
     }
 
-    /** 显示一个新打开（或刷新后）的仓库。 */
+    /** 显示一个新打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。 */
     public void setSession(RepositorySession session) {
-        HeadInfo head = session.head();
+        session.head().ifPresentOrElse(this::showHead, () -> {
+            headLabel.setText("HEAD：还没有提交");
+            headLabel.setTooltip(null);
+        });
+        commitCountLabel.setText("共 " + session.commitCount() + " 条提交");
+        // git 的提示（例如重命名检测被跳过）：状态栏显示摘要，悬停显示全文
+        warningLabel.setText(String.join("；", session.warnings()));
+        warningLabel.setTooltip(session.warnings().isEmpty() ? null
+                : new Tooltip(String.join("\n", session.warnings())));
+        historyView.setCommits(session.commits());
+        historyView.setEmptyRepository(!session.hasCommits());
+    }
+
+    private void showHead(HeadInfo head) {
         if (head.detached()) {
             headLabel.setText("HEAD：分离头指针 · " + head.shortHash());
             headTooltip.setText(DETACHED_HEAD_HELP);
@@ -61,12 +74,6 @@ public final class WorkspaceView extends BorderPane {
             headLabel.setText("HEAD：" + head.branchName() + " · " + head.shortHash());
             headLabel.setTooltip(null);
         }
-        commitCountLabel.setText("共 " + session.commitCount() + " 条提交");
-        // git 的提示（例如重命名检测被跳过）：状态栏显示摘要，悬停显示全文
-        warningLabel.setText(String.join("；", session.warnings()));
-        warningLabel.setTooltip(session.warnings().isEmpty() ? null
-                : new Tooltip(String.join("\n", session.warnings())));
-        historyView.setCommits(session.commits());
     }
 
     /** 离开工作区时释放对提交数据的引用。 */

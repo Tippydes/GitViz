@@ -26,6 +26,16 @@ public final class FakeGit {
                 : script(dir, "fake-git-sleep.sh", "#!/bin/sh\nsleep " + seconds + "\n");
     }
 
+    /**
+     * 执行 {@code --version} 时输出指定内容的假 git，用来模拟"版本过低"和无法识别的版本输出。
+     * 内容只能是 ASCII（进程参数和环境变量在 Linux 上按默认字符集编码）。
+     */
+    public static Path version(Path dir, String versionOutput) {
+        return isWindows()
+                ? script(dir, "fake-git-version.cmd", "@echo off\r\necho " + versionOutput + "\r\n")
+                : script(dir, "fake-git-version.sh", "#!/bin/sh\nprintf '%s\\n' '" + versionOutput + "'\n");
+    }
+
     private static Path script(Path dir, String name, String content) {
         try {
             Path file = dir.resolve(name);
