@@ -94,8 +94,9 @@ class RepositoryRecordTest {
 
     @Test
     void anEmptyRepositoryHasNoRootCommit() {
+        // 用平台无关的分段路径：写成 "D:\\pbl\\空仓库" 在 Linux 上是一个文件名，取不到"空仓库"
         RepositoryRecord empty = RepositoryRecord.firstOpened(UUID.randomUUID(),
-                Path.of("D:\\pbl\\空仓库"), null, 0, FIRST);
+                Path.of("pbl", "空仓库"), null, 0, FIRST);
 
         assertNull(empty.rootCommitHash());
         assertEquals(0, empty.lastCommitCount());

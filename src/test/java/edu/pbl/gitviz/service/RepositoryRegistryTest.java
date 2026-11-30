@@ -111,7 +111,10 @@ class RepositoryRegistryTest {
         TestRepo repo = TestRepo.init(temp);
         String rootCommit = repo.write("a.txt", "1\n").commit("初始化");
         Path original = repo.root();
-        Path moved = temp.resolve("移动后的仓库");
+        // 移动后的目录用 ASCII 名：Linux JDK 17 会用 GBK 编码 ProcessBuilder 的路径，
+        // 处于非 ASCII 目录下的仓库拉不起 git（见 TestRepo 类注释）；中文路径由
+        // RepositoryRecordTest 覆盖，那里不需要启动进程
+        Path moved = temp.resolve("moved-repo");
 
         try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
             RepositoryLocation before = registry.newLoader(repo.gitService())
@@ -133,7 +136,9 @@ class RepositoryRegistryTest {
             assertEquals(moved.toRealPath().toString(), relocated.path());
             assertEquals(rootCommit, relocated.rootCommitHash());
             assertEquals(record.openCount(), relocated.openCount(), "重新定位不是一次新的打开");
-            assertTrue(registry.findByPath(moved).isPresent(), "按新位置应能找到这条记录");
+            // 用 inspect 返回的根目录查：Windows CI 的 %TEMP% 可能是 8.3 短路径，
+            // 与 git 报出的长路径不是同一个字符串
+            assertTrue(registry.findByPath(after.root()).isPresent(), "按新位置应能找到这条记录");
             assertEquals(1, registry.recentRepositories().size());
         }
     }
