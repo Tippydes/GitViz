@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.common.Platform;
 import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.model.FileDiff;
@@ -20,6 +21,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -88,14 +90,26 @@ class DiffServiceTest {
         Path chineseDir = Files.createDirectories(temp.resolve("中文目录"));
         Path counterFile = chineseDir.resolve("git-calls.log");
         Path fakeGit = FakeGit.countingOutput(chineseDir, "git-calls.log", "来自中文目录的正文\n");
-        GitService git = new GitService(new GitRunner(fakeGit.toString(), Duration.ofSeconds(5), Map.of()));
-        DiffService service = new DiffService(git);
 
-        String hash = "4".repeat(40);
-        assertEquals("来自中文目录的正文", service.readCommitBody(chineseDir, hash, new CancellationToken()));
-        assertEquals(1, callCount(counterFile));
-        assertEquals("来自中文目录的正文", service.readCommitBody(chineseDir, hash, new CancellationToken()));
-        assertEquals(1, callCount(counterFile));
+        // 所有平台都验证：在非 ASCII 目录下生成假 git 脚本不会因 US_ASCII 编码绝对路径失败
+        String scriptText = Files.readString(fakeGit, StandardCharsets.US_ASCII);
+        assertFalse(scriptText.contains("中文目录"));
+        assertEquals("来自中文目录的正文\n",
+                Files.readString(chineseDir.resolve("fake-git-stdout.txt"), StandardCharsets.UTF_8));
+
+        // Linux JDK 17 在 -Dfile.encoding=GBK 下会用 GBK 编码 ProcessBuilder 的可执行路径，
+        // 导致 execve 找不到 UTF-8 文件系统上的中文目录（见 TestRepo 类注释）；
+        // Windows（CreateProcessW）与 JDK 18+（sun.jnu.encoding）可实际启动位于非 ASCII 目录的脚本。
+        if (Platform.isWindows() || Runtime.version().feature() >= 18) {
+            GitService git = new GitService(new GitRunner(fakeGit.toString(), Duration.ofSeconds(5), Map.of()));
+            DiffService service = new DiffService(git);
+
+            String hash = "4".repeat(40);
+            assertEquals("来自中文目录的正文", service.readCommitBody(chineseDir, hash, new CancellationToken()));
+            assertEquals(1, callCount(counterFile));
+            assertEquals("来自中文目录的正文", service.readCommitBody(chineseDir, hash, new CancellationToken()));
+            assertEquals(1, callCount(counterFile));
+        }
     }
 
     @Test
