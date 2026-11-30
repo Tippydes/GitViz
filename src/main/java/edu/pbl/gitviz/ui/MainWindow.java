@@ -65,8 +65,9 @@ public final class MainWindow {
         this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder, this::openRecent,
                 context.registry().dataDirectory(), this::openDataDirectory,
                 context.registry()::recentRepositories);
-        this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh,
-                this::switchRepository, this::openOther);
+        this.workspaceView = new WorkspaceView(
+                context.timeDisplayProperty(), context.diffService(), context.backgroundExecutor(),
+                this::goHome, this::refresh, this::switchRepository, this::openOther);
         this.busyOverlay = createBusyOverlay();
         welcomeView.refreshRecent();
 
@@ -86,11 +87,29 @@ public final class MainWindow {
                 workspaceView::showHistory);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
                 this::chooseFolder);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
+            if (session != null) {
+                workspaceView.detailBack();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.UP, KeyCombination.ALT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.detailPrevious();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DOWN, KeyCombination.ALT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.detailNext();
+            }
+        });
 
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
         stage.setMinHeight(MIN_HEIGHT);
-        stage.setOnHidden(event -> cancelLoading());
+        stage.setOnHidden(event -> {
+            cancelLoading();
+            workspaceView.clear();
+        });
         showWelcome();
         detectGitEnvironment();
     }

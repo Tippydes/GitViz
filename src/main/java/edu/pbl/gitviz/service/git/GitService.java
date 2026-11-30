@@ -1,6 +1,9 @@
 package edu.pbl.gitviz.service.git;
 
+import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.FileChange;
+import edu.pbl.gitviz.model.FileDiff;
 import edu.pbl.gitviz.model.HeadInfo;
 
 import java.nio.file.InvalidPathException;
@@ -27,6 +30,10 @@ public final class GitService {
     static final List<String> LOG_OPTIONS = List.of(
             GitLogParser.FORMAT,
             "--raw", "--numstat", "-M", "-z", "--diff-merges=first-parent",
+            "--root", "--no-textconv", "--no-ext-diff", "--no-color", "--no-show-signature");
+
+    private static final List<String> SHOW_DIFF_OPTIONS = List.of(
+            "--format=", "--patch", "--diff-merges=first-parent", "-M",
             "--root", "--no-textconv", "--no-ext-diff", "--no-color", "--no-show-signature");
 
     private final GitRunner runner;
@@ -157,10 +164,7 @@ public final class GitService {
      */
     public LogResult readLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
                                          CancellationToken token) throws GitException {
-        Objects.requireNonNull(revisions, "revisions");
-        if (revisions.isEmpty() || revisions.startsWith("-")) {
-            throw new IllegalArgumentException("无效的版本范围: " + revisions);
-        }
+        requireRevision(revisions, "revisions");
         List<String> args = new ArrayList<>(LOG_OPTIONS.size() + 2);
         args.add(revisions);
         args.addAll(LOG_OPTIONS);
@@ -173,6 +177,91 @@ public final class GitService {
                     onCommit.accept(commit);
                 }), token).requireSuccess();
         return new LogResult(commits, warningsFrom(result.stderr()));
+    }
+
+    /**
+     * 按需读取一次提交的说明正文（{@code %b}，不含首行标题，避免在详情页重复显示）。
+     * 只有标题没有正文时返回空串。
+     */
+    public String readCommitBody(Path repo, String commitHash, CancellationToken token) throws GitException {
+        Objects.requireNonNull(repo, "repo");
+        requireRevision(commitHash, "commitHash");
+        Objects.requireNonNull(token, "token");
+        GitResult<String> result = runner.runText(repo,
+                GitCommand.of("show", "-s", "--no-show-signature", "--no-color", "--format=%b", commitHash, "--"),
+                token).requireSuccess();
+        return result.stdout().replace("\r\n", "\n").stripTrailing();
+    }
+
+    /**
+     * 按需读取一次提交中某个文件的统一差异（§2.2.4 ④）。
+     * 合并提交以第一父提交为基准；重命名或复制会同时传入旧路径与新路径；
+     * 二进制文件不启动 git 子进程，直接返回二进制标记。
+     */
+    public FileDiff readFileDiff(Path repo, String commitHash, FileChange change, CancellationToken token)
+            throws GitException {
+        Objects.requireNonNull(repo, "repo");
+        requireRevision(commitHash, "commitHash");
+        Objects.requireNonNull(change, "change");
+        Objects.requireNonNull(token, "token");
+        if (change.binary()) {
+            if (token.isCancelled()) {
+                throw GitException.cancelled(List.of("git", "show", commitHash));
+            }
+            return FileDiff.binary(change);
+        }
+        List<String> args = buildDiffArgs(commitHash, change, true);
+        GitResult<String> result = runner.runText(repo, GitCommand.of("show", args), token).requireSuccess();
+        String stdout = result.stdout();
+        // Linux JDK 17 在测试（-Dfile.encoding=GBK）下会用默认字符集编码命令行参数，导致含非 ASCII 的路径匹配不到；
+        // 当路径含非 ASCII 字符且返回补丁未命中目标分段时（例如 ASCII ↔ 非 ASCII 重命名仅匹配到 ASCII 侧的整文件删/增），
+        // 改读该提交完整补丁再按 UTF-8 路径精确匹配。
+        if (hasNonAsciiPath(change) && !GitDiffParser.hasTargetSection(change, stdout)) {
+            List<String> fullArgs = buildDiffArgs(commitHash, change, false);
+            stdout = runner.runText(repo, GitCommand.of("show", fullArgs), token).requireSuccess().stdout();
+        }
+        return GitDiffParser.parse(change, stdout);
+    }
+
+    private static List<String> buildDiffArgs(String commitHash, FileChange change, boolean includePaths) {
+        List<String> args = new ArrayList<>(SHOW_DIFF_OPTIONS.size() + 5);
+        args.add(commitHash);
+        args.addAll(SHOW_DIFF_OPTIONS);
+        if (change.changeType() == ChangeType.C) {
+            args.add("-C");
+        }
+        args.add("--");
+        if (includePaths) {
+            if (change.oldPath() != null) {
+                args.add(topLiteralPathspec(change.oldPath()));
+            }
+            args.add(topLiteralPathspec(change.path()));
+        }
+        return args;
+    }
+
+    private static String topLiteralPathspec(String repoRelativePath) {
+        return ":(top,literal)" + repoRelativePath;
+    }
+
+    private static boolean hasNonAsciiPath(FileChange change) {
+        return hasNonAscii(change.path()) || (change.oldPath() != null && hasNonAscii(change.oldPath()));
+    }
+
+    private static boolean hasNonAscii(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) > 0x7F) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void requireRevision(String revision, String name) {
+        Objects.requireNonNull(revision, name);
+        if (revision.isEmpty() || revision.startsWith("-")) {
+            throw new IllegalArgumentException("无效的版本标识: " + revision);
+        }
     }
 
     /**
