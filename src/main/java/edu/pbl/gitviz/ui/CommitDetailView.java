@@ -9,12 +9,10 @@ import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FileChangeFormat;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
-import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitException;
 import javafx.animation.PauseTransition;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
-import javafx.concurrent.Task;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -60,6 +58,12 @@ public final class CommitDetailView extends VBox {
 
     private static final String SHALLOW_PARENT_HELP =
             "该父提交不在当前加载的历史中（可能是浅克隆仓库，本地未包含更早的提交）。";
+
+    private static final String DIFF_READ_FALLBACK_MESSAGE =
+            "读取文件差异时发生了意外错误。请点击其他文件或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
+
+    private static final String BODY_READ_FALLBACK_MESSAGE =
+            "读取提交说明时发生了意外错误。请切换其他提交或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
 
     private final DiffService diffService;
     private final ObservableValue<TimeDisplay> timeDisplay;
@@ -162,10 +166,6 @@ public final class CommitDetailView extends VBox {
         return currentCommit == null ? null : currentCommit.hash();
     }
 
-    public void goBack() {
-        onBack.run();
-    }
-
     public void goPrevious() {
         if (navigation != null && navigation.canPrevious()) {
             navigation = navigation.previous();
@@ -197,11 +197,11 @@ public final class CommitDetailView extends VBox {
 
     private HBox createNavBar() {
         backButton.setTooltip(tooltip("返回提交列表（Esc）"));
-        backButton.setOnAction(e -> goBack());
+        backButton.setOnAction(e -> onBack.run());
 
         historyBreadcrumb.getStyleClass().add("breadcrumb-link");
         historyBreadcrumb.setTooltip(tooltip("返回提交列表（Esc）"));
-        historyBreadcrumb.setOnAction(e -> goBack());
+        historyBreadcrumb.setOnAction(e -> onBack.run());
 
         Label separator = new Label("›");
         separator.getStyleClass().add("muted");
@@ -404,7 +404,7 @@ public final class CommitDetailView extends VBox {
                 items.add(comma);
             }
             String parentHash = parents.get(i);
-            String shortParent = parentHash.substring(0, 7);
+            String shortParent = shortHash(parentHash);
             if (session.findCommit(parentHash).isPresent()) {
                 Hyperlink link = new Hyperlink(shortParent);
                 link.getStyleClass().addAll("mono", "parent-link");
@@ -454,7 +454,7 @@ public final class CommitDetailView extends VBox {
     private void renderChangedFiles(CommitRecord commit) {
         fileCountLabel.setText("变更文件 (" + commit.filesChanged() + ")");
         if (commit.isMerge()) {
-            String firstParentShort = commit.parentHashes().get(0).substring(0, 7);
+            String firstParentShort = shortHash(commit.parentHashes().get(0));
             mergeDiffBannerLabel.setText("合并提交：以下显示相对第一父提交（" + firstParentShort + "）的差异");
             setShown(mergeDiffBanner, true);
         } else {
@@ -520,7 +520,7 @@ public final class CommitDetailView extends VBox {
         if (session == null || currentCommit == null) {
             return;
         }
-        String fullPath = FileChangeFormat.fullTooltip(change);
+        String fullPath = FileChangeFormat.fullDisplay(change);
         diffPathLabel.setText(fullPath);
         diffPathLabel.setTooltip(tooltip(fullPath));
 
@@ -541,7 +541,7 @@ public final class CommitDetailView extends VBox {
         diffLoadSlot.start(
                 token -> diffService.readFileDiff(repoRoot, targetHash, change, token),
                 this::renderFileDiff,
-                error -> showDiffStatusNodes(createInlineErrorNodes("未能读取文件差异：", error)));
+                error -> showDiffStatusNodes(createInlineErrorNodes("未能读取文件差异：", DIFF_READ_FALLBACK_MESSAGE, error)));
     }
 
     private void renderFileDiff(FileDiff diff) {
@@ -599,15 +599,16 @@ public final class CommitDetailView extends VBox {
                     }
                 },
                 error -> {
-                    bodyContainer.getChildren().setAll(createInlineErrorNodes("未能读取完整提交说明：", error));
+                    bodyContainer.getChildren().setAll(
+                            createInlineErrorNodes("未能读取完整提交说明：", BODY_READ_FALLBACK_MESSAGE, error));
                     setShown(bodyContainer, true);
                 });
     }
 
-    private Node[] createInlineErrorNodes(String prefix, Throwable error) {
+    private Node[] createInlineErrorNodes(String prefix, String fallbackMessage, Throwable error) {
         String message = error instanceof GitException gitError
                 ? gitError.userMessage()
-                : "读取时发生了意外错误。请点击其他文件或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
+                : fallbackMessage;
         Label errorLabel = new Label(prefix + message);
         errorLabel.getStyleClass().add("inline-error");
         errorLabel.setWrapText(true);
@@ -645,75 +646,15 @@ public final class CommitDetailView extends VBox {
         return label;
     }
 
+    private static String shortHash(String hash) {
+        return hash.length() > 7 ? hash.substring(0, 7) : hash;
+    }
+
     private static Tooltip tooltip(String text) {
         Tooltip tip = new Tooltip(text);
         tip.setShowDelay(Duration.millis(300));
         tip.setWrapText(true);
         tip.setMaxWidth(360);
         return tip;
-    }
-
-    @FunctionalInterface
-    private interface BackgroundWork<T> {
-        T run(CancellationToken token) throws Exception;
-    }
-
-    /** 统一管理单个异步读取槽位：新请求或离开页面时取消前序读取，并丢弃过期回调。 */
-    private static final class LoadSlot<T> {
-
-        private final Executor executor;
-        private CancellationToken activeToken;
-        private Task<T> activeTask;
-
-        LoadSlot(Executor executor) {
-            this.executor = executor;
-        }
-
-        void start(BackgroundWork<T> work, Consumer<T> onSuccess, Consumer<Throwable> onError) {
-            cancel();
-            CancellationToken token = new CancellationToken();
-            Task<T> task = new Task<>() {
-                @Override
-                protected T call() throws Exception {
-                    return work.run(token);
-                }
-            };
-            task.setOnSucceeded(e -> {
-                if (activeTask != task) {
-                    return;
-                }
-                clearActive();
-                onSuccess.accept(task.getValue());
-            });
-            task.setOnFailed(e -> {
-                if (activeTask != task) {
-                    return;
-                }
-                clearActive();
-                Throwable error = task.getException();
-                if (error instanceof GitException gitError && gitError.kind() == GitException.Kind.CANCELLED) {
-                    return;
-                }
-                onError.accept(error);
-            });
-            activeToken = token;
-            activeTask = task;
-            executor.execute(task);
-        }
-
-        void cancel() {
-            if (activeToken != null) {
-                activeToken.cancel();
-            }
-            if (activeTask != null) {
-                activeTask.cancel();
-            }
-            clearActive();
-        }
-
-        private void clearActive() {
-            activeToken = null;
-            activeTask = null;
-        }
     }
 }

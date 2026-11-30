@@ -21,7 +21,7 @@ class FileChangeFormatTest {
         assertEquals("docs/empty-state.png", FileChangeFormat.shortDisplay(oneDir));
         assertEquals("service/GitService.java", FileChangeFormat.shortDisplay(deepFile));
         assertEquals("src/main/java/edu/pbl/gitviz/service/GitService.java",
-                FileChangeFormat.fullTooltip(deepFile));
+                FileChangeFormat.fullDisplay(deepFile));
     }
 
     @Test
@@ -34,7 +34,7 @@ class FileChangeFormatTest {
 
         assertEquals("ui/HistoryTable.java → ui/CommitTable.java", FileChangeFormat.shortDisplay(renamed));
         assertEquals("src/main/java/edu/pbl/gitviz/ui/HistoryTable.java → src/main/java/edu/pbl/gitviz/ui/CommitTable.java",
-                FileChangeFormat.fullTooltip(renamed));
+                FileChangeFormat.fullDisplay(renamed));
         assertEquals("README.md → docs/指南副本.md", FileChangeFormat.shortDisplay(copied));
     }
 

@@ -62,7 +62,7 @@ final class ChangedFileCell extends ListCell<FileChange> {
         badge.setTooltip(tooltipFactory.apply(change.changeType().label()));
 
         pathLabel.setText(FileChangeFormat.shortDisplay(change));
-        setTooltip(tooltipFactory.apply(FileChangeFormat.fullTooltip(change)));
+        setTooltip(tooltipFactory.apply(FileChangeFormat.fullDisplay(change)));
 
         if (change.binary()) {
             statsBox.getChildren().setAll(binaryBadge);

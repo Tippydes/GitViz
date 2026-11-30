@@ -110,7 +110,7 @@ public final class WorkspaceView extends BorderPane {
 
     public void detailBack() {
         if (showingDetail) {
-            commitDetailView.goBack();
+            returnToHistory();
         }
     }
 

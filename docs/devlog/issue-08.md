@@ -2,7 +2,7 @@
 
 - 对应 Issue：`#8`
 - 依据文档：`docs/design/system-design.md`（§1.2、§1.3、§2.1、§2.2.4、§2.3.1、§2.3.3、§3.3.3）
-- 分支：`main`（从 `c754571` 起按纵向小任务分步推进）
+- 分支：`issue-8-commit-diff`（从 `main` `c754571` 起按纵向小任务分步推进）
 
 ---
 
@@ -95,7 +95,7 @@
    - 更新 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)：
      - 中央内容区使用 `StackPane` 托管 `HistoryView`（P3）与 `CommitDetailView`（P5），在工作区内原地切换而不销毁列表滚动现场；
      - 在 P5 查看提交时同步更新状态栏为 `提交 <短哈希> · <N> 个文件 · 文本差异按需读取` 与 `Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表`；
-     - 在 P5 中点击左侧导航 `提交历史` 或按 `Ctrl+1` 时按 T09 返回 P3 并恢复现场；点击 `刷新`（`F5`）或 `首页` 时取消 P5 后台读取并清理详情状态，刷新成功后回到 P3。
+     - 在 P5 中点击左侧导航 `提交历史` 或按 `Ctrl+1` 时按 T09 返回 P3 并恢复现场；点击 `首页` 时取消 P5 后台读取并清理详情状态；按 `F5` / 点击 `刷新` 在刷新成功后于 `setSession` 取消 P5 后台读取并回到 P3（刷新失败时保留原会话）。
 
 3. **主窗口全局快捷键（`MainWindow`）与回调扩展（`CommitDetailView`）**
    - 更新 [CommitDetailView.java](../../src/main/java/edu/pbl/gitviz/ui/CommitDetailView.java) 增加 `onCommitShown` 回调，在上下条与父提交跳转时实时刷新状态栏摘要。
@@ -109,7 +109,8 @@
   2. 验证顶部“返回列表”、面包屑“提交历史 › <短哈希>”、`Esc` 返回后滚动位置与选中行不变；
   3. 验证 `Alt+↑ / Alt+↓` 及“上一条 / 下一条”在首尾处禁用，点父提交链接与“回到原快照提交”正常切换，浅克隆缺失父提交呈不可点击灰色提示；
   4. 验证左栏过滤框按名称大小写不敏感匹配且不自动选中过滤后第一项；
-  5. 验证切换文件取消前序读取、红绿底色与双列行号、`@@` 块头行、合并提交顶部注明及二进制文件提示。
+  5. 验证切换文件取消前序读取、红绿底色与双列行号、`@@` 块头行、合并提交顶部注明及二进制文件提示；
+  6. 验证空提交（无变更文件）进入 P5 时显示“该提交没有变更文件”与“该提交没有修改任何文件”。
 
 ---
 
@@ -126,3 +127,20 @@
      - 在 [GitService.java](../../src/main/java/edu/pbl/gitviz/service/git/GitService.java) 抽取 `buildDiffArgs` 消除差异命令参数拼装重复；
      - 在 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java) 抽取 `showPanel`，并消除与 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java) 之间重复的可见性判断；关闭主窗口时同步调用 `workspaceView.clear()` 立即取消在途后台任务。
 - **整改后复验**：运行 `.\mvnw.cmd test` 编译 34 个主类与 16 个测试类无警告，129 个测试全部通过（0 失败，0 跳过）。
+
+---
+
+## PR #25 审查整改与补充测试
+
+针对 PR #25（`35c435a`）双轴 `/code-review` 反馈完成整改：
+
+- **Standards 轴整改**：
+  - 在 [FakeGit.java](../../src/test/java/edu/pbl/gitviz/testutil/FakeGit.java) 新增 `countingOutput`，Windows 脚本改用 `%~dp0` 相对路径并在 [DiffServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/DiffServiceTest.java) 补充非 ASCII 目录测试，消除 Windows 中文用户名 `@TempDir` 下 `US_ASCII` 写盘失败风险；
+  - 消除 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java) 与 [CommitDetailView.java](../../src/main/java/edu/pbl/gitviz/ui/CommitDetailView.java) 间的 `goBack` 绕圈委托，并在 [ErrorDialogs.java](../../src/main/java/edu/pbl/gitviz/ui/ErrorDialogs.java) 的 `showLoadFailure` 中复用 `technicalDetailsText`、在 `CommitDetailView` 中抽取 `shortHash`；
+  - 将 [FileChangeFormat.java](../../src/main/java/edu/pbl/gitviz/service/FileChangeFormat.java) 的 `fullTooltip` 重命名为与 `shortDisplay` 对偶的 `fullDisplay`；
+  - 将 `LoadSlot` 抽离为独立的 [LoadSlot.java](../../src/main/java/edu/pbl/gitviz/ui/LoadSlot.java)，并区分文件差异与提交正文读取失败的兜底提示文案。
+- **Spec 轴整改**：
+  - 修正 [GitDiffParser.java](../../src/main/java/edu/pbl/gitviz/service/git/GitDiffParser.java)（移除单段跳过校验的分支，改为多段收集与严格头部匹配以完整保留 `ChangeType.T` 的删除与新增两段差异）与 [GitService.java](../../src/main/java/edu/pbl/gitviz/service/git/GitService.java)（通过 `hasTargetSection` 校验非 ASCII 路径命中情况，修复 Linux GBK 环境下 ASCII ↔ 非 ASCII 互为重命名时回退不触发的问题）；
+  - 在 [GitDiffParserTest.java](../../src/test/java/edu/pbl/gitviz/service/git/GitDiffParserTest.java) 与 [GitServiceDiffTest.java](../../src/test/java/edu/pbl/gitviz/service/git/GitServiceDiffTest.java) 补充类型变化多段、非 ASCII 双向重命名、以及空提交（`commitEmpty`）测试；
+  - 保留 PR 正文已确认的“回到原快照提交”按钮与完整哈希“复制”按钮，并纠偏本留档中的分支名与 `F5` 刷新清理描述。
+- **最终复验**：运行 `.\mvnw.cmd test` 编译 35 个主类与 16 个测试类无警告，134 个测试全部通过（0 失败，0 跳过）。

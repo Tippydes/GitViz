@@ -180,4 +180,64 @@ class GitDiffParserTest {
                 new DiffLine(Kind.ADDITION, null, 2, "移动后新增行")
         ), diff.lines());
     }
+
+    @Test
+    void preservesBothSectionsForTypeChangeBetweenRegularFileAndSymlink() {
+        FileChange typeChange = new FileChange("link.txt", null, ChangeType.T, 1, 2, false);
+        String raw = """
+                diff --git a/link.txt b/link.txt
+                deleted file mode 100644
+                index 1111111..0000000
+                --- a/link.txt
+                +++ /dev/null
+                @@ -1,2 +0,0 @@
+                -旧内容 1
+                -旧内容 2
+                diff --git a/link.txt b/link.txt
+                new file mode 120000
+                index 0000000..2222222
+                --- /dev/null
+                +++ b/link.txt
+                @@ -0,0 +1 @@
+                +target.txt
+                """;
+
+        FileDiff diff = GitDiffParser.parse(typeChange, raw);
+
+        assertFalse(diff.binary());
+        assertEquals(List.of(
+                new DiffLine(Kind.HUNK_HEADER, null, null, "@@ -1,2 +0,0 @@"),
+                new DiffLine(Kind.DELETION, 1, null, "旧内容 1"),
+                new DiffLine(Kind.DELETION, 2, null, "旧内容 2"),
+                new DiffLine(Kind.HUNK_HEADER, null, null, "@@ -0,0 +1 @@"),
+                new DiffLine(Kind.ADDITION, null, 1, "target.txt")
+        ), diff.lines());
+    }
+
+    @Test
+    void rejectsUnmatchedSingleSectionForRenamedFile() {
+        FileChange asciiToChinese = new FileChange("说明.md", "README.md", ChangeType.R, 1, 0, false);
+        String onlyAsciiDeleted = """
+                diff --git a/README.md b/README.md
+                deleted file mode 100644
+                index 1111111..0000000
+                --- a/README.md
+                +++ /dev/null
+                @@ -1 +0,0 @@
+                -hello
+                """;
+        assertFalse(GitDiffParser.hasTargetSection(asciiToChinese, onlyAsciiDeleted));
+
+        FileChange chineseToAscii = new FileChange("README.md", "说明.md", ChangeType.R, 1, 0, false);
+        String onlyAsciiAdded = """
+                diff --git a/README.md b/README.md
+                new file mode 100644
+                index 0000000..2222222
+                --- /dev/null
+                +++ b/README.md
+                @@ -0,0 +1 @@
+                +hello
+                """;
+        assertFalse(GitDiffParser.hasTargetSection(chineseToAscii, onlyAsciiAdded));
+    }
 }

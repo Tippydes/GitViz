@@ -27,7 +27,7 @@ public final class FileChangeFormat {
     }
 
     /** 悬停与差异区顶部展示的完整路径。 */
-    public static String fullTooltip(FileChange change) {
+    public static String fullDisplay(FileChange change) {
         Objects.requireNonNull(change, "change");
         if (change.oldPath() != null) {
             return change.oldPath() + " → " + change.path();

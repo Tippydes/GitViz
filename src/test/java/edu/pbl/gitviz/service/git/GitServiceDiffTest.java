@@ -219,4 +219,61 @@ class GitServiceDiffTest {
                 () -> git.readFileDiff(repo.root(), hash, change, token));
         assertEquals(GitException.Kind.CANCELLED, error.kind());
     }
+
+    @Test
+    void readsRenameDiffBetweenAsciiAndNonAsciiPathsInBothDirections() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("ascii-old.txt", "第一行\n第二行\n第三行\n").commit("初始化");
+        String toChineseHash = repo.rename("ascii-old.txt", "中文新名.txt")
+                .write("中文新名.txt", "第一行\n第二行\n第三行\n追加中文重命名行\n")
+                .commit("ASCII 重命名为中文路径");
+        String toAsciiHash = repo.rename("中文新名.txt", "ascii-new.txt")
+                .write("ascii-new.txt", "第一行\n第二行\n第三行\n追加中文重命名行\n再改回 ASCII\n")
+                .commit("中文路径重命名为 ASCII");
+
+        GitService git = repo.gitService();
+        Map<String, CommitRecord> byHash = git.readLog(repo.root()).stream()
+                .collect(Collectors.toMap(CommitRecord::hash, Function.identity()));
+
+        FileChange toChineseChange = byHash.get(toChineseHash).fileChanges().get(0);
+        assertEquals(ChangeType.R, toChineseChange.changeType());
+        FileDiff toChineseDiff = git.readFileDiff(repo.root(), toChineseHash, toChineseChange, new CancellationToken());
+        assertEquals(List.of(
+                new DiffLine(Kind.HUNK_HEADER, null, null, "@@ -1,3 +1,4 @@"),
+                new DiffLine(Kind.CONTEXT, 1, 1, "第一行"),
+                new DiffLine(Kind.CONTEXT, 2, 2, "第二行"),
+                new DiffLine(Kind.CONTEXT, 3, 3, "第三行"),
+                new DiffLine(Kind.ADDITION, null, 4, "追加中文重命名行")
+        ), toChineseDiff.lines());
+
+        FileChange toAsciiChange = byHash.get(toAsciiHash).fileChanges().get(0);
+        assertEquals(ChangeType.R, toAsciiChange.changeType());
+        FileDiff toAsciiDiff = git.readFileDiff(repo.root(), toAsciiHash, toAsciiChange, new CancellationToken());
+        assertEquals(List.of(
+                new DiffLine(Kind.HUNK_HEADER, null, null, "@@ -2,3 +2,4 @@"),
+                new DiffLine(Kind.CONTEXT, 2, 2, "第二行"),
+                new DiffLine(Kind.CONTEXT, 3, 3, "第三行"),
+                new DiffLine(Kind.CONTEXT, 4, 4, "追加中文重命名行"),
+                new DiffLine(Kind.ADDITION, null, 5, "再改回 ASCII")
+        ), toAsciiDiff.lines());
+    }
+
+    @Test
+    void readsEmptyCommitWithNoFileChangesAndStillReadsBody() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("init.txt", "hello\n").commit("初始提交");
+        String emptyHash = repo.commitEmpty("空提交\n\n仅记录里程碑，无文件变更");
+
+        GitService git = repo.gitService();
+        CommitRecord emptyCommit = git.readLog(repo.root()).stream()
+                .filter(c -> c.hash().equals(emptyHash))
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(emptyCommit.fileChanges().isEmpty());
+        assertEquals(0, emptyCommit.filesChanged());
+        assertEquals(0, emptyCommit.additions());
+        assertEquals(0, emptyCommit.deletions());
+        assertEquals("仅记录里程碑，无文件变更", git.readCommitBody(repo.root(), emptyHash, new CancellationToken()));
+    }
 }

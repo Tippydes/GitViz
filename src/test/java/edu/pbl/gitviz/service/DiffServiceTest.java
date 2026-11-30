@@ -31,7 +31,7 @@ class DiffServiceTest {
     @Test
     void cachesCommitBodyInMemoryAndEvictsLeastRecentlyUsedEntries() throws GitException, IOException {
         Path counterFile = temp.resolve("git-calls.log");
-        Path fakeGit = createOutputCountingGit(temp, counterFile, "来自提交说明的正文\n");
+        Path fakeGit = FakeGit.countingOutput(temp, "git-calls.log", "来自提交说明的正文\n");
         GitService git = new GitService(new GitRunner(fakeGit.toString(), Duration.ofSeconds(5), Map.of()));
         DiffService service = new DiffService(git, 2);
 
@@ -84,35 +84,26 @@ class DiffServiceTest {
     }
 
     @Test
+    void cachesCommitBodyWhenFakeGitLivesInNonAsciiDirectory() throws GitException, IOException {
+        Path chineseDir = Files.createDirectories(temp.resolve("中文目录"));
+        Path counterFile = chineseDir.resolve("git-calls.log");
+        Path fakeGit = FakeGit.countingOutput(chineseDir, "git-calls.log", "来自中文目录的正文\n");
+        GitService git = new GitService(new GitRunner(fakeGit.toString(), Duration.ofSeconds(5), Map.of()));
+        DiffService service = new DiffService(git);
+
+        String hash = "4".repeat(40);
+        assertEquals("来自中文目录的正文", service.readCommitBody(chineseDir, hash, new CancellationToken()));
+        assertEquals(1, callCount(counterFile));
+        assertEquals("来自中文目录的正文", service.readCommitBody(chineseDir, hash, new CancellationToken()));
+        assertEquals(1, callCount(counterFile));
+    }
+
+    @Test
     void rejectsNonPositiveCacheCapacity() {
         assertThrows(IllegalArgumentException.class, () -> new DiffService(new GitService(), 0));
     }
 
     private static int callCount(Path counterFile) throws IOException {
         return Files.exists(counterFile) ? Files.readAllLines(counterFile, StandardCharsets.UTF_8).size() : 0;
-    }
-
-    private static Path createOutputCountingGit(Path dir, Path counterFile, String output) throws IOException {
-        if (FakeGit.isWindows()) {
-            Path file = dir.resolve("fake-git-count.cmd");
-            Path outFile = dir.resolve("fake-git-stdout.txt");
-            Files.writeString(outFile, output, StandardCharsets.UTF_8);
-            String script = "@echo off\r\n"
-                    + "echo call>>\"" + counterFile.toAbsolutePath() + "\"\r\n"
-                    + "type \"" + outFile.toAbsolutePath() + "\"\r\n";
-            Files.writeString(file, script, StandardCharsets.US_ASCII);
-            return file;
-        }
-        Path file = dir.resolve("fake-git-count.sh");
-        Path outFile = dir.resolve("fake-git-stdout.txt");
-        Files.writeString(outFile, output, StandardCharsets.UTF_8);
-        String script = "#!/bin/sh\n"
-                + "echo call >> \"" + counterFile.toAbsolutePath() + "\"\n"
-                + "cat \"" + outFile.toAbsolutePath() + "\"\n";
-        Files.writeString(file, script, StandardCharsets.UTF_8);
-        if (!file.toFile().setExecutable(true)) {
-            throw new IOException("无法设为可执行: " + file);
-        }
-        return file;
     }
 }

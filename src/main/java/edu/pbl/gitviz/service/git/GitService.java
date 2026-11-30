@@ -148,8 +148,9 @@ public final class GitService {
         GitResult<String> result = runner.runText(repo, GitCommand.of("show", args), token).requireSuccess();
         String stdout = result.stdout();
         // Linux JDK 17 在测试（-Dfile.encoding=GBK）下会用默认字符集编码命令行参数，导致含非 ASCII 的路径匹配不到；
-        // 若按路径没有匹配到任何输出且路径含非 ASCII 字符，则改读该提交完整补丁再按 UTF-8 路径精确匹配。
-        if (stdout.isEmpty() && hasNonAsciiPath(change)) {
+        // 当路径含非 ASCII 字符且返回补丁未命中目标分段时（例如 ASCII ↔ 非 ASCII 重命名仅匹配到 ASCII 侧的整文件删/增），
+        // 改读该提交完整补丁再按 UTF-8 路径精确匹配。
+        if (hasNonAsciiPath(change) && !GitDiffParser.hasTargetSection(change, stdout)) {
             List<String> fullArgs = buildDiffArgs(commitHash, change, false);
             stdout = runner.runText(repo, GitCommand.of("show", fullArgs), token).requireSuccess().stdout();
         }

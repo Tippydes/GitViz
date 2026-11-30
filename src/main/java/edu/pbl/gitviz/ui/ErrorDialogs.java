@@ -22,16 +22,10 @@ final class ErrorDialogs {
     }
 
     static void showLoadFailure(Window owner, Path path, Throwable error) {
-        String message;
-        String details;
-        if (error instanceof GitException gitError) {
-            message = gitError.userMessage();
-            details = gitError.technicalDetails();
-        } else {
-            message = "读取仓库时发生了意外错误。";
-            details = stackTrace(error);
-        }
-        show(owner, "无法打开仓库", message + "\n\n路径：" + path, details);
+        String message = error instanceof GitException gitError
+                ? gitError.userMessage()
+                : "读取仓库时发生了意外错误。";
+        show(owner, "无法打开仓库", message + "\n\n路径：" + path, technicalDetailsText(error));
     }
 
     static void showInvalidPath(Window owner, String text) {
