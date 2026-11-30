@@ -1,10 +1,15 @@
 package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
+import edu.pbl.gitviz.testutil.TestDataDirectory;
 import edu.pbl.gitviz.testutil.TestRepo;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -17,11 +22,13 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,38 +38,55 @@ class RepositoryLoaderTest {
     @TempDir
     Path temp;
 
+    private TestDataDirectory data;
+
+    @AfterEach
+    void closeDataDirectory() {
+        if (data != null) {
+            data.close();
+        }
+    }
+
+    /** 每个测试用一份临时数据目录；测试从不触碰真实的 {@code ~/.gitviz}。 */
+    private RepositoryLoader loader(GitService git) {
+        if (data == null) {
+            data = TestDataDirectory.create(temp.resolve("data"));
+        }
+        return new RepositoryLoader(git, data.store());
+    }
+
     @Test
-    void sortsByAuthorTimeNewestFirstEvenWhenGitLogOrderDiffers() throws GitException {
+    void sortsByAuthorTimeNewestFirstEvenWhenGitLogOrderDiffers() throws Exception {
         TestRepo repo = TestRepo.init(temp);
         String later = repo.at("2026-11-02T10:00:00+08:00").write("a.txt", "1\n").commit("作者时间较晚的父提交");
         String earlier = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "2\n").commit("作者时间较早的子提交");
 
         List<String> gitLogOrder = hashes(repo.gitService().readLog(repo.root()));
-        List<String> displayOrder = hashes(new RepositoryLoader(repo.gitService()).load(repo.root()).commits());
+        List<String> displayOrder = hashes(loader(repo.gitService()).load(repo.root()).commits());
 
         assertEquals(List.of(earlier, later), gitLogOrder);
         assertEquals(List.of(later, earlier), displayOrder);
     }
 
     @Test
-    void keepsGitLogOrderForCommitsWithTheSameAuthorTime() throws GitException {
+    void keepsGitLogOrderForCommitsWithTheSameAuthorTime() throws Exception {
         TestRepo repo = TestRepo.init(temp);
         String first = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "1\n").commit("一");
         String second = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "2\n").commit("二");
         String third = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "3\n").commit("三");
 
-        RepositorySession session = new RepositoryLoader(repo.gitService()).load(repo.root());
+        RepositorySession session = loader(repo.gitService()).load(repo.root());
 
         assertEquals(List.of(third, second, first), hashes(session.commits()));
     }
 
     @Test
-    void buildsASessionWithHeadAndAHashIndex() throws GitException {
+    void buildsASessionWithHeadAndAHashIndex() throws Exception {
         TestRepo repo = TestRepo.init(temp);
         String first = repo.write("a.txt", "1\n").commit("一");
         String second = repo.write("a.txt", "2\n").commit("二");
 
-        RepositorySession session = new RepositoryLoader(repo.gitService()).load(repo.root());
+        RepositorySession session = loader(repo.gitService()).load(repo.root());
 
         assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot());
         assertEquals("repo", session.displayName());
@@ -73,14 +97,14 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void openingARepositoryLeavesItExactlyAsItWas() throws GitException {
+    void openingARepositoryLeavesItExactlyAsItWas() throws Exception {
         TestRepo repo = TestRepo.init(temp);
         repo.write("a.txt", "a\n").write(".gitignore", "*.log\n").commit("初始化");
         repo.write("a.txt", "未提交的改动\n").write("新文件.txt", "未跟踪\n").write("debug.log", "被忽略\n");
 
         String statusBefore = repo.git("status", "--porcelain", "--ignored");
         Map<String, String> filesBefore = snapshot(repo.root());
-        new RepositoryLoader(repo.gitService()).load(repo.root());
+        loader(repo.gitService()).load(repo.root());
         Map<String, String> filesAfter = snapshot(repo.root());
         String statusAfter = repo.git("status", "--porcelain", "--ignored");
 
@@ -89,10 +113,10 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void theSessionsHeadAndCommitListComeFromTheSameSnapshot() throws GitException {
+    void theSessionsHeadAndCommitListComeFromTheSameSnapshot() throws Exception {
         TestRepo repo = TestRepo.init(temp);
         String first = repo.write("a.txt", "1\n").commit("第一次");
-        RepositoryLoader loader = new RepositoryLoader(repo.gitService());
+        RepositoryLoader loader = loader(repo.gitService());
         RepositorySession session = loader.load(repo.root());
         repo.write("a.txt", "2\n").commit("加载之后又有人提交");
 
@@ -102,7 +126,7 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void preEpochCommitsHaveUnknownTimesSortLastAndTheWholeRepositoryStillOpens() throws GitException {
+    void preEpochCommitsHaveUnknownTimesSortLastAndTheWholeRepositoryStillOpens() throws Exception {
         // 实测 git 2.56：所有 1970 年以前的提交都输出空的 %at/%ai，所以两条都是"未知"
         TestRepo repo = TestRepo.init(temp);
         String normal = repo.at("2026-11-01T10:00:00+08:00").write("a.txt", "1\n").commit("正常提交");
@@ -112,7 +136,7 @@ class RepositoryLoaderTest {
         String second = repo.importCommit("李四", "li@example.com", -1L, "+0000", "1969 年的提交",
                 "c.txt", "3\n");
 
-        RepositorySession session = new RepositoryLoader(repo.gitService()).load(repo.root());
+        RepositorySession session = loader(repo.gitService()).load(repo.root());
 
         // 有时间的排在前面；时间未知的排在最后，保持 git log 的顺序（HEAD 在前）
         assertEquals(List.of(normal, second, first), hashes(session.commits()));
@@ -131,9 +155,98 @@ class RepositoryLoaderTest {
         environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
         GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
 
-        GitException error = assertThrows(GitException.class, () -> new RepositoryLoader(git).load(folder));
+        GitException error = assertThrows(GitException.class, () -> loader(git).load(folder));
 
         assertEquals(GitException.Kind.NON_ZERO_EXIT, error.kind());
+    }
+
+    @Test
+    void theLoadedSessionCarriesTheRecordButNothingIsWrittenBeforeCommit() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        String rootCommit = repo.write("a.txt", "1\n").commit("初始化");
+        repo.write("a.txt", "2\n").commit("第二个提交");
+
+        RepositorySession session = loader(repo.gitService()).load(repo.root());
+
+        RepositoryRecord record = session.record();
+        assertEquals(rootCommit, record.rootCommitHash(), "根提交是没有父提交的那一条");
+        assertEquals(2, record.lastCommitCount());
+        assertEquals(1, record.openCount());
+        assertEquals("repo", record.displayName());
+        assertEquals(repo.root().toRealPath().toString(), record.path());
+        assertTrue(data.store().findByPath(repo.root()).isEmpty(), "只把结果交给界面，打开流程本身不写记录");
+
+        data.store().commit(record);
+        data.awaitWrites();
+
+        assertEquals(1, data.store().records().size());
+        assertTrue(Files.exists(data.directory().repositoriesFile()), "commit 之后才出现 repositories.json");
+    }
+
+    @Test
+    void openingThroughASubdirectoryReusesTheSameRecord() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("src/main/A.java", "class A {}\n").commit("初始化");
+        Path subdirectory = Files.createDirectories(repo.root().resolve("src/main"));
+
+        RepositorySession first = loader(repo.gitService()).load(subdirectory);
+        data.store().commit(first.record());
+        RepositorySession second = loader(repo.gitService()).load(repo.root());
+        data.store().commit(second.record());
+        data.awaitWrites();
+
+        List<RepositoryRecord> records = data.store().records();
+        assertEquals(1, records.size(), "子目录和根目录是同一个仓库，只应有一条记录");
+        assertEquals(2, records.get(0).openCount());
+        assertEquals(repo.root().toRealPath().toString(), records.get(0).path(), "记录里保存的是仓库根目录");
+    }
+
+    @Test
+    void onlyCaseDifferenceInThePathStillReusesTheRecord() throws Exception {
+        Assumptions.assumeTrue(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("windows"),
+                "路径不区分大小写是 Windows 的行为");
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("初始化");
+        Path upperCase = Path.of(repo.root().toAbsolutePath().toString().toUpperCase(Locale.ROOT));
+
+        RepositorySession first = loader(repo.gitService()).load(repo.root());
+        data.store().commit(first.record());
+        RepositorySession second = loader(repo.gitService()).load(upperCase);
+        data.store().commit(second.record());
+
+        assertEquals(1, data.store().records().size());
+        assertEquals(2, data.store().records().get(0).openCount());
+    }
+
+    @Test
+    void refreshingUpdatesTheCommitCountWithoutCountingAsANewOpen() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("初始化");
+        RepositorySession opened = loader(repo.gitService()).load(repo.root());
+        data.store().commit(opened.record());
+        repo.write("a.txt", "2\n").commit("刷新前新增的提交");
+
+        RepositorySession refreshed = loader(repo.gitService()).loadForRefresh(repo.root(), new CancellationToken());
+        data.store().commit(refreshed.record());
+
+        RepositoryRecord record = data.store().records().get(0);
+        assertEquals(2, record.lastCommitCount());
+        assertEquals(1, record.openCount(), "F5 不是一次新的打开");
+        assertEquals(opened.record().lastOpenedAt(), record.lastOpenedAt());
+    }
+
+    @Test
+    void aFailedOpenLeavesNoRecordBehind() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
+        TestRepo isolated = TestRepo.init(temp.resolve("isolation"));
+        Map<String, String> environment = new HashMap<>(isolated.isolatedEnvironment());
+        environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
+        GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+
+        assertThrows(GitException.class, () -> loader(git).load(folder));
+
+        assertTrue(data.store().records().isEmpty());
+        assertFalse(Files.exists(data.directory().repositoriesFile()));
     }
 
     private static List<String> hashes(List<CommitRecord> commits) {

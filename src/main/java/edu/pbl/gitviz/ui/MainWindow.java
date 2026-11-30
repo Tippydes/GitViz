@@ -1,11 +1,14 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import javafx.concurrent.Task;
 import javafx.event.Event;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.input.KeyCode;
@@ -48,9 +51,12 @@ public final class MainWindow {
     public MainWindow(Stage stage, AppContext context) {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
-        this.welcomeView = new WelcomeView(this::openRepository);
-        this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh);
+        this.welcomeView = new WelcomeView(this::openRepository, this::openRecent,
+                context.dataDirectory().path());
+        this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh,
+                this::switchRepository, this::openOther);
         this.busyOverlay = createBusyOverlay();
+        welcomeView.setRecords(context.repositoryStore().records());
 
         StackPane root = new StackPane(content, busyOverlay);
         // 读取期间窗口是模态的（§2.1）：鼠标点不到下面的界面，键盘也不行（包括 Tab 切到工具栏按钮后按回车）
@@ -77,9 +83,17 @@ public final class MainWindow {
     public void show() {
         stage.show();
         welcomeView.focusPathField();
+        context.startupWarning().ifPresent(message -> {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.initOwner(stage);
+            alert.setTitle("数据文件无法读取");
+            alert.setHeaderText("程序以只读方式运行");
+            alert.setContentText(message);
+            alert.showAndWait();
+        });
     }
 
-    /** P1 点"打开"：在后台读取仓库，成功后进入工作区。 */
+    /** P1 点"打开"或在路径框按回车：在后台读取仓库，成功后进入工作区。 */
     void openRepository(String pathText) {
         Path path;
         try {
@@ -88,25 +102,43 @@ public final class MainWindow {
             ErrorDialogs.showInvalidPath(stage, pathText);
             return;
         }
-        load(path, this::showWorkspace);
+        load(path, this::showWorkspace, true);
     }
 
-    /** 工具栏"刷新"或 F5：重新读取当前仓库并替换会话；失败时保留原会话。 */
+    /** P1 双击最近仓库（T02）：与输入路径走同一个入口。 */
+    void openRecent(RepositoryRecord record) {
+        load(record.repoPath(), this::showWorkspace, true);
+    }
+
+    /** 工具栏下拉框选中其他仓库（T21）：成功后替换当前会话。选中的就是当前仓库时按刷新处理。 */
+    void switchRepository(Path repoPath) {
+        boolean sameRepository = session != null
+                && RepositoryStore.pathKey(repoPath).equals(RepositoryStore.pathKey(session.repoRoot()));
+        load(repoPath, this::showWorkspace, !sameRepository);
+    }
+
+    /** 下拉框最后一项"打开其他…"：回到 P1 重新选择。 */
+    void openOther() {
+        goHome();
+    }
+
+    /** 工具栏"刷新"或 F5（T22）：重新读取当前仓库，提交数随之更新；失败时保留原会话。 */
     void refresh() {
         if (session != null) {
-            load(session.repoRoot(), this::showWorkspace);
+            load(session.repoRoot(), this::showWorkspace, false);
         }
     }
 
-    /** 工具栏"首页"：回到 P1 并释放会话。 */
+    /** 工具栏"首页"（T20）：回到 P1 并释放会话。 */
     void goHome() {
         cancelLoading();
         session = null;
         workspaceView.clear();
+        welcomeView.setRecords(context.repositoryStore().records());
         showWelcome();
     }
 
-    private void load(Path path, Consumer<RepositorySession> onLoaded) {
+    private void load(Path path, Consumer<RepositorySession> onLoaded, boolean countsAsOpen) {
         if (inFlight != null) {
             return;
         }
@@ -114,7 +146,9 @@ public final class MainWindow {
         Task<RepositorySession> task = new Task<>() {
             @Override
             protected RepositorySession call() throws Exception {
-                return context.repositoryLoader().load(path, token);
+                return countsAsOpen
+                        ? context.repositoryLoader().load(path, token)
+                        : context.repositoryLoader().loadForRefresh(path, token);
             }
         };
         task.setOnSucceeded(event -> {
@@ -122,7 +156,11 @@ public final class MainWindow {
                 return;
             }
             finishLoading();
-            onLoaded.accept(task.getValue());
+            RepositorySession loaded = task.getValue();
+            // 写 repositories.json 是"打开仓库"的最后一步（§2.3.2 ③）：只有成功打开才会走到这里。
+            // 在 JavaFX 应用线程序列化快照，写线程只处理字符串。
+            context.repositoryStore().commit(loaded.record());
+            onLoaded.accept(loaded);
         });
         task.setOnFailed(event -> {
             if (!isCurrent(task)) {
@@ -169,7 +207,7 @@ public final class MainWindow {
 
     private void showWorkspace(RepositorySession newSession) {
         session = newSession;
-        workspaceView.setSession(newSession);
+        workspaceView.setSession(newSession, context.repositoryStore().records());
         content.getChildren().setAll(workspaceView);
         stage.setTitle(BASE_TITLE + " — " + newSession.displayName());
     }

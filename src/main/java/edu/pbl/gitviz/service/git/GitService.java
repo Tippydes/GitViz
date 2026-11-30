@@ -39,6 +39,27 @@ public final class GitService {
         this.runner = Objects.requireNonNull(runner, "runner");
     }
 
+    /**
+     * 仓库根目录（§2.2.1 ②）：用户可以选择仓库根目录，也可以选择其中任意子目录，
+     * 这里用 {@code rev-parse --show-toplevel} 统一换算成根目录。
+     *
+     * <p>返回的路径来自 git 的输出，尚未规范化；调用方应再用 {@code toRealPath()} 消掉符号链接和大小写差异。
+     *
+     * @throws GitException 目录不是 Git 仓库，或 git 无法执行
+     */
+    public Path repoRoot(Path directory, CancellationToken token) throws GitException {
+        // 这里不能加末尾的 "--"：rev-parse 会把非选项参数原样输出，"--" 会变成输出的第二行
+        GitResult<String> result = runner.runText(directory,
+                GitCommand.of("rev-parse", "--show-toplevel"), token).requireSuccess();
+        String text = result.stdout().strip();
+        if (text.isEmpty() || text.lines().count() != 1) {
+            throw GitException.outputUnreadable(result.commandLine(),
+                    new GitOutputParseException("rev-parse --show-toplevel 的输出不符合预期：" + text),
+                    result.stderr());
+        }
+        return Path.of(text);
+    }
+
     /** 当前 HEAD 的完整哈希，以及它所在的分支（分离头指针时 ref 为 null）。 */
     public HeadInfo readHead(Path repo) throws GitException {
         return readHead(repo, new CancellationToken());

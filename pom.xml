@@ -17,6 +17,7 @@
              所以不必为此升级 JDK。决策见 docs/adr/0001-javafx-22-on-jdk-17.md -->
         <maven.compiler.release>17</maven.compiler.release>
         <javafx.version>22.0.2</javafx.version>
+        <gson.version>2.11.0</gson.version>
         <junit.version>5.14.4</junit.version>
     </properties>
 
@@ -37,6 +38,13 @@
             <groupId>org.openjfx</groupId>
             <artifactId>javafx-controls</artifactId>
             <version>${javafx.version}</version>
+        </dependency>
+
+        <!-- 用户数据与缓存元信息用 JSON 保存（设计 §3.5）。数据仍然是普通文本文件，不引入数据库。 -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+            <version>${gson.version}</version>
         </dependency>
 
         <dependency>

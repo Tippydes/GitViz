@@ -2,7 +2,7 @@
 
 帮助 Git 初学者看懂本地仓库的提交历史：提交列表与时间线、贡献统计图表、提交差异。第 9 组 PBL 课程项目，Java + JavaFX + Maven。程序只读取仓库，不会修改仓库内容。
 
-> 开发中。目前可以输入仓库路径、读取全部提交并在提交历史页列出。进度见 [Issues](https://github.com/Tippydes/GitViz/issues)。
+> 开发中。目前可以输入仓库路径或从"最近打开的仓库"列表打开仓库，读取全部提交并在提交历史页列出；打开过的仓库记录保存在 `~/.gitviz/repositories.json`，重启后仍可双击打开，工作区工具栏的仓库下拉框也能直接切换。进度见 [Issues](https://github.com/Tippydes/GitViz/issues)。
 
 ![提交历史页](docs/screenshots/p3-history.png)
 
@@ -39,14 +39,15 @@ macOS、Linux 或 Git Bash：
 
 ```
 src/main/java/edu/pbl/gitviz/
-├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo）
-├── service/      服务层（RepositoryLoader、RepositorySession、TimeDisplay）
+├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo、RepositoryRecord）
+├── service/      服务层（RepositoryLoader、RepositorySession、TimeDisplay、RecentRepos）
 │   └── git/      只读调用 git：GitCommand 白名单、GitRunner 进程管理、GitLogParser、GitService
+├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore）
 └── ui/           界面层（MainWindow、WelcomeView = P1、WorkspaceView、HistoryView = P3）
-src/test/java/edu/pbl/gitviz/testutil/TestRepo.java   在临时目录里用 git 现场造测试仓库
+src/test/java/edu/pbl/gitviz/testutil/   临时目录里的测试仓库（TestRepo）与数据目录（TestDataDirectory）
 ```
 
-界面层只依赖服务层，服务层不接触界面对象，所以服务层和数据层都能脱离界面单独测试。
+界面层只依赖服务层，服务层不接触界面对象；持久化层是纯 Java，只被服务层和界面层调用。三层都能脱离界面单独测试。
 
 ## 文档
 

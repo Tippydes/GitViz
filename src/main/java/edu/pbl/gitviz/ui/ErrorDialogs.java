@@ -8,6 +8,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
@@ -27,6 +28,9 @@ final class ErrorDialogs {
         if (error instanceof GitException gitError) {
             message = gitError.userMessage();
             details = gitError.technicalDetails();
+        } else if (error instanceof IOException) {
+            message = "无法访问这个路径。请确认它确实存在，并且当前用户有读取权限。";
+            details = stackTrace(error);
         } else {
             message = "读取仓库时发生了意外错误。";
             details = stackTrace(error);

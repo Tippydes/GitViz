@@ -1,11 +1,13 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.HeadInfo;
+import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -18,11 +20,15 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * 工作区外壳（§2.1"工作区布局"）：顶部工具栏、左侧导航、中间内容区、底部状态栏。
- * 本 ticket 只有"提交历史"一个子页；其余子页和工具栏项由后续 ticket 加入。
+ * 本 ticket 在工具栏加入仓库下拉框；其余子页和工具栏项由后续 ticket 加入。
  */
 public final class WorkspaceView extends BorderPane {
 
@@ -31,15 +37,30 @@ public final class WorkspaceView extends BorderPane {
                     + "（例如检出了某个历史提交或标签）。\n"
                     + "在这种状态下做的新提交不属于任何分支，切换走之后可能很难再找到。";
 
+    /** 下拉框最后一项：回到选择目录的流程（T21）。 */
+    private static final String OPEN_OTHER = "打开其他…";
+
     private final Label headLabel = new Label();
     private final Tooltip headTooltip = new Tooltip();
     private final Label commitCountLabel = new Label();
     private final Label warningLabel = new Label();
     private final Label shortcutsLabel = new Label();
     private final ToggleButton historyNav = new ToggleButton("提交历史");
+    private final ComboBox<String> repoSelector = new ComboBox<>();
     private final HistoryView historyView;
 
-    public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay, Runnable onHome, Runnable onRefresh) {
+    private final Consumer<Path> onSwitchRepo;
+    private final Runnable onOpenOther;
+
+    /** 下拉框中当前列出的记录，顺序与下拉框的前 N 项一致；最后一项是 {@link #OPEN_OTHER}。 */
+    private List<RepositoryRecord> listed = List.of();
+    /** 程序化修改选项时不触发"切换仓库"。 */
+    private boolean updatingSelector;
+
+    public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay, Runnable onHome, Runnable onRefresh,
+                         Consumer<Path> onSwitchRepo, Runnable onOpenOther) {
+        this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
+        this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay);
 
@@ -51,7 +72,7 @@ public final class WorkspaceView extends BorderPane {
     }
 
     /** 显示一个新打开（或刷新后）的仓库。 */
-    public void setSession(RepositorySession session) {
+    public void setSession(RepositorySession session, List<RepositoryRecord> recent) {
         HeadInfo head = session.head();
         if (head.detached()) {
             headLabel.setText("HEAD：分离头指针 · " + head.shortHash());
@@ -67,6 +88,27 @@ public final class WorkspaceView extends BorderPane {
         warningLabel.setTooltip(session.warnings().isEmpty() ? null
                 : new Tooltip(String.join("\n", session.warnings())));
         historyView.setCommits(session.commits());
+        setRecent(recent, session.record().repoId());
+    }
+
+    /** 刷新工具栏下拉框。当前仓库显示在下拉框上，但选中它不会触发一次重新加载。 */
+    public void setRecent(List<RepositoryRecord> recent, String currentRepoId) {
+        listed = List.copyOf(recent);
+        List<String> items = new ArrayList<>(listed.size() + 1);
+        int selected = -1;
+        for (int i = 0; i < listed.size(); i++) {
+            RepositoryRecord record = listed.get(i);
+            items.add(record.displayName());
+            if (record.repoId().equals(currentRepoId)) {
+                selected = i;
+            }
+        }
+        items.add(OPEN_OTHER);
+
+        updatingSelector = true;
+        repoSelector.getItems().setAll(items);
+        repoSelector.getSelectionModel().select(selected);
+        updatingSelector = false;
     }
 
     /** 离开工作区时释放对提交数据的引用。 */
@@ -86,6 +128,24 @@ public final class WorkspaceView extends BorderPane {
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
 
+        repoSelector.getStyleClass().add("repo-selector");
+        repoSelector.setTooltip(new Tooltip("切换最近打开的仓库"));
+        repoSelector.setPrefWidth(220);
+        repoSelector.setOnAction(event -> {
+            if (updatingSelector) {
+                return;
+            }
+            int index = repoSelector.getSelectionModel().getSelectedIndex();
+            if (index < 0) {
+                return;
+            }
+            if (index == listed.size()) {
+                onOpenOther.run();
+            } else {
+                onSwitchRepo.accept(listed.get(index).repoPath());
+            }
+        });
+
         headLabel.getStyleClass().add("head-label");
         headTooltip.setShowDelay(Duration.millis(300));
         headTooltip.setWrapText(true);
@@ -98,7 +158,7 @@ public final class WorkspaceView extends BorderPane {
         refreshButton.setTooltip(new Tooltip("重新读取提交历史（F5）"));
         refreshButton.setOnAction(event -> onRefresh.run());
 
-        ToolBar toolbar = new ToolBar(homeButton, headLabel, spacer, refreshButton);
+        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton);
         toolbar.getStyleClass().add("workspace-toolbar");
         return toolbar;
     }

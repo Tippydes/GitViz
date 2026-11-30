@@ -1,9 +1,11 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.RepositoryRecord;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
@@ -11,20 +13,31 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * P1 欢迎页（§2.2.1）。本 ticket 只有路径输入框和"打开"按钮；
- * 拖放、目录选择器、Git 环境状态、最近仓库列表由后续 ticket 加入。
+ * P1 欢迎页（§2.2.1）。
+ *
+ * <p>本 ticket 实现：路径输入框与"打开"按钮、右侧的最近仓库列表、底部版本与数据目录。
+ * Git 环境状态、拖放与目录选择器由 #2、#6 加入。
  */
 public final class WelcomeView extends BorderPane {
 
     private final TextField pathField = new TextField();
+    private final RecentReposView recentRepos;
 
-    public WelcomeView(Consumer<String> onOpen) {
+    /**
+     * @param onOpen       用路径打开仓库
+     * @param onOpenRecent 双击最近仓库打开
+     * @param dataDirectory 数据目录，显示在页面底部，点击在文件管理器中打开
+     */
+    public WelcomeView(Consumer<String> onOpen, Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory) {
         Objects.requireNonNull(onOpen, "onOpen");
         getStyleClass().add("welcome-view");
+        recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"));
 
         Label title = new Label("Git 提交历史可视化与仓库分析工具");
         title.getStyleClass().add("welcome-title");
@@ -53,15 +66,52 @@ public final class WelcomeView extends BorderPane {
 
         VBox card = new VBox(8, pathLabel, inputRow);
         card.getStyleClass().add("welcome-card");
-        card.setMaxWidth(720);
+        card.setMaxWidth(Double.MAX_VALUE);
 
-        VBox column = new VBox(24, new VBox(6, title, subtitle), card);
-        column.setAlignment(Pos.CENTER_LEFT);
-        column.setMaxWidth(720);
-        setCenter(column);
+        VBox openColumn = new VBox(24, new VBox(6, title, subtitle), card);
+        openColumn.setAlignment(Pos.TOP_LEFT);
+        openColumn.setMinWidth(360);
+        HBox.setHgrow(openColumn, Priority.ALWAYS);
+
+        VBox recentPanel = recentRepos;
+        recentPanel.setMinWidth(320);
+        recentPanel.setPrefWidth(420);
+        HBox.setHgrow(recentPanel, Priority.ALWAYS);
+
+        HBox columns = new HBox(28, openColumn, recentPanel);
+        columns.setAlignment(Pos.TOP_LEFT);
+
+        setCenter(columns);
+        setBottom(createFooter(dataDirectory));
+    }
+
+    /** 用最新的仓库记录刷新右侧列表。 */
+    public void setRecords(List<RepositoryRecord> records) {
+        recentRepos.setRecords(records);
     }
 
     public void focusPathField() {
         Platform.runLater(pathField::requestFocus);
+    }
+
+    /** 底部：程序版本与数据目录位置（§2.2.1 ⑤）。 */
+    private HBox createFooter(Path dataDirectory) {
+        Label version = new Label("版本 " + AppInfo.VERSION);
+        version.getStyleClass().add("muted");
+
+        Label separator = new Label("·");
+        separator.getStyleClass().add("muted");
+
+        Label dataLabel = new Label("数据目录");
+        dataLabel.getStyleClass().add("muted");
+
+        Hyperlink dataLink = new Hyperlink(dataDirectory.toString());
+        dataLink.getStyleClass().add("footer-link");
+        dataLink.setOnAction(event -> AppInfo.openInFileManager(dataDirectory));
+
+        HBox footer = new HBox(8, version, separator, dataLabel, dataLink);
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("welcome-footer");
+        return footer;
     }
 }

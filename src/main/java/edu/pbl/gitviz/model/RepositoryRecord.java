@@ -1,0 +1,132 @@
+package edu.pbl.gitviz.model;
+
+import java.nio.file.Path;
+import java.time.OffsetDateTime;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * 用户打开过的一个本地仓库，对应 §3.4.3 表 11 与 repositories.json 中的一条记录。
+ *
+ * <p>这是用户数据的中心实体：筛选方案、书签和缓存目录都通过 {@code repoId} 挂靠在它之下。
+ * 不可变；需要修改时用 {@code with…} / {@link #reopened} 生成新的一条。
+ *
+ * @param repoId          仓库标识（主键），36 位小写 UUID，创建后不变
+ * @param path            仓库根目录，规范化的绝对路径
+ * @param displayName     显示名称，1～50 字，默认取文件夹名
+ * @param rootCommitHash  根提交哈希；空仓库为 null。用于重新定位时判断是否为同一仓库
+ * @param firstOpenedAt   首次打开成功的时间，以后不变
+ * @param lastOpenedAt    最近一次打开成功的时间
+ * @param openCount       打开次数，≥ 1
+ * @param lastCommitCount 上次打开时的提交数，只用于 P1 显示
+ * @param pinned          是否置顶
+ * @param archived        是否归档；归档的记录不显示在最近列表中，但书签与方案保留
+ * @param lastActiveTab   上次停留的子页
+ * @param defaultPresetId 默认筛选方案；没有时为 null
+ */
+public record RepositoryRecord(String repoId, String path, String displayName, String rootCommitHash,
+                               OffsetDateTime firstOpenedAt, OffsetDateTime lastOpenedAt, int openCount,
+                               int lastCommitCount, boolean pinned, boolean archived, ActiveTab lastActiveTab,
+                               String defaultPresetId) {
+
+    /** §3.4.3 中 path 与 lastBrowseDir 的长度上限。 */
+    public static final int MAX_PATH_LENGTH = 1024;
+    /** §3.4.3 中 displayName 的长度上限。 */
+    public static final int MAX_DISPLAY_NAME_LENGTH = 50;
+
+    public RepositoryRecord {
+        repoId = requireUuid(repoId);
+        Objects.requireNonNull(path, "path");
+        if (path.isEmpty() || path.length() > MAX_PATH_LENGTH) {
+            throw new IllegalArgumentException("path 长度必须在 1～" + MAX_PATH_LENGTH + " 之间");
+        }
+        Objects.requireNonNull(displayName, "displayName");
+        if (displayName.isEmpty() || displayName.length() > MAX_DISPLAY_NAME_LENGTH) {
+            throw new IllegalArgumentException("displayName 长度必须在 1～" + MAX_DISPLAY_NAME_LENGTH + " 之间");
+        }
+        if (rootCommitHash != null && !rootCommitHash.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("rootCommitHash 不是有效的提交哈希: " + rootCommitHash);
+        }
+        Objects.requireNonNull(firstOpenedAt, "firstOpenedAt");
+        Objects.requireNonNull(lastOpenedAt, "lastOpenedAt");
+        if (lastOpenedAt.isBefore(firstOpenedAt)) {
+            throw new IllegalArgumentException("lastOpenedAt 不能早于 firstOpenedAt");
+        }
+        if (openCount < 1) {
+            throw new IllegalArgumentException("openCount 必须 ≥ 1: " + openCount);
+        }
+        if (lastCommitCount < 0) {
+            throw new IllegalArgumentException("lastCommitCount 不能为负: " + lastCommitCount);
+        }
+        // 文件可能被手工修改或来自旧版本：缺失时按默认值处理（§3.4.3、§3.5 的版本兼容规则）
+        lastActiveTab = lastActiveTab == null ? ActiveTab.HISTORY : lastActiveTab;
+    }
+
+    /**
+     * 第一次打开成功时创建的记录。
+     *
+     * @param rootCommitHash 空仓库为 null
+     */
+    public static RepositoryRecord firstOpened(UUID repoId, Path repoRoot, String rootCommitHash,
+                                               int commitCount, OffsetDateTime openedAt) {
+        Objects.requireNonNull(repoId, "repoId");
+        Path name = repoRoot.getFileName();
+        String displayName = name == null ? repoRoot.toString() : name.toString();
+        return new RepositoryRecord(repoId.toString(), repoRoot.toString(), truncate(displayName),
+                rootCommitHash, openedAt, openedAt, 1, commitCount, false, false, ActiveTab.HISTORY, null);
+    }
+
+    /** 再次打开成功：更新路径、时间、次数与提交数，并取消归档（§3.4.3 的设计说明）。 */
+    public RepositoryRecord reopened(Path repoRoot, String newRootCommitHash, int commitCount,
+                                     OffsetDateTime openedAt) {
+        return new RepositoryRecord(repoId, repoRoot.toString(), displayName, newRootCommitHash,
+                firstOpenedAt, openedAt, openCount + 1, commitCount, pinned, false, lastActiveTab, defaultPresetId);
+    }
+
+    /**
+     * 刷新（F5、T22）后更新提交数与根提交，但不改变打开次数和最近打开时间：
+     * 刷新不是一次新的打开，不应该让记录在最近列表里往上跳。
+     */
+    public RepositoryRecord refreshed(Path repoRoot, String newRootCommitHash, int commitCount) {
+        return new RepositoryRecord(repoId, repoRoot.toString(), displayName, newRootCommitHash,
+                firstOpenedAt, lastOpenedAt, openCount, commitCount, pinned, archived, lastActiveTab,
+                defaultPresetId);
+    }
+
+    public RepositoryRecord withArchived(boolean archived) {
+        return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
+                openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
+    }
+
+    public RepositoryRecord withLastActiveTab(ActiveTab tab) {
+        return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
+                openCount, lastCommitCount, pinned, archived, tab, defaultPresetId);
+    }
+
+    public UUID repoUuid() {
+        return UUID.fromString(repoId);
+    }
+
+    /** 记录中的路径；文件被手工改坏时可能无法解析，由调用方决定如何处理。 */
+    public Path repoPath() {
+        return Path.of(path);
+    }
+
+    private static String truncate(String text) {
+        return text.length() <= MAX_DISPLAY_NAME_LENGTH ? text : text.substring(0, MAX_DISPLAY_NAME_LENGTH);
+    }
+
+    private static String requireUuid(String value) {
+        Objects.requireNonNull(value, "repoId");
+        UUID parsed;
+        try {
+            parsed = UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("repoId 不是有效的 UUID: " + value, e);
+        }
+        if (!parsed.toString().equals(value)) {
+            throw new IllegalArgumentException("repoId 必须是小写、带连字符的 36 位形式: " + value);
+        }
+        return value;
+    }
+}
