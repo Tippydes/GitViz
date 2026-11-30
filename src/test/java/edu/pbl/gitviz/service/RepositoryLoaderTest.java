@@ -61,14 +61,14 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void buildsASessionWithHeadAndAHashIndex() throws OpenFailure {
+    void buildsASessionWithHeadAndAHashIndex() throws OpenFailure, IOException {
         TestRepo repo = TestRepo.init(temp);
         String first = repo.write("a.txt", "1\n").commit("一");
         String second = repo.write("a.txt", "2\n").commit("二");
 
         RepositorySession session = new RepositoryLoader(repo.gitService()).load(repo.root());
 
-        assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot());
+        assertSameDirectory(repo.root(), session.repoRoot());
         assertEquals("repo", session.displayName());
         assertEquals(second, session.head().orElseThrow().hash());
         assertEquals(2, session.commitCount());
@@ -161,7 +161,7 @@ class RepositoryLoaderTest {
     }
 
     @Test
-    void anEmptyRepositoryOpensWithAnEmptyCommitList() throws OpenFailure {
+    void anEmptyRepositoryOpensWithAnEmptyCommitList() throws OpenFailure, IOException {
         TestRepo repo = TestRepo.init(temp);
 
         RepositorySession session = new RepositoryLoader(repo.gitService()).load(repo.root());
@@ -169,19 +169,19 @@ class RepositoryLoaderTest {
         assertFalse(session.hasCommits());
         assertTrue(session.head().isEmpty());
         assertEquals(0, session.commitCount());
-        assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot());
+        assertSameDirectory(repo.root(), session.repoRoot());
     }
 
     @Test
-    void aSubdirectoryOfTheRepositoryResolvesToItsRoot() throws OpenFailure {
+    void aSubdirectoryOfTheRepositoryResolvesToItsRoot() throws OpenFailure, IOException {
         TestRepo repo = TestRepo.init(temp);
         repo.write("src/main/java/A.java", "class A {}\n").commit("初始化");
 
         RepositorySession session = new RepositoryLoader(repo.gitService())
                 .load(repo.root().resolve("src").resolve("main"));
 
-        assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot(), "要定位到仓库根目录");
-        assertEquals(1, session.commitCount());
+        assertSameDirectory(repo.root(), session.repoRoot());
+        assertEquals(1, session.commitCount(), "要读到仓库的全部提交，而不只是子目录下的");
     }
 
     @Test
@@ -240,6 +240,15 @@ class RepositoryLoaderTest {
     /** 断言失败类型；类型不对时把 git 的原始输出一起报出来，否则在 CI 上只能看到"类型不对"。 */
     private static void assertFailure(ErrorType expected, OpenFailure failure) {
         assertEquals(expected, failure.info().type(), "git 输出：" + failure.info().rawOutput());
+    }
+
+    /**
+     * 两个路径是否指向同一个目录。会话里的根目录来自 {@code rev-parse --show-toplevel}，是 git 规范化后的
+     * 真实路径；而 Windows 上 {@code @TempDir} 沿用 {@code java.io.tmpdir}，可能是 8.3 短名
+     * （{@code C:\Users\RUNNER~1\...}）。两者指向同一个目录，所以比较真实路径而不是字符串。
+     */
+    private static void assertSameDirectory(Path expected, Path actual) throws IOException {
+        assertEquals(expected.toRealPath(), actual.toRealPath());
     }
 
     private static List<String> hashes(List<CommitRecord> commits) {
