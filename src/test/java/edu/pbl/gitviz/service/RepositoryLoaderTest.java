@@ -128,16 +128,12 @@ class RepositoryLoaderTest {
 
     @Test
     void openingAFolderThatIsNotARepositoryIsReportedAsNotARepository() throws IOException {
-        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
-        TestRepo isolated = TestRepo.init(temp.resolve("isolation"));
-        // 不让 git 越过临时目录向上查找：上级目录恰好是某个仓库时，这个文件夹会被当成它的子目录
-        Map<String, String> environment = new HashMap<>(isolated.isolatedEnvironment());
-        environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
-        GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
 
-        OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(git).load(folder));
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> new RepositoryLoader(isolatedGit()).load(folder));
 
-        assertEquals(ErrorType.NOT_A_REPOSITORY, failure.info().type());
+        assertFailure(ErrorType.NOT_A_REPOSITORY, failure);
         assertTrue(failure.info().message().contains(".git"));
     }
 
@@ -191,13 +187,13 @@ class RepositoryLoaderTest {
     @Test
     void aMissingGitIsReportedInsteadOfNotARepository() throws IOException {
         // 没装 Git 时，普通文件夹也不能误报成"不是 Git 仓库"：先排除环境问题（§2.3.2①）
-        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
         GitService git = new GitService(new GitRunner(temp.resolve("no-such-git.exe").toString(),
                 Duration.ofSeconds(10), Map.of()));
 
         OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(git).load(folder));
 
-        assertEquals(ErrorType.GIT_MISSING, failure.info().type());
+        assertFailure(ErrorType.GIT_MISSING, failure);
     }
 
     @Test
@@ -218,17 +214,32 @@ class RepositoryLoaderTest {
     @Test
     void aFailedOpenWritesNothing() throws IOException {
         // 场景三：选错了目录。整个过程中不写任何文件，也不留下任何记录
-        TestRepo isolated = TestRepo.init(temp.resolve("isolation"));
-        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
-        Map<String, String> environment = new HashMap<>(isolated.isolatedEnvironment());
-        environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
-        GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+        GitService git = isolatedGit();
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
         Map<String, String> before = snapshot(temp);
 
         OpenFailure failure = assertThrows(OpenFailure.class, () -> new RepositoryLoader(git).load(folder));
 
-        assertEquals(ErrorType.NOT_A_REPOSITORY, failure.info().type());
+        assertFailure(ErrorType.NOT_A_REPOSITORY, failure);
         assertEquals(before, snapshot(temp), "打开失败时不能新增或修改任何文件");
+    }
+
+    /**
+     * 让 git 不越过临时目录向上查找：临时目录的上级恰好是某个仓库时，这里会被当成它的子目录。
+     *
+     * <p>目录名必须是 ASCII：surefire 故意把测试 JVM 的 {@code file.encoding} 设成 GBK，JDK 17 在 Linux 上
+     * 会用它编码进程参数，中文路径传到 git 时已经变形，失败原因就变成"找不到目录"而不是"不是仓库"。
+     */
+    private GitService isolatedGit() {
+        Map<String, String> environment = new HashMap<>(
+                TestRepo.init(temp.resolve("isolation")).isolatedEnvironment());
+        environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
+        return new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+    }
+
+    /** 断言失败类型；类型不对时把 git 的原始输出一起报出来，否则在 CI 上只能看到"类型不对"。 */
+    private static void assertFailure(ErrorType expected, OpenFailure failure) {
+        assertEquals(expected, failure.info().type(), "git 输出：" + failure.info().rawOutput());
     }
 
     private static List<String> hashes(List<CommitRecord> commits) {
