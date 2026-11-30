@@ -7,19 +7,13 @@ import edu.pbl.gitviz.service.OpenFailure;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
+import javafx.application.Platform;
 import javafx.concurrent.Task;
-import javafx.event.Event;
-import javafx.geometry.Pos;
 import javafx.scene.Scene;
-import javafx.scene.control.Label;
-import javafx.scene.control.ProgressIndicator;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-import javafx.scene.input.KeyEvent;
-import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 
@@ -33,8 +27,9 @@ import java.util.Optional;
 /**
  * 主窗口（§2.1）：单窗口应用，根视图在欢迎页（P1）和工作区之间切换。
  *
- * <p>所有打开仓库的入口（三种打开方式、刷新）最后都走到 {@link #load(Path, boolean)}，由
+ * <p>所有打开仓库的入口（三种打开方式、刷新）最后都走到 {@link #load(Path)}，由
  * {@link edu.pbl.gitviz.service.RepositoryLoader} 统一校验（T02 → T03 / T04 / T05）。
+ * 加载期间显示 P2 加载进度对话框，随时可以取消（T06）；失败和取消都不会替换当前页面与会话（§2.3.1 规则 3）。
  */
 public final class MainWindow {
 
@@ -48,12 +43,13 @@ public final class MainWindow {
     private final Stage stage;
     private final AppContext context;
     private final StackPane content = new StackPane();
-    private final StackPane busyOverlay;
-    private final Label busyMessage = new Label();
     private final WelcomeView welcomeView;
     private final WorkspaceView workspaceView;
+    /** 加载开始 300 毫秒后才显示 P2（§2.2.6(a)）。 */
+    private final LoadDialogDelay dialogDelay = new LoadDialogDelay(LoadDialogDelay.DEFAULT_DELAY, Platform::runLater);
 
     private RepositorySession session;
+    private LoadingDialog loadingDialog;
     private LoadAttempt inFlight;
     /** 上次浏览的目录，作为目录选择器的初始位置；持久化到 settings 是 #18 的事。 */
     private Path lastBrowsedDirectory;
@@ -63,17 +59,8 @@ public final class MainWindow {
         this.context = Objects.requireNonNull(context, "context");
         this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder);
         this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh);
-        this.busyOverlay = createBusyOverlay();
 
-        StackPane root = new StackPane(content, busyOverlay);
-        // 读取期间窗口是模态的（§2.1）：鼠标点不到下面的界面，键盘也不行（包括 Tab 切到工具栏按钮后按回车）
-        root.addEventFilter(KeyEvent.ANY, event -> {
-            if (busyOverlay.isVisible()) {
-                event.consume();
-            }
-        });
-        busyOverlay.addEventFilter(MouseEvent.ANY, Event::consume);
-        Scene scene = new Scene(root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        Scene scene = new Scene(content, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         scene.getStylesheets().add(Objects.requireNonNull(
                 MainWindow.class.getResource("gitviz.css"), "gitviz.css").toExternalForm());
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F5), this::refresh);
@@ -146,17 +133,20 @@ public final class MainWindow {
         showWelcome();
     }
 
+    /**
+     * 打开（或刷新）仓库的唯一入口（T02、T22）。成功才替换页面与会话；失败、取消都留在原处
+     * （§2.3.1 规则 3）。
+     *
+     * <p>P2 要等 300 毫秒才显示（§2.2.6(a)）：小仓库打开得快，对话框不该一闪而过。
+     */
     private void load(Path path) {
         if (inFlight != null) {
             return;
         }
         CancellationToken token = new CancellationToken();
-        Task<RepositorySession> task = new Task<>() {
-            @Override
-            protected RepositorySession call() throws Exception {
-                return context.repositoryLoader().load(path, token);
-            }
-        };
+        LoadTask task = new LoadTask(context.repositoryLoader(), path, token);
+        inFlight = new LoadAttempt(token, task);
+
         task.setOnSucceeded(event -> {
             if (!isCurrent(task)) {
                 return;
@@ -164,17 +154,51 @@ public final class MainWindow {
             finishLoading();
             showWorkspace(task.getValue());
         });
-        task.setOnFailed(event -> {
-            if (!isCurrent(task)) {
-                return;
+        task.setOnCancelled(event -> {
+            if (isCurrent(task)) {
+                finishLoading();
             }
-            finishLoading();
-            onOpenFailed(path, task.getException());
         });
-        inFlight = new LoadAttempt(token, task);
-        busyMessage.setText("正在读取提交历史…");
-        busyOverlay.setVisible(true);
+        task.setOnFailed(event -> onLoadFailed(path, task));
+        dialogDelay.schedule(() -> showLoadingDialog(path, task));
         context.runInBackground(task);
+    }
+
+    /** T04：先关闭 P2，再显示 P9。用户取消不算失败，不弹 P9（§2.3.2"取消"）。 */
+    private void onLoadFailed(Path path, LoadTask task) {
+        if (!isCurrent(task)) {
+            return;
+        }
+        Throwable error = task.getException();
+        boolean cancelled = inFlight.token.isCancelled()
+                || (error instanceof OpenFailure failure && failure.isCancellation());
+        finishLoading();
+        if (!cancelled) {
+            onOpenFailed(path, error);
+        }
+    }
+
+    /** 显示 P2（延迟结束、加载仍在进行时）。 */
+    private void showLoadingDialog(Path path, LoadTask task) {
+        if (!isCurrent(task) || task.isDone()) {
+            return;
+        }
+        loadingDialog = LoadingDialog.show(stage, path, task, () -> cancelLoad(task));
+    }
+
+    /**
+     * P2 里点了"取消"、按了 Esc 或关了窗口（T06）：终止 git 子进程，结果不再影响界面。
+     *
+     * <p>本 ticket 不写任何文件（缓存与仓库记录由 #13 加入），所以没有残留的临时文件要清理；
+     * 取消只做两件事：结束进程、丢弃结果，然后回到发起页面。
+     */
+    private void cancelLoad(LoadTask task) {
+        LoadAttempt attempt = inFlight;
+        if (attempt == null || attempt.task != task) {
+            return;
+        }
+        attempt.token.cancel();
+        attempt.task.cancel();
     }
 
     /** T04 / T05：显示 P9，按用户选择决定下一步。 */
@@ -238,9 +262,9 @@ public final class MainWindow {
         if (attempt == null) {
             return;
         }
-        finishLoading();
         attempt.token.cancel();
         attempt.task.cancel();
+        finishLoading();
     }
 
     /** 只有仍然是当前请求的结果才能更新界面；被取消的请求，结果直接丢弃。 */
@@ -248,9 +272,15 @@ public final class MainWindow {
         return inFlight != null && inFlight.task == task;
     }
 
+    /** 结束一次加载：取消还没到点的 P2、关闭已显示的 P2。成功、失败、取消都经过这里。 */
     private void finishLoading() {
+        dialogDelay.cancel();
+        if (loadingDialog != null) {
+            LoadingDialog dialog = loadingDialog;
+            loadingDialog = null;
+            dialog.close();
+        }
         inFlight = null;
-        busyOverlay.setVisible(false);
     }
 
     private void showWelcome() {
@@ -278,25 +308,13 @@ public final class MainWindow {
         return Files.isDirectory(home) ? home : null;
     }
 
-    /** 读取期间盖在界面上，阻止重复操作。进度对话框（P2）由 #3 实现。 */
-    private StackPane createBusyOverlay() {
-        ProgressIndicator indicator = new ProgressIndicator();
-        indicator.setMaxSize(48, 48);
-        VBox box = new VBox(12, indicator, busyMessage);
-        box.setAlignment(Pos.CENTER);
-        StackPane overlay = new StackPane(box);
-        overlay.getStyleClass().add("busy-overlay");
-        overlay.setVisible(false);
-        return overlay;
-    }
-
     /** 一次正在进行的打开仓库请求。取消后，它的结果不再影响界面。 */
     private static final class LoadAttempt {
 
         private final CancellationToken token;
-        private final Task<RepositorySession> task;
+        private final LoadTask task;
 
-        LoadAttempt(CancellationToken token, Task<RepositorySession> task) {
+        LoadAttempt(CancellationToken token, LoadTask task) {
             this.token = token;
             this.task = task;
         }

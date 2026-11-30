@@ -18,11 +18,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * "打开仓库"流程（§2.3.2）。本 ticket 实现校验阶段（图 10 第一泳道）与最窄的主线：
- * 校验路径 → 校验 Git 环境 → 定位根目录 → 判断有没有提交 → 读全部提交并排序 → 构建会话。
- * 进度、缓存、仓库记录由后续 ticket 加入。
+ * 校验路径 → 校验 Git 环境 → 定位根目录 → 判断有没有提交 → 数出提交总数 → 读全部提交并排序 → 构建会话。
+ * 缓存、仓库记录由后续 ticket 加入。
+ *
+ * <p>每一步的开始和每条提交的读取都通过 {@link LoadListener} 报给界面（P2 的步骤清单，§2.2.6(a)）；
+ * 取消通过 {@link CancellationToken} 传给每一条 git 命令，正在运行的子进程会被终止。
  *
  * <p>在后台线程调用；本类不接触任何界面对象。
  */
@@ -58,6 +62,11 @@ public final class RepositoryLoader {
         return load(repoPath, new CancellationToken());
     }
 
+    /** 不显示进度（内部调用、单元测试）。 */
+    public RepositorySession load(Path repoPath, CancellationToken token) throws OpenFailure {
+        return load(repoPath, token, LoadListener.NONE);
+    }
+
     /**
      * 打开仓库。用户给的是仓库根目录或其中任意子目录都可以。
      *
@@ -65,12 +74,26 @@ public final class RepositoryLoader {
      * 再启动 Git；先排除环境问题，再判断目录本身。任何一步失败立即停止，只报告最根本的原因——例如没装 Git 时
      * 不会误报成"不是 Git 仓库"。
      *
-     * @throws OpenFailure 任一校验步骤失败，或 git 命令失败。异常里带着 P9 要显示的 {@link ErrorInfo}
+     * <p>步骤与 P2 的步骤清单一一对应（{@link LoadStep}）：每一步开始时报告一次，读取提交时每读出一条报告一次，
+     * 这样界面能显示"读取提交 1200 / 5800"。
+     *
+     * @param listener 进度回调，在调用线程上执行；不关心进度时传 {@link LoadListener#NONE}
+     * @throws OpenFailure 任一校验步骤失败，或 git 命令失败。异常里带着 P9 要显示的 {@link ErrorInfo}；
+     *                     用户取消时也可以用 {@link OpenFailure#isCancellation()} 判断，此时不应弹出 P9
      */
-    public RepositorySession load(Path repoPath, CancellationToken token) throws OpenFailure {
+    public RepositorySession load(Path repoPath, CancellationToken token, LoadListener listener)
+            throws OpenFailure {
+        Objects.requireNonNull(token, "token");
+        Objects.requireNonNull(listener, "listener");
         Path path = repoPath.toAbsolutePath().normalize();
-        Path root = validate(path);
 
+        listener.onProgress(LoadProgress.starting(LoadStep.VALIDATE));
+        validatePathAndGit(path);
+
+        listener.onProgress(LoadProgress.starting(LoadStep.LOCATE_ROOT));
+        Path root = locateRoot(path, token);
+
+        listener.onProgress(LoadProgress.starting(LoadStep.READ_COMMITS));
         try {
             if (!git.hasCommits(root, token)) {
                 // 新建的空仓库不是错误：进入 P3 并显示空状态（§2.2.2 空状态、§2.3.2①）
@@ -79,7 +102,15 @@ public final class RepositoryLoader {
             // 读取 HEAD，再按 HEAD 的哈希读取提交。两次读取锁定在同一个提交上：读取期间即使有人提交或切换分支，
             // 会话里的 HEAD 与提交列表也一致。
             HeadInfo head = git.readHead(root, token);
-            GitService.LogResult log = git.readLogWithWarnings(root, head.hash(), commit -> { }, token);
+            // 总数事先数出来，进度才有分母（§2.2.6(a)）。这里用同一个哈希，保证分母与下面读到的条数一致。
+            long total = git.countCommits(root, head.hash(), token);
+            listener.onProgress(LoadProgress.counting(LoadStep.READ_COMMITS, total));
+
+            AtomicLong read = new AtomicLong();
+            GitService.LogResult log = git.readLogWithWarnings(root, head.hash(),
+                    commit -> listener.onProgress(
+                            new LoadProgress(LoadStep.READ_COMMITS, read.incrementAndGet(), total)),
+                    token);
             List<CommitRecord> commits = new ArrayList<>(log.commits());
             commits.sort(NEWEST_FIRST);
             return new RepositorySession(root, head, commits, log.warnings());
@@ -88,12 +119,17 @@ public final class RepositoryLoader {
         }
     }
 
-    /** 校验链的三步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31；定位仓库根目录。 */
-    private Path validate(Path path) throws OpenFailure {
+    /** 校验链的前两步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31。 */
+    private void validatePathAndGit(Path path) throws OpenFailure {
         requireDirectory(path);
+        // 版本检测本身不传仓库路径（git --version 不需要），因此无法被取消；它很快结束，不影响取消的体感
         requireSupportedGit(path);
+    }
+
+    /** 校验链的第三步：定位仓库根目录（T02 允许用户选仓库中的任意子目录）。 */
+    private Path locateRoot(Path path, CancellationToken token) throws OpenFailure {
         try {
-            return git.findRepositoryRoot(path);
+            return git.findRepositoryRoot(path, token);
         } catch (GitException e) {
             throw OpenFailure.from(e, path);
         }

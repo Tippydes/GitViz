@@ -1,0 +1,184 @@
+package edu.pbl.gitviz.ui;
+
+import edu.pbl.gitviz.service.LoadProgress;
+import edu.pbl.gitviz.service.LoadStep;
+import javafx.beans.binding.Bindings;
+import javafx.geometry.Pos;
+import javafx.scene.control.ButtonBar.ButtonData;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressBar;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import javafx.stage.Window;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * P2 加载进度对话框（§2.2.6(a)、图 7）：顶部是要打开的路径，中间是步骤清单——已完成的打勾、
+ * 进行中的显示"▶"和实时数字、未开始的显示空心圆——下面是进度条和百分比，右下角是"取消"。
+ *
+ * <p>与 {@link MessageDialog} 一样做成工厂：对话框的按钮会关闭窗口，而取消还要先终止 git 子进程，
+ * 所以两者分开——{@link #show} 返回后由 {@link #close()} 在加载结束时关闭，或由用户点"取消"触发
+ * {@code onCancel}，再关闭。
+ */
+final class LoadingDialog {
+
+    private final Dialog<Void> dialog;
+    private final LoadTask task;
+    private final Runnable onCancel;
+    private final List<Label> markers = new ArrayList<>();
+    private final List<Label> texts = new ArrayList<>();
+    /** 已经因为结束或取消而关闭：此后用户再操作（按 Esc、点 X）都不再重复处理。 */
+    private boolean closing;
+
+    private LoadingDialog(Window owner, Path path, LoadTask task, Runnable onCancel) {
+        this.task = Objects.requireNonNull(task, "task");
+        this.onCancel = Objects.requireNonNull(onCancel, "onCancel");
+
+        dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        // 加载期间界面是模态的（§2.1）：下面的页面收不到鼠标和键盘
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle("正在打开仓库");
+        dialog.setResizable(false);
+
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(Objects.requireNonNull(
+                LoadingDialog.class.getResource("gitviz.css"), "gitviz.css").toExternalForm());
+        pane.getStyleClass().add("loading-dialog");
+        pane.setContent(content(path));
+        pane.setPrefWidth(480);
+        pane.setMinHeight(Region.USE_PREF_SIZE);
+
+        ButtonType cancel = new ButtonType("取消", ButtonData.CANCEL_CLOSE);
+        pane.getButtonTypes().add(cancel);
+        // P2 里按 Esc 等同取消（AC、T06）。这里用事件过滤器，不依赖"取消"按钮是否已经创建
+        pane.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ESCAPE) {
+                requestCancel();
+                event.consume();
+            }
+        });
+        // 窗口以任何方式关闭（"取消"、Esc、右上角的 X）都算取消：加载一半被丢下，也不能留下半成品。
+        // 内部关闭（close()）会先置位 closing，因此不会被当成取消。
+        dialog.setOnHidden(event -> {
+            if (!closing) {
+                requestCancel();
+            }
+        });
+
+        task.loadProgressProperty().addListener((observable, previous, current) -> render(current));
+        render(task.loadProgressProperty().get());
+    }
+
+    /** 显示 P2 并返回句柄；加载成功、失败或被取消后由调用方 {@link #close()}。 */
+    static LoadingDialog show(Window owner, Path path, LoadTask task, Runnable onCancel) {
+        LoadingDialog loading = new LoadingDialog(owner, path, task, onCancel);
+        loading.dialog.show();
+        return loading;
+    }
+
+    /** 加载结束（成功或失败）后关闭；已经关闭时什么也不做。 */
+    void close() {
+        if (closing) {
+            return;
+        }
+        closing = true;
+        hide();
+    }
+
+    private VBox content(Path path) {
+        Label pathLabel = new Label(path.toAbsolutePath().normalize().toString());
+        pathLabel.getStyleClass().add("loading-path");
+        pathLabel.setWrapText(true);
+
+        VBox steps = new VBox(6);
+        for (LoadStep step : LoadStep.values()) {
+            Label marker = new Label("○");
+            marker.getStyleClass().add("loading-step-marker");
+            Label text = new Label(LoadTask.label(step));
+            text.getStyleClass().add("loading-step-text");
+            HBox row = new HBox(10, marker, text);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("loading-step");
+            markers.add(marker);
+            texts.add(text);
+            steps.getChildren().add(row);
+        }
+
+        ProgressBar bar = new ProgressBar();
+        bar.progressProperty().bind(task.progressProperty());
+        bar.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(bar, Priority.ALWAYS);
+
+        Label percent = new Label();
+        // 总数还不知道时进度条是不确定态，此时不显示百分比，免得出现"0%"误导用户
+        percent.textProperty().bind(Bindings.createStringBinding(
+                () -> task.getProgress() < 0 ? "" : Math.round(task.getProgress() * 100) + "%",
+                task.progressProperty()));
+        percent.getStyleClass().add("loading-percent");
+
+        HBox progressRow = new HBox(8, bar, percent);
+        progressRow.setAlignment(Pos.CENTER_LEFT);
+        progressRow.setMinWidth(Region.USE_PREF_SIZE);
+
+        VBox box = new VBox(14, pathLabel, steps, progressRow);
+        box.getStyleClass().add("loading-body");
+        return box;
+    }
+
+    /** 画步骤清单：这一步之前的都已完成，当前这一步用 Task 的说明文字（含实时数字）。 */
+    private void render(LoadProgress progress) {
+        for (LoadStep step : LoadStep.values()) {
+            int index = step.ordinal();
+            boolean done = index < progress.step().ordinal();
+            boolean active = step == progress.step();
+
+            Label marker = markers.get(index);
+            Label text = texts.get(index);
+            marker.setText(done ? "✓" : active ? "▶" : "○");
+            marker.getStyleClass().removeAll("step-done", "step-active", "step-pending");
+            marker.getStyleClass().add(done ? "step-done" : active ? "step-active" : "step-pending");
+
+            if (active) {
+                String message = task.getMessage();
+                text.setText(message == null || message.isBlank() ? LoadTask.describe(progress) : message);
+            } else {
+                text.setText(LoadTask.label(step));
+            }
+            text.getStyleClass().remove("loading-step-active");
+            if (active) {
+                text.getStyleClass().add("loading-step-active");
+            }
+        }
+    }
+
+    /** 用户点了"取消"、按了 Esc 或关掉窗口：先让调用方终止后台任务，再关闭。 */
+    private void requestCancel() {
+        if (closing) {
+            return;
+        }
+        closing = true;
+        onCancel.run();
+        // 正常顺序下，取消会让任务进入 CANCELLED，由调用方在 finishLoading() 里关掉对话框；
+        // 这里再关一次是为了兜住"任务早已结束、inFlight 已清空"的情况。
+        hide();
+    }
+
+    private void hide() {
+        if (dialog.isShowing()) {
+            dialog.close();
+        }
+    }
+}

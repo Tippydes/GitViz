@@ -59,6 +59,33 @@ public final class FakeGit {
     }
 
     /**
+     * 版本检测正常（回答 2.45.1），其余命令一直往 {@code heartbeat} 里追加内容，直到被杀掉。
+     * 用来验证取消后 git 子进程确实结束了：取消之后心跳文件不再变大。
+     *
+     * <p>{@code heartbeat} 必须是 ASCII 路径：脚本内容按 ASCII 写入，参数在 Linux 上按默认字符集编码。
+     */
+    public static Path versionThenBeats(Path dir, Path heartbeat) {
+        return isWindows()
+                ? script(dir, "fake-git-beat.cmd",
+                        "@echo off\r\n"
+                                + "echo %* | findstr /C:\"--version\" > nul\r\n"
+                                + "if not errorlevel 1 (\r\n"
+                                + "  echo git version 2.45.1\r\n"
+                                + "  exit /b 0\r\n"
+                                + ")\r\n"
+                                + ":beat\r\n"
+                                + "echo .>> \"" + heartbeat + "\"\r\n"
+                                + "ping -n 2 127.0.0.1 > nul\r\n"
+                                + "goto beat\r\n")
+                : script(dir, "fake-git-beat.sh",
+                        "#!/bin/sh\n"
+                                + "case \"$*\" in\n"
+                                + "  *--version*) echo 'git version 2.45.1'; exit 0 ;;\n"
+                                + "esac\n"
+                                + "while :; do printf '.' >> '" + heartbeat + "'; sleep 1; done\n");
+    }
+
+    /**
      * 把自己看到的 {@code LC_ALL} 打印出来。用来验证 git 的消息语言被固定成英文——
      * 错误类型靠 stderr 的英文文本判定，系统语言一变判定就失效。
      */
