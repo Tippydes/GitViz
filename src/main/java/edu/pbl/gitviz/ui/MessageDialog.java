@@ -42,15 +42,19 @@ final class MessageDialog {
     /** 复制类操作不放进按钮栏，见类注释。 */
     private static final List<ErrorAction> INLINE_ACTIONS = List.of(ErrorAction.COPY_COMMAND, ErrorAction.COPY_DETAILS);
 
+    /**
+     * 还没有接上处理代码的操作。数据里仍然保留它们（表 3 要求"未找到 Git"提供"打开设置"），
+     * 但暂时不显示按钮：点了没反应比没有按钮更糟。#18 做完设置后删掉这一行，并在 MainWindow 里处理返回值。
+     */
+    private static final List<ErrorAction> UNWIRED_ACTIONS = List.of(ErrorAction.OPEN_SETTINGS);
+
     private MessageDialog() {
     }
 
     /**
      * 显示错误提示，返回用户选择的操作（关闭窗口或按 Esc 时返回 {@link ErrorAction#CLOSE}）。
-     *
-     * @param onOpenSettings "打开设置"的处理；为 null 时不显示这个按钮（#18 接上）
      */
-    static Optional<ErrorAction> showError(Window owner, ErrorInfo info, Runnable onOpenSettings) {
+    static Optional<ErrorAction> showError(Window owner, ErrorInfo info) {
         Dialog<ErrorAction> dialog = new Dialog<>();
         dialog.initOwner(owner);
         dialog.initModality(Modality.APPLICATION_MODAL);
@@ -68,11 +72,9 @@ final class MessageDialog {
 
         Map<ButtonType, ErrorAction> actions = new LinkedHashMap<>();
         for (ErrorAction action : info.actions()) {
-            // 复制类操作在内容区里；"关闭"统一放在最后
-            if (INLINE_ACTIONS.contains(action) || action == ErrorAction.CLOSE) {
-                continue;
-            }
-            if (action == ErrorAction.OPEN_SETTINGS && onOpenSettings == null) {
+            // 复制类操作在内容区里；"关闭"统一放在最后；尚未接上处理的不显示
+            if (INLINE_ACTIONS.contains(action) || UNWIRED_ACTIONS.contains(action)
+                    || action == ErrorAction.CLOSE) {
                 continue;
             }
             ButtonType type = new ButtonType(label(action), ButtonData.OTHER);

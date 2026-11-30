@@ -104,12 +104,15 @@ public final class MainWindow {
         try {
             path = Path.of(stripQuotes(pathText.strip()));
         } catch (InvalidPathException e) {
-            showOpenFailure(null, ErrorInfo.invalidPath(pathText), true);
+            showOpenFailure(null, ErrorInfo.invalidPath(pathText));
             return;
         }
-        lastBrowsedDirectory = Files.isDirectory(path) ? path : path.getParent();
+        // 只记下路径，不在这里判断它是不是文件夹：界面层不访问文件系统（§1.3 表 1），
+        // 而且路径可能指向网络位置，判断本身就会卡住 JavaFX 线程。它只作为目录选择器的初始位置，
+        // 打开成功后会被替换成仓库根目录（见 showWorkspace）。
+        lastBrowsedDirectory = path;
         welcomeView.setPathText(path.toString());
-        load(path, true);
+        load(path);
     }
 
     /** "选择文件夹…"或 Ctrl+O：弹出系统目录选择器（初始位置是上次浏览的目录）。 */
@@ -131,7 +134,7 @@ public final class MainWindow {
     /** 工具栏"刷新"或 F5：重新读取当前仓库并替换会话；失败时保留原会话（T22）。 */
     void refresh() {
         if (session != null) {
-            load(session.repoRoot(), false);
+            load(session.repoRoot());
         }
     }
 
@@ -143,7 +146,7 @@ public final class MainWindow {
         showWelcome();
     }
 
-    private void load(Path path, boolean fromWelcome) {
+    private void load(Path path) {
         if (inFlight != null) {
             return;
         }
@@ -166,7 +169,7 @@ public final class MainWindow {
                 return;
             }
             finishLoading();
-            onOpenFailed(path, task.getException(), fromWelcome);
+            onOpenFailed(path, task.getException());
         });
         inFlight = new LoadAttempt(token, task);
         busyMessage.setText("正在读取提交历史…");
@@ -175,33 +178,32 @@ public final class MainWindow {
     }
 
     /** T04 / T05：显示 P9，按用户选择决定下一步。 */
-    private void onOpenFailed(Path path, Throwable error, boolean fromWelcome) {
+    private void onOpenFailed(Path path, Throwable error) {
         ErrorInfo info = error instanceof OpenFailure failure ? failure.info() : ErrorInfo.from(error, path);
         if (info.type() == ErrorType.GIT_MISSING || info.type() == ErrorType.GIT_TOO_OLD) {
             // Git 环境可能刚被改动（用户装了 Git），重新检测以刷新胶囊
             detectGitEnvironment();
         }
-        showOpenFailure(path, info, fromWelcome);
+        showOpenFailure(path, info);
     }
 
-    private void showOpenFailure(Path retryPath, ErrorInfo info, boolean fromWelcome) {
-        // "打开设置"由 #18 接上；此时不显示该按钮，避免出现点了没反应的按钮
-        Optional<ErrorAction> chosen = MessageDialog.showError(stage, info, null);
+    /**
+     * P9 关闭后按用户的选择继续（T04 / T05）。界面此时保持原样：失败发生在工作区时，工作区仍然显示
+     * 原来的会话（§2.3.1 规则 3），用户在选择器里点取消就应该停在原处，而不是被送回首页。
+     */
+    private void showOpenFailure(Path retryPath, ErrorInfo info) {
+        Optional<ErrorAction> chosen = MessageDialog.showError(stage, info);
         switch (chosen.orElse(ErrorAction.CLOSE)) {
-            case RESELECT -> {
-                // 从工作区发起的失败：先回首页再选目录（T05）
-                if (!fromWelcome) {
-                    goHome();
-                }
-                chooseFolder();
-            }
+            case RESELECT ->
+                    // T05：直接弹出目录选择器；选中的目录会在加载成功后替换当前视图或会话
+                    chooseFolder();
             case RETRY -> {
                 if (retryPath != null) {
-                    load(retryPath, fromWelcome);
+                    load(retryPath);
                 }
             }
             default -> {
-                // 关闭、打开设置（#18 之前不会出现）：什么都不做
+                // 关闭，以及尚未接上的"打开设置"（#18）：什么都不做
             }
         }
     }
@@ -259,6 +261,8 @@ public final class MainWindow {
 
     private void showWorkspace(RepositorySession newSession) {
         session = newSession;
+        // 下次打开目录选择器时从这里开始：仓库根目录比用户输入的那一层更有用
+        lastBrowsedDirectory = newSession.repoRoot();
         workspaceView.setSession(newSession);
         content.getChildren().setAll(workspaceView);
         String name = newSession.hasCommits() ? newSession.displayName() : newSession.displayName() + "（空仓库）";

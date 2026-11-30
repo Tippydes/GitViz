@@ -55,10 +55,6 @@ public final class WelcomeView extends BorderPane {
         Platform.runLater(pathField::requestFocus);
     }
 
-    public String pathText() {
-        return pathField.getText();
-    }
-
     public void setPathText(String text) {
         pathField.setText(text == null ? "" : text);
     }
