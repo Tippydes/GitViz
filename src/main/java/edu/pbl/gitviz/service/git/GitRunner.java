@@ -48,6 +48,10 @@ public final class GitRunner {
             "diff.algorithm=myers",
             "diff.ignoreSubmodules=none",
             "diff.renameLimit=1000",
+            "diff.noprefix=false",
+            "diff.mnemonicPrefix=false",
+            "diff.suppressBlankEmpty=false",
+            "core.quotePath=false",
             "core.attributesFile=",
             "mailmap.file=",
             "mailmap.blob=");
