@@ -71,8 +71,9 @@ public final class MainWindow {
         this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder, this::openRecent,
                 context.persistence().dataDirectory(), this::openDataDirectory,
                 context.registry()::recentRepositories);
-        this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh,
-                this::switchRepository, this::openOther);
+        this.workspaceView = new WorkspaceView(
+                context.timeDisplayProperty(), context.diffService(), context.backgroundExecutor(),
+                this::goHome, this::refresh, this::switchRepository, this::openOther);
         this.noticeBoard = new PersistenceNoticeBoard(java.util.List.of());
         this.noticeListener = notice -> Platform.runLater(() -> addPersistenceNotice(notice));
         // 先注册监听再读取启动期通知，避免两条路径之间错失运行期通知（PersistenceNoticeBoard 自带去重）
@@ -100,6 +101,21 @@ public final class MainWindow {
                 workspaceView::showHistory);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
                 this::chooseFolder);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
+            if (session != null) {
+                workspaceView.detailBack();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.UP, KeyCombination.ALT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.detailPrevious();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DOWN, KeyCombination.ALT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.detailNext();
+            }
+        });
 
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
@@ -107,6 +123,7 @@ public final class MainWindow {
         stage.setOnHidden(event -> {
             context.persistence().removeNoticeListener(noticeListener);
             cancelLoading();
+            workspaceView.clear();
         });
         showWelcome();
         detectGitEnvironment();

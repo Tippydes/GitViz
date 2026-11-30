@@ -2,6 +2,7 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
+import edu.pbl.gitviz.service.git.GitException;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar.ButtonData;
@@ -20,6 +21,8 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Window;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -180,24 +183,37 @@ final class MessageDialog {
 
         String details = info.technicalDetails();
         if (details != null) {
-            TextArea area = new TextArea(details);
-            area.setEditable(false);
-            area.setWrapText(false);
-            area.setPrefRowCount(8);
-            area.getStyleClass().add("technical-details");
-            VBox.setVgrow(area, Priority.ALWAYS);
-
-            Button copyDetails = copyButton("复制详情", details);
-            HBox footer = new HBox(copyDetails);
-            footer.setAlignment(Pos.CENTER_RIGHT);
-
-            VBox box = new VBox(8, area, footer);
-            TitledPane technical = new TitledPane("技术详情（可复制）", box);
-            // 默认折叠：避免初学者先被英文输出吓到
-            technical.setExpanded(false);
-            content.getChildren().add(technical);
+            content.getChildren().add(technicalDetailsPane(details, 8, false));
         }
         return content;
+    }
+
+    static TitledPane technicalDetailsPane(String details, int rowCount, boolean wrapText) {
+        TextArea area = new TextArea(details);
+        area.setEditable(false);
+        area.setWrapText(wrapText);
+        area.setPrefRowCount(rowCount);
+        area.getStyleClass().add("technical-details");
+        VBox.setVgrow(area, Priority.ALWAYS);
+
+        Button copyDetails = copyButton("复制详情", details);
+        HBox footer = new HBox(copyDetails);
+        footer.setAlignment(Pos.CENTER_RIGHT);
+
+        VBox box = new VBox(8, area, footer);
+        TitledPane technical = new TitledPane("技术详情（可复制）", box);
+        // 默认折叠：避免初学者先被英文输出吓到
+        technical.setExpanded(false);
+        return technical;
+    }
+
+    static String technicalDetailsText(Throwable error) {
+        if (error instanceof GitException gitError) {
+            return gitError.technicalDetails();
+        }
+        StringWriter writer = new StringWriter();
+        error.printStackTrace(new PrintWriter(writer));
+        return writer.toString();
     }
 
     private static Button copyButton(String text, String content) {
