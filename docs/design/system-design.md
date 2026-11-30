@@ -65,9 +65,11 @@
 | 层次 | 主要组件 | 职责 |
 | --- | --- | --- |
 | 界面层 <br>（JavaFX） | MainWindow、WelcomeView、WorkspaceView、HistoryView、StatsView、CommitDetailView、BookmarksView 及各对话框 | 页面布局、接收用户输入、绘制图表；只在 JavaFX 应用线程中运行，不直接访问文件和 Git |
-| 服务层 | GitService、RepositoryLoader、StatsService、DiffService、RepositorySession、FilterState | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；按筛选条件计算统计；按需读取差异；保存当前会话状态 |
+| 服务层 | GitService、RepositoryLoader、RepositoryRegistry、StatsService、DiffService、RepositorySession、FilterState | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；按筛选条件计算统计；按需读取差异；保存当前会话状态；对界面只暴露 `RepositoryRegistry` 来读写仓库记录，界面不直接使用持久化层的类 |
 | 持久化层 | SettingsStore、RepositoryStore、PresetStore、BookmarkStore、AnalysisCache、PersistenceExecutor | 读写 ~/.gitviz 下的 JSON 与 CSV 文件；加载时校验与修复；备份与原子写入；由单线程执行器排队写盘 |
 | 外部依赖 | Git 命令行（≥ 2.31）、本地文件系统 | 提供提交数据；保存程序数据 |
+
+与分层无关的小工具（例如运行平台判断 `common.Platform`）放在 `common` 包，供各层共用，避免任何一层反向依赖另一层。
 
 ## 二、原型设计与交互
 
@@ -948,7 +950,9 @@ Gson 和 Apache Commons CSV 都是以 jar 包形式引入的格式解析库，�
 
 **① 应用启动**。 在显示 P1 之前，同步读取四个 JSON 文件，完成校验和分组（3.3.3 节的第 1～3 步），并清理残留的 .tmp 文件。这里之所以不用后台线程，是因为 P1 显示最近列表必须依赖这些数据，而文件总量只有几十 KB，预计耗时不超过几十毫秒，用户不会有感觉。缓存文件的内容此时不读取，否则启动时间会随仓库数量增长；启动时只列出 cache 目录下的子目录名，与仓库记录的 repoId 比对，删除没有对应记录的残留目录。
 
-**② 打开仓库（P2 期间**）。 流程见 2.3.2 节，全部在后台线程中进行。先读 meta.json 判定，根据结果读取 CSV 或重写缓存；成功后才写 repositories.json。方案和书签已在启动时读入内存，这里不再读盘，只取本仓库的分组。
+如果某个 JSON 文件读不出来（格式损坏、权限不足），本次运行只在内存中工作，<b>不写回该文件</b>：否则下一次打开仓库就会用空列表覆盖用户数据，原子写入还会把损坏的内容复制成 .bak，顶掉原本完好的备份。完整的恢复流程与状态栏提示在后续工作中实现。
+
+**② 打开仓库（P2 期间**）。 流程见 2.3.2 节，全部在后台线程中进行。先读 meta.json 判定，根据结果读取 CSV 或重写缓存；成功后才写 repositories.json。方案和书签已在启动时读入内存，这里不再读盘，只取本仓库的分组。刷新（T22）走同一条流程，但只更新提交数与根提交，不增加打开次数、也不改变最近打开时间——刷新不是一次新的打开，不应让这条记录跳到最近列表的最前面。
 
 **③ 浏览、筛选、统计、看差异**。 这一阶段完全不访问持久化文件。提交数据在内存中；差异和提交说明正文来自 `git show`，只放入内存缓存。这是系统运行时间最长的阶段，同时也是磁盘上唯一“什么都不发生”的阶段，因此操作不会受到磁盘速度的影响。
 

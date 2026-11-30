@@ -1,6 +1,7 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.service.RepositoryLoader;
+import edu.pbl.gitviz.service.RepositoryRegistry;
 import edu.pbl.gitviz.service.TimeDisplay;
 import edu.pbl.gitviz.service.git.GitService;
 import javafx.beans.property.ObjectProperty;
@@ -13,17 +14,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 界面层用到的服务与共享状态，程序启动时创建一份。
+ *
+ * <p>这里只持有服务层的对象：持久化层的类由 {@link RepositoryRegistry} 在内部使用，
+ * 界面层不直接接触（§1.3 单向依赖）。
  */
 public final class AppContext {
 
     private final GitService gitService;
+    private final RepositoryRegistry registry;
     private final RepositoryLoader repositoryLoader;
     private final ObjectProperty<TimeDisplay> timeDisplay = new SimpleObjectProperty<>(TimeDisplay.defaults());
     private final ExecutorService background;
 
-    private AppContext(GitService gitService) {
+    private AppContext(GitService gitService, RepositoryRegistry registry, RepositoryLoader repositoryLoader) {
         this.gitService = gitService;
-        this.repositoryLoader = new RepositoryLoader(gitService);
+        this.registry = registry;
+        this.repositoryLoader = repositoryLoader;
         AtomicInteger counter = new AtomicInteger();
         this.background = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "gitviz-background-" + counter.incrementAndGet());
@@ -32,8 +38,15 @@ public final class AppContext {
         });
     }
 
+    /** 首次启动时创建 {@code ~/.gitviz} 并清理残留的临时文件，然后读入仓库记录（§3.6 ①）。 */
     public static AppContext createDefault() {
-        return new AppContext(new GitService());
+        GitService gitService = new GitService();
+        RepositoryRegistry registry = RepositoryRegistry.openDefault();
+        return new AppContext(gitService, registry, registry.newLoader(gitService));
+    }
+
+    public RepositoryRegistry registry() {
+        return registry;
     }
 
     public RepositoryLoader repositoryLoader() {
@@ -58,7 +71,9 @@ public final class AppContext {
         background.execute(task);
     }
 
+    /** 退出：停止后台任务，并等排队中的写盘完成（最多 3 秒，T25）。 */
     public void shutdown() {
         background.shutdownNow();
+        registry.close();
     }
 }

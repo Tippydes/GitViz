@@ -1,10 +1,14 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.RecentRepos;
 import edu.pbl.gitviz.service.git.GitVersion;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
@@ -18,15 +22,15 @@ import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
- * P1 欢迎页（§2.2.1）：右上角的 Git 环境状态胶囊，以及三种等价的打开方式——把文件夹拖进虚线框、
- * "选择文件夹…"（Ctrl+O）、在路径框输入后点"打开"或按 Enter。三者都交给同一个打开入口。
- *
- * <p>最近仓库列表（④）由 #4 / #6 加入。
+ * P1 欢迎页（§2.2.1）：右上角的 Git 环境状态胶囊，左侧三种等价打开方式（拖入文件夹、"选择文件夹…"、
+ * 路径输入），右侧最近打开的仓库列表，以及底部版本与数据目录。
  */
 public final class WelcomeView extends BorderPane {
 
@@ -36,18 +40,31 @@ public final class WelcomeView extends BorderPane {
     private final Label dropHint = new Label();
     private final Label gitPill = new Label();
     private final Tooltip gitTooltip = new Tooltip();
+    private final RecentReposView recentRepos;
 
     /**
-     * @param onOpen         打开仓库（三种方式共用）
-     * @param onChooseFolder 弹出系统目录选择器
+     * @param onOpen              打开仓库（三种方式共用）
+     * @param onChooseFolder      弹出系统目录选择器
+     * @param onOpenRecent        双击最近仓库打开
+     * @param dataDirectory       数据目录，显示在页面底部
+     * @param onOpenDataDirectory 点击数据目录时执行（由调用方放到后台线程）
+     * @param recentListing       按过滤词取最近仓库列表；规则由服务层计算
      */
-    public WelcomeView(Consumer<String> onOpen, Runnable onChooseFolder) {
+    public WelcomeView(Consumer<String> onOpen, Runnable onChooseFolder,
+                       Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory,
+                       Runnable onOpenDataDirectory, Function<String, RecentRepos.Listing> recentListing) {
         Objects.requireNonNull(onOpen, "onOpen");
         Objects.requireNonNull(onChooseFolder, "onChooseFolder");
+        Objects.requireNonNull(dataDirectory, "dataDirectory");
+        Objects.requireNonNull(onOpenDataDirectory, "onOpenDataDirectory");
         getStyleClass().add("welcome-view");
+        this.recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"), recentListing);
 
         setTop(createHeader());
-        setCenter(createBody(onOpen, onChooseFolder));
+        HBox columns = createColumns(onOpen, onChooseFolder);
+        BorderPane.setMargin(columns, new Insets(24, 0, 0, 0));
+        setCenter(columns);
+        setBottom(createFooter(dataDirectory, onOpenDataDirectory));
         setGitChecking();
     }
 
@@ -57,6 +74,11 @@ public final class WelcomeView extends BorderPane {
 
     public void setPathText(String text) {
         pathField.setText(text == null ? "" : text);
+    }
+
+    /** 按当前过滤词刷新右侧列表；回到 P1 或打开仓库成功后调用。 */
+    public void refreshRecent() {
+        recentRepos.refresh();
     }
 
     /** 状态胶囊：检测中（灰）。 */
@@ -105,7 +127,7 @@ public final class WelcomeView extends BorderPane {
         return header;
     }
 
-    private VBox createBody(Consumer<String> onOpen, Runnable onChooseFolder) {
+    private HBox createColumns(Consumer<String> onOpen, Runnable onChooseFolder) {
         VBox dropZone = createDropZone(onOpen, onChooseFolder);
 
         Label pathLabel = new Label("仓库路径");
@@ -134,12 +156,21 @@ public final class WelcomeView extends BorderPane {
 
         VBox card = new VBox(12, dropZone, pathLabel, inputRow, inputHint);
         card.getStyleClass().add("welcome-card");
-        card.setMaxWidth(720);
+        card.setMaxWidth(Double.MAX_VALUE);
 
-        VBox column = new VBox(card);
-        column.setMaxWidth(720);
-        VBox.setVgrow(column, Priority.ALWAYS);
-        return column;
+        VBox openColumn = new VBox(card);
+        openColumn.setAlignment(Pos.TOP_LEFT);
+        openColumn.setMinWidth(360);
+        HBox.setHgrow(openColumn, Priority.ALWAYS);
+
+        VBox recentPanel = recentRepos;
+        recentPanel.setMinWidth(320);
+        recentPanel.setPrefWidth(420);
+        HBox.setHgrow(recentPanel, Priority.ALWAYS);
+
+        HBox columns = new HBox(28, openColumn, recentPanel);
+        columns.setAlignment(Pos.TOP_LEFT);
+        return columns;
     }
 
     private VBox createDropZone(Consumer<String> onOpen, Runnable onChooseFolder) {
@@ -217,5 +248,26 @@ public final class WelcomeView extends BorderPane {
         gitPill.getStyleClass().add(stateStyleClass);
         gitTooltip.setText(tooltip == null ? "" : tooltip);
         gitPill.setTooltip(tooltip == null ? null : gitTooltip);
+    }
+
+    /** 底部：程序版本与数据目录位置（§2.2.1 ⑤）。 */
+    private HBox createFooter(Path dataDirectory, Runnable onOpenDataDirectory) {
+        Label version = new Label("版本 " + AppInfo.VERSION);
+        version.getStyleClass().add("muted");
+
+        Label separator = new Label("·");
+        separator.getStyleClass().add("muted");
+
+        Label dataLabel = new Label("数据目录");
+        dataLabel.getStyleClass().add("muted");
+
+        Hyperlink dataLink = new Hyperlink(dataDirectory.toString());
+        dataLink.getStyleClass().add("footer-link");
+        dataLink.setOnAction(event -> onOpenDataDirectory.run());
+
+        HBox footer = new HBox(8, version, separator, dataLabel, dataLink);
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("welcome-footer");
+        return footer;
     }
 }

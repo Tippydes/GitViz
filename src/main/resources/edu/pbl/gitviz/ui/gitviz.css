@@ -103,6 +103,66 @@
     -fx-text-fill: -gv-deletion;
 }
 
+/* P1 右侧：最近打开的仓库（§2.2.1 ③） */
+
+.recent-panel {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-padding: 16;
+}
+
+.recent-filter {
+    -fx-pref-width: 180;
+}
+
+.recent-list {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+}
+
+.recent-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 8 6;
+    -fx-border-color: transparent transparent -gv-border transparent;
+}
+
+.recent-list .list-cell:hover {
+    -fx-background-color: derive(-gv-surface, -2%);
+}
+
+.recent-name {
+    -fx-font-weight: bold;
+}
+
+.recent-path {
+    -fx-font-size: 12px;
+}
+
+.recent-meta {
+    -fx-font-size: 12px;
+}
+
+.recent-count {
+    -fx-font-size: 12px;
+}
+
+.welcome-footer {
+    -fx-padding: 12 0 0 0;
+}
+
+.footer-link {
+    -fx-padding: 0;
+    -fx-text-fill: -gv-accent;
+    -fx-underline: false;
+}
+
+.footer-link:hover {
+    -fx-underline: true;
+}
+
 /* ---------- 工作区外壳 ---------- */
 
 .workspace-toolbar {

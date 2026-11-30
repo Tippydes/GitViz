@@ -3,6 +3,8 @@ package edu.pbl.gitviz.service;
 import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
 import edu.pbl.gitviz.service.git.GitException;
@@ -20,11 +22,12 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * "打开仓库"流程（§2.3.2）。本 ticket 实现校验阶段（图 10 第一泳道）与最窄的主线：
- * 校验路径 → 校验 Git 环境 → 定位根目录 → 判断有没有提交 → 读全部提交并排序 → 构建会话。
- * 进度、缓存、仓库记录由后续 ticket 加入。
+ * "打开仓库"流程（§2.3.2）：校验路径 → 校验 Git 环境 → 定位并规范化根目录 → 判断有没有提交 →
+ * 读全部提交并排序 → 准备仓库记录与会话。进度与缓存由 #3、#13 加入。
  *
- * <p>在后台线程调用；本类不接触任何界面对象。
+ * <p>直接依赖持久化层的 {@link RepositoryStore}（同属下层，符合 §1.3 单向依赖），
+ * 由 {@link RepositoryRegistry#newLoader} 组装；记录只由界面层在校验成功后提交
+ * （{@link RepositoryRegistry#recordOpened}），所以失败或取消不会留下任何记录。本类在后台线程调用，不接触任何界面对象。
  */
 public final class RepositoryLoader {
 
@@ -48,9 +51,11 @@ public final class RepositoryLoader {
     };
 
     private final GitService git;
+    private final RepositoryStore store;
 
-    public RepositoryLoader(GitService git) {
+    RepositoryLoader(GitService git, RepositoryStore store) {
         this.git = Objects.requireNonNull(git, "git");
+        this.store = Objects.requireNonNull(store, "store");
     }
 
     /** {@link #load(Path, CancellationToken)} 的不可取消版本。 */
@@ -68,13 +73,23 @@ public final class RepositoryLoader {
      * @throws OpenFailure 任一校验步骤失败，或 git 命令失败。异常里带着 P9 要显示的 {@link ErrorInfo}
      */
     public RepositorySession load(Path repoPath, CancellationToken token) throws OpenFailure {
+        return read(repoPath, token, true);
+    }
+
+    /** 刷新（F5、T22）：与 {@link #load} 相同，但不会增加仓库记录的打开次数。 */
+    public RepositorySession loadForRefresh(Path repoPath, CancellationToken token) throws OpenFailure {
+        return read(repoPath, token, false);
+    }
+
+    private RepositorySession read(Path repoPath, CancellationToken token, boolean countsAsOpen) throws OpenFailure {
         Path path = repoPath.toAbsolutePath().normalize();
-        Path root = validate(path);
+        Path root = validate(path, token);
 
         try {
             if (!git.hasCommits(root, token)) {
                 // 新建的空仓库不是错误：进入 P3 并显示空状态（§2.2.2 空状态、§2.3.2①）
-                return RepositorySession.empty(root);
+                RepositoryRecord record = prepareRecord(root, null, 0, countsAsOpen);
+                return RepositorySession.empty(root, record);
             }
             // 读取 HEAD，再按 HEAD 的哈希读取提交。两次读取锁定在同一个提交上：读取期间即使有人提交或切换分支，
             // 会话里的 HEAD 与提交列表也一致。
@@ -82,20 +97,31 @@ public final class RepositoryLoader {
             GitService.LogResult log = git.readLogWithWarnings(root, head.hash(), commit -> { }, token);
             List<CommitRecord> commits = new ArrayList<>(log.commits());
             commits.sort(NEWEST_FIRST);
-            return new RepositorySession(root, head, commits, log.warnings());
+            String rootHash = rootCommitHash(commits);
+            RepositoryRecord record = prepareRecord(root, rootHash, commits.size(), countsAsOpen);
+            return new RepositorySession(root, head, commits, log.warnings(), record);
         } catch (GitException e) {
             throw OpenFailure.from(e, root);
         }
     }
 
-    /** 校验链的三步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31；定位仓库根目录。 */
-    private Path validate(Path path) throws OpenFailure {
+    private RepositoryRecord prepareRecord(Path root, String rootCommitHash, int commitCount, boolean countsAsOpen) {
+        return countsAsOpen
+                ? store.prepareOpen(root, rootCommitHash, commitCount)
+                : store.prepareRefresh(root, rootCommitHash, commitCount);
+    }
+
+    /** 校验链的三步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31；定位并规范化仓库根目录。 */
+    private Path validate(Path path, CancellationToken token) throws OpenFailure {
         requireDirectory(path);
         requireSupportedGit(path);
         try {
-            return git.findRepositoryRoot(path);
+            // 用 toRealPath 消掉符号链接与大小写差异，同一个仓库才能稳定地命中同一条记录（§3.4.3）
+            return git.findRepositoryRoot(path, token).toRealPath();
         } catch (GitException e) {
             throw OpenFailure.from(e, path);
+        } catch (IOException e) {
+            throw OpenFailure.of(ErrorInfo.missingPath(path, e), e);
         }
     }
 
@@ -133,5 +159,17 @@ public final class RepositoryLoader {
         if (!environment.isSupported()) {
             throw OpenFailure.of(ErrorInfo.gitTooOld(environment.version(), path));
         }
+    }
+
+    /**
+     * 根提交：没有父提交的提交。有多个根提交时取最早的一条（按作者时间，时间未知的排在最后），
+     * 用于重新定位时判断是否为同一仓库（§3.4.3）。空仓库返回 null。
+     */
+    static String rootCommitHash(List<CommitRecord> commits) {
+        return commits.stream()
+                .filter(CommitRecord::isRoot)
+                .max(NEWEST_FIRST)
+                .map(CommitRecord::hash)
+                .orElse(null);
     }
 }

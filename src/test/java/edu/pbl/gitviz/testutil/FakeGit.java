@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.testutil;
 
+import edu.pbl.gitviz.common.Platform;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -15,13 +17,9 @@ public final class FakeGit {
     private FakeGit() {
     }
 
-    public static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase().startsWith("windows");
-    }
-
     /** 启动后什么也不输出，睡 {@code seconds} 秒再退出（期间会产生一个子进程）。 */
     public static Path sleeping(Path dir, int seconds) {
-        return isWindows()
+        return Platform.isWindows()
                 ? script(dir, "fake-git-sleep.cmd", "@echo off\r\nping -n " + (seconds + 1) + " 127.0.0.1 > nul\r\n")
                 : script(dir, "fake-git-sleep.sh", "#!/bin/sh\nsleep " + seconds + "\n");
     }
@@ -31,7 +29,7 @@ public final class FakeGit {
      * 内容只能是 ASCII（进程参数和环境变量在 Linux 上按默认字符集编码）。
      */
     public static Path version(Path dir, String versionOutput) {
-        return isWindows()
+        return Platform.isWindows()
                 ? script(dir, "fake-git-version.cmd", "@echo off\r\necho " + versionOutput + "\r\n")
                 : script(dir, "fake-git-version.sh", "#!/bin/sh\nprintf '%s\\n' '" + versionOutput + "'\n");
     }
@@ -41,7 +39,7 @@ public final class FakeGit {
      * 这一条：它必须发生在通过版本校验之后，否则会被当成"未检测到 Git"。
      */
     public static Path versionThenHangs(Path dir, int seconds) {
-        return isWindows()
+        return Platform.isWindows()
                 ? script(dir, "fake-git-hang.cmd",
                         "@echo off\r\n"
                                 + "echo %* | findstr /C:\"--version\" > nul\r\n"
@@ -63,7 +61,7 @@ public final class FakeGit {
      * 错误类型靠 stderr 的英文文本判定，系统语言一变判定就失效。
      */
     public static Path echoingLanguage(Path dir) {
-        return isWindows()
+        return Platform.isWindows()
                 ? script(dir, "fake-git-lang.cmd", "@echo off\r\necho %LC_ALL%\r\n")
                 : script(dir, "fake-git-lang.sh", "#!/bin/sh\nprintf '%s\\n' \"$LC_ALL\"\n");
     }
