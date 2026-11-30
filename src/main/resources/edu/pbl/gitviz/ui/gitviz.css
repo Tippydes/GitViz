@@ -147,3 +147,77 @@
     -fx-font-family: "Monospaced";
     -fx-font-size: 12px;
 }
+
+/* ---------- P5 提交详情与差异 ---------- */
+
+.mono {
+    -fx-font-family: "Monospaced";
+}
+
+.commit-detail-view {
+    -fx-padding: 14 16;
+    -fx-spacing: 12;
+    -fx-background-color: -gv-surface;
+}
+
+.commit-detail-nav {
+    -fx-padding: 0 0 2 0;
+}
+
+.breadcrumb-link,
+.parent-link {
+    -fx-padding: 0 2;
+    -fx-border-color: transparent;
+}
+
+.commit-detail-header {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-padding: 14 16;
+}
+
+.commit-detail-subject {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.commit-detail-meta .label {
+    -fx-font-size: 13px;
+}
+
+.merge-badge {
+    -fx-background-color: #ddf4ff;
+    -fx-text-fill: #0969da;
+    -fx-background-radius: 4;
+    -fx-padding: 1 6;
+    -fx-font-size: 12px;
+}
+
+.copy-hash-button {
+    -fx-font-size: 11px;
+    -fx-padding: 2 8;
+}
+
+.commit-detail-body-box {
+    -fx-padding: 8 0 0 0;
+    -fx-border-color: -gv-border transparent transparent transparent;
+}
+
+.commit-detail-body {
+    -fx-text-fill: -gv-text;
+}
+
+.inline-error {
+    -fx-text-fill: -gv-deletion;
+}
+
+.commit-detail-placeholder {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-padding: 24;
+}

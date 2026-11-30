@@ -34,3 +34,28 @@
 - [GitServiceDiffTest.java](../../src/test/java/edu/pbl/gitviz/service/git/GitServiceDiffTest.java)：8 个用例（基于 `TestRepo` 真实 git 验证多行中文提交说明、无正文提交、非法/不存在哈希、取消与个人配置隔离；验证根提交新增、修改、删除、纯重命名、重命名并修改、二进制、合并提交 `--diff-merges=first-parent`、子目录与多种 `diff.*` 个人配置隔离、差异读取取消）。
 - [DiffServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/DiffServiceTest.java)：3 个用例（正文内存 LRU 缓存命中与淘汰、二进制文件零 git 启动跳过、缓存容量校验）。
 - 运行 `.\mvnw.cmd test "-Dtest=DiffServiceTest,GitDiffParserTest,GitServiceDiffTest"`：16 个测试全部通过（0 失败）。
+
+---
+
+## 小任务 2：P5 快照导航模型、导航栏与提交信息头
+
+### 完成内容
+1. **快照导航模型（`CommitNavigation`）**
+   - 新增不可变类 [CommitNavigation.java](../../src/main/java/edu/pbl/gitviz/service/CommitNavigation.java)：
+     - 在进入 P5 时捕获列表哈希快照（`List.copyOf`），保证后续筛选变化不影响“上一条 / 下一条”顺序；
+     - 提供 `第 X / N 条`、首尾边界判定（`canPrevious` / `canNext`）与不可达边界防御；
+     - 经父提交链接跳入不在当前快照中的提交时，位置文本提示 `不在当前筛选中（快照共 N 条）` 并禁用“上一条 / 下一条”，同时记住离开快照前的提交锚点，支持 `returnToSnapshot()`（“回到原快照提交”）。
+
+2. **应用上下文接线（`AppContext`）**
+   - 更新 [AppContext.java](../../src/main/java/edu/pbl/gitviz/ui/AppContext.java)：初始化并暴露 `diffService()`（与 `RepositoryLoader` 共用 `GitService`）及后台线程池 `backgroundExecutor()`。
+
+3. **P5 详情页导航栏与信息头（`CommitDetailView`）**
+   - 新增 [CommitDetailView.java](../../src/main/java/edu/pbl/gitviz/ui/CommitDetailView.java) 及对应样式 [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css)：
+     - **导航栏**：`‹ 返回列表`、可点击面包屑 `提交历史 › <短哈希>`、位置提示、跳离快照时动态显示的 `回到原快照提交` 按钮，以及右对齐的 `▲ 上一条` / `▼ 下一条`；
+     - **提交信息头**：粗体标题（空说明显示灰色占位）、作者与邮箱、跟随设置更新的带时区时间（`TimeDisplay.formatWithOffset`）、完整哈希与一键复制按钮（短暂显示“已复制”）、文件数与增删行数统计；
+     - **父提交与术语解释**：普通提交与合并提交的多个父提交之间以逗号分隔；本地已加载的父提交显示为可点击跳转链接，浅克隆缺失的父提交显示为不可点击的灰色短哈希并附悬停说明；“父提交”与“合并提交”均提供面向初学者的白话悬停解释；
+     - **提交说明正文异步加载**：后台调用 `DiffService.readCommitBody` 读取 `%b`，切换或离开页面时取消前序未完成读取；无正文时自动隐藏正文区；读取失败时内嵌中文提示与默认折叠的“技术详情”。
+
+### 自动化测试（TDD）
+- [CommitNavigationTest.java](../../src/test/java/edu/pbl/gitviz/service/CommitNavigationTest.java)：4 个用例（上下条移动与首尾禁用、外部列表修改不影响快照、经父提交跳离快照后的位置文本/禁用与“回到原快照提交”锚点记忆、跳回快照内提交后的锚点更新）。
+- 运行 `.\mvnw.cmd test -Dtest=CommitNavigationTest`：编译 31 个主类与 15 个测试类无警告，4 个测试全部通过（0 失败）。
