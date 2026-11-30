@@ -4,6 +4,8 @@ import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
 import edu.pbl.gitviz.testutil.FakeGit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,12 +33,24 @@ class RepositoryLoaderCancelTest {
     @TempDir
     Path temp;
 
+    private TestDataDirectory data;
+
+    @BeforeEach
+    void openDataDirectory() {
+        data = TestDataDirectory.create(temp.resolve("data"));
+    }
+
+    @AfterEach
+    void closeDataDirectory() {
+        data.close();
+    }
+
     @Test
     void cancellingStopsTheRunningGitProcessAndReportsACancellation() throws Exception {
         Path repoDir = Files.createDirectories(temp.resolve("repo"));
         Path heartbeat = temp.resolve("heartbeat.txt");
         Path fakeGit = FakeGit.versionThenBeats(temp, heartbeat);
-        RepositoryLoader loader = new RepositoryLoader(
+        RepositoryLoader loader = data.registry().newLoader(
                 new GitService(new GitRunner(fakeGit.toString(), Duration.ofMinutes(5), Map.of())));
         CancellationToken token = new CancellationToken();
 

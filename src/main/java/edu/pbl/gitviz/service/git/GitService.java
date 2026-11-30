@@ -61,6 +61,8 @@ public final class GitService {
      * 定位仓库根目录（§2.2.1②）：用户可以选择仓库根目录，也可以选择其中任意子目录。
      * 在配置文件、工作区或子模块里运行时，git 会沿上级目录找到包含 {@code .git} 的那一层。
      *
+     * <p>返回的路径尚未经过 {@code toRealPath()}；调用方需要消掉符号链接和大小写差异时应自行调用。
+     *
      * @throws GitException 不是 Git 仓库时为 {@link GitException.Kind#NON_ZERO_EXIT}，stderr 含
      *                      {@code not a git repository}
      */
@@ -70,12 +72,14 @@ public final class GitService {
 
     /** 同 {@link #findRepositoryRoot(Path)}，可取消。 */
     public Path findRepositoryRoot(Path directory, CancellationToken token) throws GitException {
+        // 这里不能加末尾的 "--"：rev-parse 会把非选项参数原样输出，"--" 会变成输出的第二行
         GitResult<String> result = runner.runText(directory,
                 GitCommand.of("rev-parse", "--show-toplevel"), token).requireSuccess();
         String text = result.stdout().strip();
-        if (text.isEmpty()) {
+        if (text.isEmpty() || text.lines().count() != 1) {
             throw GitException.outputUnreadable(result.commandLine(),
-                    new GitOutputParseException("rev-parse --show-toplevel 没有输出"), result.stderr());
+                    new GitOutputParseException("rev-parse --show-toplevel 的输出不符合预期：" + text),
+                    result.stderr());
         }
         try {
             return Path.of(text).toAbsolutePath().normalize();

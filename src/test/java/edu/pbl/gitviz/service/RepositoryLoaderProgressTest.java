@@ -1,7 +1,9 @@
 package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.service.git.CancellationToken;
+import edu.pbl.gitviz.service.git.GitService;
 import edu.pbl.gitviz.testutil.TestRepo;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -25,6 +27,23 @@ class RepositoryLoaderProgressTest {
     @TempDir
     Path temp;
 
+    private TestDataDirectory data;
+
+    @AfterEach
+    void closeDataDirectory() {
+        if (data != null) {
+            data.close();
+        }
+    }
+
+    /** 每个测试用一份临时数据目录；测试从不触碰真实的 {@code ~/.gitviz}。 */
+    private RepositoryLoader loader(GitService git) {
+        if (data == null) {
+            data = TestDataDirectory.create(temp.resolve("data"));
+        }
+        return data.registry().newLoader(git);
+    }
+
     @Test
     void reportsTheThreeStepsInOrderAndCountsEveryCommit() throws OpenFailure {
         TestRepo repo = TestRepo.init(temp);
@@ -34,7 +53,7 @@ class RepositoryLoaderProgressTest {
         }
         List<LoadProgress> events = new ArrayList<>();
 
-        RepositorySession session = new RepositoryLoader(repo.gitService())
+        RepositorySession session = loader(repo.gitService())
                 .load(repo.root(), new CancellationToken(), events::add);
 
         // 步骤按执行顺序出现，各报告一次"开始"
@@ -62,7 +81,7 @@ class RepositoryLoaderProgressTest {
         TestRepo repo = TestRepo.init(temp);
         List<LoadProgress> events = new ArrayList<>();
 
-        RepositorySession session = new RepositoryLoader(repo.gitService())
+        RepositorySession session = loader(repo.gitService())
                 .load(repo.root(), new CancellationToken(), events::add);
 
         assertFalse(session.hasCommits());
@@ -82,7 +101,7 @@ class RepositoryLoaderProgressTest {
         AtomicBoolean cancelledMidRead = new AtomicBoolean();
 
         OpenFailure failure = assertThrows(OpenFailure.class,
-                () -> new RepositoryLoader(repo.gitService()).load(repo.root(), token, progress -> {
+                () -> loader(repo.gitService()).load(repo.root(), token, progress -> {
                     if (progress.done() == 5 && progress.step() == LoadStep.READ_COMMITS) {
                         cancelledMidRead.set(true);
                         token.cancel();

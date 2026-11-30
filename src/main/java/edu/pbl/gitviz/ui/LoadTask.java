@@ -30,6 +30,8 @@ final class LoadTask extends Task<RepositorySession> {
     private final RepositoryLoader loader;
     private final Path path;
     private final CancellationToken token;
+    /** 是否算一次"打开"：刷新（T22）不增加仓库记录的打开次数。 */
+    private final boolean countsAsOpen;
 
     /** 步骤清单的状态；只在应用线程写（见 {@link #publish}）。 */
     private final ReadOnlyObjectWrapper<LoadProgress> loadProgress =
@@ -39,15 +41,18 @@ final class LoadTask extends Task<RepositorySession> {
     /** 是否已经往应用线程排了一次更新。 */
     private final AtomicBoolean updateQueued = new AtomicBoolean();
 
-    LoadTask(RepositoryLoader loader, Path path, CancellationToken token) {
+    LoadTask(RepositoryLoader loader, Path path, CancellationToken token, boolean countsAsOpen) {
         this.loader = Objects.requireNonNull(loader, "loader");
         this.path = Objects.requireNonNull(path, "path");
         this.token = Objects.requireNonNull(token, "token");
+        this.countsAsOpen = countsAsOpen;
     }
 
     @Override
     protected RepositorySession call() throws Exception {
-        return loader.load(path, token, this::publish);
+        return countsAsOpen
+                ? loader.load(path, token, this::publish)
+                : loader.loadForRefresh(path, token, this::publish);
     }
 
     /** 当前步骤与已完成数量；不可变，可安全地在界面线程读取。 */
