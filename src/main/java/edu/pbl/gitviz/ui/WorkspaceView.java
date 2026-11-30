@@ -1,7 +1,6 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.HeadInfo;
-import edu.pbl.gitviz.service.Authors;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
@@ -68,16 +67,15 @@ public final class WorkspaceView extends BorderPane {
             headLabel.setText("HEAD：还没有提交");
             headLabel.setTooltip(null);
         });
-        if (resetFilters) {
-            filterState.reset();
-        }
         totalCommits = session.commitCount();
-        authorCount = Authors.summarize(session.commits()).size();
+        // 作者汇总在会话构建时就算好了（§3.3.3 第 8 步），这里直接用，避免在 FX 线程重复遍历
+        authorCount = session.authorCount();
         // git 的提示（例如重命名检测被跳过）：状态栏显示摘要，悬停显示全文
         warningLabel.setText(String.join("；", session.warnings()));
         warningLabel.setTooltip(session.warnings().isEmpty() ? null
                 : new Tooltip(String.join("\n", session.warnings())));
-        historyView.setSession(session);
+        // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
+        historyView.setSession(session, resetFilters);
         updateStatusBar();
     }
 

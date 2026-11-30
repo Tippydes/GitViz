@@ -1,15 +1,13 @@
 package edu.pbl.gitviz.service;
 
-import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
+import static edu.pbl.gitviz.service.TestCommits.commit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -59,17 +57,25 @@ class FilterStateTest {
     }
 
     @Test
-    void customRangeWithSwappedBoundsIsReadAsTheUserIntended() {
-        // 用户通常先改结束日再改起始日，中途会出现 start > end；此时应理解为同一段范围，而不是空结果
+    void theOtherEndFollowsWhenTheUserCrossesTheDates() {
         FilterState state = new FilterState();
         state.dateRangeProperty().set(DateRange.CUSTOM);
-        state.startDateProperty().set(LocalDate.parse("2026-09-30"));
-        state.endDateProperty().set(LocalDate.parse("2026-09-01"));
+        state.startDateProperty().set(LocalDate.parse("2026-09-01"));
+        state.endDateProperty().set(LocalDate.parse("2026-09-30"));
 
+        // 把起始日拖到结束日之后：结束日跟着走，界面显示的日期与实际筛选的范围始终一致（§3.4.4 表 12）
+        state.startDateProperty().set(LocalDate.parse("2026-10-15"));
+
+        assertEquals(LocalDate.parse("2026-10-15"), state.endDateProperty().get());
         FilterCriteria criteria = state.criteria(TODAY);
+        assertEquals(LocalDate.parse("2026-10-15"), criteria.from());
+        assertEquals(LocalDate.parse("2026-10-15"), criteria.to());
 
-        assertEquals(LocalDate.parse("2026-09-01"), criteria.from());
-        assertEquals(LocalDate.parse("2026-09-30"), criteria.to());
+        // 反过来把结束日拖到起始日之前：起始日跟着走
+        state.endDateProperty().set(LocalDate.parse("2026-08-01"));
+
+        assertEquals(LocalDate.parse("2026-08-01"), state.startDateProperty().get());
+        assertEquals(LocalDate.parse("2026-08-01"), state.criteria(TODAY).from());
     }
 
     @Test
@@ -122,12 +128,9 @@ class FilterStateTest {
     void authorSummariesMergeEmailsIgnoringCaseAndKeepTheMostRecentName() {
         // 列表已按作者时间倒序：第一条是新名字
         List<CommitRecord> commits = List.of(
-                commit("a000000000000000000000000000000000000001", "新名字", "提交", "Li@Example.com",
-                        "2026-11-02T10:00:00+08:00"),
-                commit("b000000000000000000000000000000000000002", "旧名字", "提交", "li@example.com",
-                        "2026-11-01T10:00:00+08:00"),
-                commit("c000000000000000000000000000000000000003", "张同学", "提交", "zhang@example.com",
-                        "2026-11-01T09:00:00+08:00"));
+                commit("a000000000000000000000000000000000000001", "新名字", "Li@Example.com", "提交", "2026-11-02T10:00:00+08:00"),
+                commit("b000000000000000000000000000000000000002", "旧名字", "li@example.com", "提交", "2026-11-01T10:00:00+08:00"),
+                commit("c000000000000000000000000000000000000003", "张同学", "zhang@example.com", "提交", "2026-11-01T09:00:00+08:00"));
 
         List<Authors.Summary> summaries = Authors.summarize(commits);
 
@@ -142,12 +145,9 @@ class FilterStateTest {
     @Test
     void authorsAreSortedByCommitCount() {
         List<CommitRecord> commits = List.of(
-                commit("a000000000000000000000000000000000000001", "甲", "一", "a@example.com",
-                        "2026-11-02T10:00:00+08:00"),
-                commit("b000000000000000000000000000000000000002", "乙", "二", "b@example.com",
-                        "2026-11-02T09:00:00+08:00"),
-                commit("c000000000000000000000000000000000000003", "乙", "三", "b@example.com",
-                        "2026-11-02T08:00:00+08:00"));
+                commit("a000000000000000000000000000000000000001", "甲", "a@example.com", "一", "2026-11-02T10:00:00+08:00"),
+                commit("b000000000000000000000000000000000000002", "乙", "b@example.com", "二", "2026-11-02T09:00:00+08:00"),
+                commit("c000000000000000000000000000000000000003", "乙", "b@example.com", "三", "2026-11-02T08:00:00+08:00"));
 
         List<Authors.Summary> summaries = Authors.summarize(commits);
 
@@ -155,10 +155,4 @@ class FilterStateTest {
         assertEquals("a@example.com", summaries.get(1).email());
     }
 
-    private static CommitRecord commit(String hash, String authorName, String subject, String email, String isoTime) {
-        OffsetDateTime time = OffsetDateTime.parse(isoTime);
-        AuthorTime authorTime = new AuthorTime(time.toEpochSecond(), time.getOffset().getTotalSeconds() / 60);
-        return new CommitRecord(hash, List.of(String.format("%040x", 999_001)), authorName, email,
-                Optional.of(authorTime), subject, List.of());
-    }
 }

@@ -4,7 +4,9 @@ import edu.pbl.gitviz.service.Authors;
 import edu.pbl.gitviz.service.DateRange;
 import edu.pbl.gitviz.service.FilterState;
 import javafx.animation.PauseTransition;
+import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
+import javafx.beans.property.ObjectProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -23,6 +25,8 @@ import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -48,7 +52,15 @@ public final class FilterBar extends HBox {
 
         @Override
         public LocalDate fromString(String text) {
-            return text == null || text.isBlank() ? null : LocalDate.parse(text.strip());
+            if (text == null || text.isBlank()) {
+                return null;
+            }
+            try {
+                return LocalDate.parse(text.strip());
+            } catch (DateTimeParseException malformed) {
+                // 手输的格式不认识时按"没有填"处理：DatePicker 会把输入框恢复成原来的日期
+                return null;
+            }
         }
     };
 
@@ -96,6 +108,8 @@ public final class FilterBar extends HBox {
         authorsButton.getItems().clear();
         for (Authors.Summary author : this.authors) {
             CheckMenuItem item = new CheckMenuItem(author.displayName() + "（" + author.commitCount() + "）");
+            // 作者名或回退邮箱里的下划线会被当成助记符吞掉（zhang_san 显示成 zhangsan）
+            item.setMnemonicParsing(false);
             item.setSelected(state.authorEmails().contains(author.email()));
             item.setOnAction(event -> {
                 if (item.isSelected()) {
@@ -124,6 +138,8 @@ public final class FilterBar extends HBox {
         authorsButton.setTooltip(new Tooltip("按作者筛选，可多选；不选表示全部作者"));
         authorsButton.setPrefWidth(180);
         authorsButton.getStyleClass().add("author-filter");
+        // 按钮文字里可能带下划线（作者名或回退邮箱），不能当助记符解析
+        authorsButton.setMnemonicParsing(false);
     }
 
     private void configureDateRange() {
@@ -150,22 +166,29 @@ public final class FilterBar extends HBox {
 
         for (DatePicker picker : List.of(startPicker, endPicker)) {
             picker.setConverter(ISO_DATE);
-            // 只能从日历里选：手输 "2026/1/1" 之类的格式各系统不同，解析失败会抛异常
-            picker.setEditable(false);
             picker.setPrefWidth(130);
         }
         startPicker.setPromptText("起始日期");
         endPicker.setPromptText("结束日期");
-        startPicker.valueProperty().addListener((observable, previous, current) -> {
+        bindDatePicker(startPicker, state.startDateProperty());
+        bindDatePicker(endPicker, state.endDateProperty());
+    }
+
+    /**
+     * 起止日期框与状态里的日期双向对齐（§2.2.2 ③：只有"自定义"时用户才能改）。
+     * 两个日期框的规则完全一样，抽出来免得改一处忘另一处。
+     */
+    private void bindDatePicker(DatePicker picker, ObjectProperty<LocalDate> property) {
+        picker.valueProperty().addListener((observable, previous, current) -> {
             if (!syncing && state.dateRangeProperty().get() == DateRange.CUSTOM) {
-                state.startDateProperty().set(current);
+                property.set(current);
             }
         });
-        endPicker.valueProperty().addListener((observable, previous, current) -> {
-            if (!syncing && state.dateRangeProperty().get() == DateRange.CUSTOM) {
-                state.endDateProperty().set(current);
+        property.addListener((observable, previous, current) -> syncControls(() -> {
+            if (state.dateRangeProperty().get() == DateRange.CUSTOM) {
+                picker.setValue(current);
             }
-        });
+        }));
     }
 
     private void configureKeyword() {
@@ -188,10 +211,38 @@ public final class FilterBar extends HBox {
     private Button createResetButton() {
         Button resetButton = new Button("重置");
         resetButton.setTooltip(new Tooltip("恢复为全部条件"));
-        resetButton.setOnAction(event -> state.reset());
+        resetButton.setOnAction(event -> {
+            // 先丢掉还没生效的输入：否则 300 毫秒后它会把旧文字回写到刚重置的状态里
+            discardPendingKeyword();
+            state.reset();
+        });
+        // 输入框里已打字但还没生效时也要可点，否则前 300 毫秒内"重置"是灰的
         resetButton.disableProperty().bind(Bindings.createBooleanBinding(
-                () -> state.criteria(today.get()).isAll(), state.dependencies()));
+                () -> state.criteria(today.get()).isAll() && keywordField.getText().strip().isEmpty(),
+                stateDependenciesWithKeywordField()));
         return resetButton;
+    }
+
+    /** 状态的全部可观察属性，再加上关键词输入框里的文字（未生效的输入也算"有改动"）。 */
+    private Observable[] stateDependenciesWithKeywordField() {
+        Observable[] stateDependencies = state.dependencies();
+        Observable[] dependencies = Arrays.copyOf(stateDependencies, stateDependencies.length + 1);
+        dependencies[stateDependencies.length] = keywordField.textProperty();
+        return dependencies;
+    }
+
+    /**
+     * 丢弃还没生效的关键词输入：停掉防抖计时器，把输入框恢复成状态里的值。
+     * 重置、打开新仓库、离开工作区时调用，避免计时器到期后把旧文字写进新状态。
+     */
+    void discardPendingKeyword() {
+        keywordDelay.stop();
+        syncControls(() -> keywordField.setText(state.keywordProperty().get()));
+    }
+
+    /** 重新换算只读日期（跨天后按 F5 刷新时调用，§2.2.2 ③）。 */
+    void refreshDates() {
+        updateDatePickers();
     }
 
     private void listenToState() {
@@ -199,23 +250,17 @@ public final class FilterBar extends HBox {
             rangeBox.setValue(current);
             updateDatePickers();
         }));
-        state.startDateProperty().addListener((observable, previous, current) -> syncControls(() -> {
-            if (state.dateRangeProperty().get() == DateRange.CUSTOM) {
-                startPicker.setValue(current);
-            }
-        }));
-        state.endDateProperty().addListener((observable, previous, current) -> syncControls(() -> {
-            if (state.dateRangeProperty().get() == DateRange.CUSTOM) {
-                endPicker.setValue(current);
-            }
-        }));
         state.includeMergesProperty().addListener((observable, previous, current) ->
                 syncControls(() -> mergesBox.setSelected(current)));
-        state.keywordProperty().addListener((observable, previous, current) -> syncControls(() -> {
-            if (!keywordField.getText().strip().equals(current)) {
-                keywordField.setText(current);
-            }
-        }));
+        state.keywordProperty().addListener((observable, previous, current) -> {
+            // 状态被重置或被别处改动：挂起的输入不再有意义，别让它稍后覆盖回去
+            keywordDelay.stop();
+            syncControls(() -> {
+                if (!keywordField.getText().strip().equals(current)) {
+                    keywordField.setText(current);
+                }
+            });
+        });
         state.authorEmails().addListener((javafx.collections.SetChangeListener<String>) change -> {
             updateAuthorsButtonText();
             if (!authors.isEmpty()) {
@@ -236,6 +281,9 @@ public final class FilterBar extends HBox {
         DateRange range = state.dateRangeProperty().get();
         boolean custom = range == DateRange.CUSTOM;
         syncControls(() -> {
+            // 只有"自定义"时用户才能改；其他范围只读地显示换算后的日期
+            startPicker.setEditable(custom);
+            endPicker.setEditable(custom);
             startPicker.setDisable(!custom);
             endPicker.setDisable(!custom);
             if (custom) {

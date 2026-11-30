@@ -1,7 +1,6 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitRecord;
-import edu.pbl.gitviz.service.Authors;
 import edu.pbl.gitviz.service.CommitFilter;
 import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.FilterState;
@@ -52,15 +51,20 @@ public final class HistoryView extends VBox {
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
+    /** 每显示一次会话就 +1，让 {@link #criteria} 失效：跨天后按 F5，相对范围要按新的"今天"重算。 */
+    private final ReadOnlyIntegerWrapper sessionGeneration = new ReadOnlyIntegerWrapper();
 
     private List<CommitRecord> allCommits = List.of();
     private boolean emptyRepository;
+    /** 正在整体切换会话：此时状态变动不需要逐项重新筛选，最后统一筛一次。 */
+    private boolean applyingSession;
 
     public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState) {
         this.timeDisplay = timeDisplay;
         this.filterState = filterState;
         this.filterBar = new FilterBar(filterState, LocalDate::now);
-        this.criteria = filterState.criteriaBinding(LocalDate::now);
+        // 换会话也会让绑定失效：跨过午夜后按 F5，相对范围要按新的"今天"重算
+        this.criteria = filterState.criteriaBinding(LocalDate::now, sessionGeneration);
         getStyleClass().add("history-view");
 
         Label title = new Label("提交列表");
@@ -81,20 +85,47 @@ public final class HistoryView extends VBox {
         getChildren().addAll(filterBar, header, table);
 
         // 条件变化、或时间显示规则变化（日期按显示时区换算）时重新筛选
-        criteria.addListener((observable, previous, current) -> applyFilter());
+        criteria.addListener((observable, previous, current) -> {
+            if (!applyingSession) {
+                applyFilter();
+            }
+        });
         timeDisplay.addListener((observable, previous, current) -> applyFilter());
     }
 
-    /** 显示一个打开（或刷新后）的仓库：记下全部提交，再按当前条件筛一次。 */
-    public void setSession(RepositorySession session) {
-        allCommits = session.commits();
-        emptyRepository = !session.hasCommits();
-        filterBar.setAuthors(Authors.summarize(allCommits));
+    /**
+     * 显示一个打开（或刷新后）的仓库：记下全部提交，再按当前条件筛一次。
+     *
+     * @param resetFilters true 表示这是一次新的打开：条件回到"全部"，并丢掉挂起的关键词输入；
+     *                     false 表示 F5 刷新，条件保留（T22），但相对范围按今天重算
+     */
+    public void setSession(RepositorySession session, boolean resetFilters) {
+        applyingSession = true;
+        try {
+            allCommits = session.commits();
+            emptyRepository = !session.hasCommits();
+            filterBar.setAuthors(session.authors());
+            if (resetFilters) {
+                // 顺序要紧：先丢掉挂起的输入与旧条件，再换成新仓库的提交，避免在旧数据上反复重筛
+                filterBar.discardPendingKeyword();
+                filterState.reset();
+            }
+        } finally {
+            applyingSession = false;
+        }
+        // 会话换了就重算一次：跨过午夜再按 F5 时，"今天"已经变了
+        sessionGeneration.set(sessionGeneration.get() + 1);
+        filterBar.refreshDates();
         applyFilter();
+        if (!allCommits.isEmpty()) {
+            // TableView 换 items 不会复位滚动条：新打开的仓库要从第一条看起
+            table.scrollTo(0);
+        }
     }
 
     /** 离开工作区时释放对提交数据的引用。 */
     public void clear() {
+        filterBar.discardPendingKeyword();
         allCommits = List.of();
         emptyRepository = false;
         filterBar.setAuthors(List.of());
@@ -116,11 +147,11 @@ public final class HistoryView extends VBox {
         table.setItems(FXCollections.observableArrayList(visible));
         visibleCount.set(visible.size());
         summaryLabel.setText("显示 " + visible.size() + " / " + allCommits.size() + " 条");
-        updatePlaceholder(criteria.get(), visible);
+        updatePlaceholder(visible);
     }
 
     /** 三种空状态：整个仓库没有提交、当前条件筛不出结果、其余情况（理论上不会出现）。 */
-    private void updatePlaceholder(FilterCriteria current, List<CommitRecord> visible) {
+    private void updatePlaceholder(List<CommitRecord> visible) {
         if (emptyRepository) {
             VBox placeholder = new VBox(6, emptyRepositoryTitle, emptyRepositoryHint);
             placeholder.setAlignment(Pos.CENTER);

@@ -13,6 +13,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableSet;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Objects;
@@ -26,7 +27,8 @@ import java.util.function.Supplier;
  * <p>条件只在内存里，不写入任何文件（§3.1 表 6）：每次打开仓库都从"全部"开始，
  * 否则用户会误以为提交"丢了"。需要复用时由 #17 保存成筛选方案。
  *
- * <p>属性可以在任意线程读写，但界面只应在 JavaFX 应用线程操作它。
+ * <p><b>线程</b>：属性只在 JavaFX 应用线程读写（AGENTS.md「线程」、§2.3.3）。它们是 JavaFX 可观察属性，
+ * 修改后会直接触发界面监听器，从其他线程改动等于跨线程操作界面。
  */
 public final class FilterState {
 
@@ -40,6 +42,23 @@ public final class FilterState {
     private final BooleanProperty includeMerges = new SimpleBooleanProperty(false);
     /** 用户输入的关键词；界面负责 300 毫秒的延迟，这里只保存"已生效"的值。 */
     private final StringProperty keyword = new SimpleStringProperty("");
+
+    public FilterState() {
+        // 维持 §3.4.4 表 12 的"结束日不早于起始日"：用户把某一端拖过另一端时，另一端跟着走。
+        // 不在 criteria() 里悄悄对调，否则界面显示的日期与实际筛选的范围会不一致。
+        startDate.addListener((observable, previous, current) -> {
+            LocalDate end = endDate.get();
+            if (current != null && end != null && current.isAfter(end)) {
+                endDate.set(current);
+            }
+        });
+        endDate.addListener((observable, previous, current) -> {
+            LocalDate start = startDate.get();
+            if (current != null && start != null && current.isBefore(start)) {
+                startDate.set(current);
+            }
+        });
+    }
 
     public ObservableSet<String> authorEmails() {
         return authorEmails;
@@ -94,16 +113,8 @@ public final class FilterState {
         Set<String> emails = Set.copyOf(authorEmails);
         DateRange range = dateRange.get();
         if (range == DateRange.CUSTOM) {
-            LocalDate start = startDate.get();
-            LocalDate end = endDate.get();
-            // 用户可能先改结束日再改起始日，中途出现 start > end：按用户意图把两端对调，
-            // 而不是返回"一条都没有"，否则输入过程中列表会莫名其妙地空掉
-            if (start != null && end != null && start.isAfter(end)) {
-                LocalDate swap = start;
-                start = end;
-                end = swap;
-            }
-            return new FilterCriteria(emails, start, end, includeMerges.get(), keyword.get());
+            // 结束日不早于起始日由构造时的监听器保证，这里直接取用
+            return new FilterCriteria(emails, startDate.get(), endDate.get(), includeMerges.get(), keyword.get());
         }
         return new FilterCriteria(emails, range.start(today), range.end(today), includeMerges.get(), keyword.get());
     }
@@ -111,10 +122,16 @@ public final class FilterState {
     /**
      * 条件变化时自动重算的绑定。{@code today} 每次求值都会调用一次，
      * 所以相对范围在条件变化的那一刻才换算，符合"应用时以当天为基准"的要求。
+     *
+     * @param extraDependencies 条件之外还需要让绑定失效的依赖，例如"换了一个仓库"
+     *                          （跨过午夜后按 F5，条件没变但"今天"变了）
      */
-    public ObjectBinding<FilterCriteria> criteriaBinding(Supplier<LocalDate> today) {
+    public ObjectBinding<FilterCriteria> criteriaBinding(Supplier<LocalDate> today, Observable... extraDependencies) {
         Objects.requireNonNull(today, "today");
-        return Bindings.createObjectBinding(() -> criteria(today.get()), dependencies());
+        Observable[] base = dependencies();
+        Observable[] all = Arrays.copyOf(base, base.length + extraDependencies.length);
+        System.arraycopy(extraDependencies, 0, all, base.length, extraDependencies.length);
+        return Bindings.createObjectBinding(() -> criteria(today.get()), all);
     }
 
     /** 影响筛选结果的全部可观察属性，供界面与绑定监听。 */
