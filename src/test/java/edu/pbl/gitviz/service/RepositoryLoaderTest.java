@@ -88,7 +88,9 @@ class RepositoryLoaderTest {
 
         RepositorySession session = loader(repo.gitService()).load(repo.root());
 
-        assertEquals(repo.root().toAbsolutePath().normalize(), session.repoRoot());
+        // 用 toRealPath 比较：CI 的 %TEMP% 可能是 8.3 短路径（C:\Users\RUNNER~1\…），
+        // 加载器规范化后是长路径，直接比 Path 会在 Windows CI 上假失败
+        assertEquals(repo.root().toRealPath(), session.repoRoot());
         assertEquals("repo", session.displayName());
         assertEquals(second, session.head().hash());
         assertEquals(2, session.commitCount());
