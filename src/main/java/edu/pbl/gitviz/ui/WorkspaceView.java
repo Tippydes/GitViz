@@ -1,6 +1,8 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.HeadInfo;
+import edu.pbl.gitviz.service.Authors;
+import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.beans.value.ObservableValue;
@@ -18,7 +20,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
-import java.util.List;
 
 /**
  * 工作区外壳（§2.1"工作区布局"）：顶部工具栏、左侧导航、中间内容区、底部状态栏。
@@ -38,10 +39,16 @@ public final class WorkspaceView extends BorderPane {
     private final Label shortcutsLabel = new Label();
     private final ToggleButton historyNav = new ToggleButton("提交历史");
     private final HistoryView historyView;
+    /** P3 与之后的 P4 共用同一份筛选条件（§2.3.3）。 */
+    private final FilterState filterState = new FilterState();
+
+    private int totalCommits;
+    private int authorCount;
 
     public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay, Runnable onHome, Runnable onRefresh) {
         getStyleClass().add("workspace-view");
-        historyView = new HistoryView(timeDisplay);
+        historyView = new HistoryView(timeDisplay, filterState);
+        historyView.visibleCountProperty().addListener((observable, previous, current) -> updateStatusBar());
 
         setTop(createToolbar(onHome, onRefresh));
         setLeft(createNavigation());
@@ -50,19 +57,28 @@ public final class WorkspaceView extends BorderPane {
         showHistory();
     }
 
-    /** 显示一个新打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。 */
-    public void setSession(RepositorySession session) {
+    /**
+     * 显示一个打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。
+     *
+     * @param resetFilters true 表示这是一次新的打开：筛选条件回到"全部"（§3.1 表 6，条件不写盘）；
+     *                     false 表示 F5 刷新，条件保留（T22）
+     */
+    public void setSession(RepositorySession session, boolean resetFilters) {
         session.head().ifPresentOrElse(this::showHead, () -> {
             headLabel.setText("HEAD：还没有提交");
             headLabel.setTooltip(null);
         });
-        commitCountLabel.setText("共 " + session.commitCount() + " 条提交");
+        if (resetFilters) {
+            filterState.reset();
+        }
+        totalCommits = session.commitCount();
+        authorCount = Authors.summarize(session.commits()).size();
         // git 的提示（例如重命名检测被跳过）：状态栏显示摘要，悬停显示全文
         warningLabel.setText(String.join("；", session.warnings()));
         warningLabel.setTooltip(session.warnings().isEmpty() ? null
                 : new Tooltip(String.join("\n", session.warnings())));
-        historyView.setCommits(session.commits());
-        historyView.setEmptyRepository(!session.hasCommits());
+        historyView.setSession(session);
+        updateStatusBar();
     }
 
     private void showHead(HeadInfo head) {
@@ -78,14 +94,28 @@ public final class WorkspaceView extends BorderPane {
 
     /** 离开工作区时释放对提交数据的引用。 */
     public void clear() {
-        historyView.setCommits(List.of());
+        totalCommits = 0;
+        authorCount = 0;
+        historyView.clear();
+        updateStatusBar();
+    }
+
+    /** Ctrl+F：把光标移到筛选栏的关键词框。 */
+    public void focusKeyword() {
+        historyView.focusKeyword();
+    }
+
+    /** 状态栏：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */
+    private void updateStatusBar() {
+        commitCountLabel.setText("提交 " + totalCommits + " · 显示 " + historyView.visibleCountProperty().get()
+                + " · 作者 " + authorCount);
     }
 
     /** 切换到"提交历史"子页（Ctrl+1）。 */
     public void showHistory() {
         historyNav.setSelected(true);
         setCenter(historyView);
-        shortcutsLabel.setText("F5 刷新 · Ctrl+1 提交历史");
+        shortcutsLabel.setText("F5 刷新 · Ctrl+1 提交历史 · Ctrl+F 筛选");
     }
 
     private ToolBar createToolbar(Runnable onHome, Runnable onRefresh) {

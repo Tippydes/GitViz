@@ -231,3 +231,21 @@
     -fx-font-size: 16px;
     -fx-font-weight: bold;
 }
+
+/* ---------- P3 筛选栏（§2.2.2 ③） ---------- */
+
+.filter-bar {
+    -fx-background-color: -gv-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+}
+
+.filter-bar .combo-box,
+.filter-bar .date-picker,
+.filter-bar .menu-button,
+.filter-bar .check-box,
+.filter-bar .text-field,
+.filter-bar .button {
+    -fx-font-size: 12px;
+}

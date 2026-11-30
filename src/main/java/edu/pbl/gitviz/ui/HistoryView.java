@@ -1,25 +1,41 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.service.Authors;
+import edu.pbl.gitviz.service.CommitFilter;
+import edu.pbl.gitviz.service.FilterCriteria;
+import edu.pbl.gitviz.service.FilterState;
+import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
+import javafx.beans.binding.Bindings;
+import javafx.beans.binding.ObjectBinding;
+import javafx.beans.property.ReadOnlyIntegerProperty;
+import javafx.beans.property.ReadOnlyIntegerWrapper;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
- * P3 提交历史页（§2.2.2）。本 ticket 只有提交列表的基础列：
- * 短哈希、提交说明、作者、提交时间、增删行，按作者时间倒序。
+ * P3 提交历史页（§2.2.2）：筛选栏 + 提交列表。
+ *
+ * <p>列表只显示符合 {@link FilterState} 当前条件的提交，标题旁显示"显示 X / Y 条"。
+ * 筛选在内存中完成（{@link CommitFilter}），不调用 Git；一万条提交也只是一次遍历。
  *
  * <p>TableView 只渲染可见的行，上万条提交也能流畅滚动。
  */
@@ -31,10 +47,20 @@ public final class HistoryView extends VBox {
     private final Label summaryLabel = new Label();
     private final Label emptyRepositoryTitle = new Label();
     private final Label emptyRepositoryHint = new Label();
+    private final FilterBar filterBar;
+    private final FilterState filterState;
     private final ObservableValue<TimeDisplay> timeDisplay;
+    private final ObjectBinding<FilterCriteria> criteria;
+    private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
 
-    public HistoryView(ObservableValue<TimeDisplay> timeDisplay) {
+    private List<CommitRecord> allCommits = List.of();
+    private boolean emptyRepository;
+
+    public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState) {
         this.timeDisplay = timeDisplay;
+        this.filterState = filterState;
+        this.filterBar = new FilterBar(filterState, LocalDate::now);
+        this.criteria = filterState.criteriaBinding(LocalDate::now);
         getStyleClass().add("history-view");
 
         Label title = new Label("提交列表");
@@ -52,28 +78,66 @@ public final class HistoryView extends VBox {
         emptyRepositoryHint.setMaxWidth(420);
 
         VBox.setVgrow(table, Priority.ALWAYS);
-        getChildren().addAll(header, table);
+        getChildren().addAll(filterBar, header, table);
 
-        // 时间显示规则变化（设置页切换时区或格式）时重绘
-        timeDisplay.addListener((observable, previous, current) -> table.refresh());
+        // 条件变化、或时间显示规则变化（日期按显示时区换算）时重新筛选
+        criteria.addListener((observable, previous, current) -> applyFilter());
+        timeDisplay.addListener((observable, previous, current) -> applyFilter());
     }
 
-    public void setCommits(List<CommitRecord> commits) {
-        table.setPlaceholder(new Label("没有可显示的提交"));
-        table.setItems(FXCollections.observableArrayList(commits));
-        summaryLabel.setText(commits.isEmpty() ? "" : "共 " + commits.size() + " 条，按提交时间倒序");
-        if (!commits.isEmpty()) {
-            table.scrollTo(0);
-        }
+    /** 显示一个打开（或刷新后）的仓库：记下全部提交，再按当前条件筛一次。 */
+    public void setSession(RepositorySession session) {
+        allCommits = session.commits();
+        emptyRepository = !session.hasCommits();
+        filterBar.setAuthors(Authors.summarize(allCommits));
+        applyFilter();
     }
 
-    /** 空仓库：内容区显示"该仓库还没有任何提交"以及下一步该做什么（§2.2.2 空状态）。 */
-    public void setEmptyRepository(boolean empty) {
-        if (empty) {
+    /** 离开工作区时释放对提交数据的引用。 */
+    public void clear() {
+        allCommits = List.of();
+        emptyRepository = false;
+        filterBar.setAuthors(List.of());
+        applyFilter();
+    }
+
+    /** 当前筛选结果的条数，状态栏用它显示"当前显示数"。 */
+    public ReadOnlyIntegerProperty visibleCountProperty() {
+        return visibleCount.getReadOnlyProperty();
+    }
+
+    /** Ctrl+F：把光标移到筛选栏的关键词框。 */
+    public void focusKeyword() {
+        filterBar.focusKeyword();
+    }
+
+    private void applyFilter() {
+        List<CommitRecord> visible = CommitFilter.matching(allCommits, criteria.get(), timeDisplay.getValue());
+        table.setItems(FXCollections.observableArrayList(visible));
+        visibleCount.set(visible.size());
+        summaryLabel.setText("显示 " + visible.size() + " / " + allCommits.size() + " 条");
+        updatePlaceholder(criteria.get(), visible);
+    }
+
+    /** 三种空状态：整个仓库没有提交、当前条件筛不出结果、其余情况（理论上不会出现）。 */
+    private void updatePlaceholder(FilterCriteria current, List<CommitRecord> visible) {
+        if (emptyRepository) {
             VBox placeholder = new VBox(6, emptyRepositoryTitle, emptyRepositoryHint);
             placeholder.setAlignment(Pos.CENTER);
             table.setPlaceholder(placeholder);
+            return;
         }
+        if (visible.isEmpty() && !allCommits.isEmpty()) {
+            Label title = new Label("没有符合条件的提交");
+            title.getStyleClass().add("empty-state-title");
+            Hyperlink reset = new Hyperlink("重置筛选");
+            reset.setOnAction(event -> filterState.reset());
+            VBox placeholder = new VBox(6, title, reset);
+            placeholder.setAlignment(Pos.CENTER);
+            table.setPlaceholder(placeholder);
+            return;
+        }
+        table.setPlaceholder(new Label("没有可显示的提交"));
     }
 
     private void configureTable() {
@@ -113,6 +177,25 @@ public final class HistoryView extends VBox {
         table.setFixedCellSize(ROW_HEIGHT);
         table.setPlaceholder(new Label("没有可显示的提交"));
         table.getStyleClass().add("commit-table");
+        configureContextMenu();
+    }
+
+    /** 右键"只看该作者的提交"：把作者条件替换成这一位，其他条件不变（§2.2.2 ⑤）。 */
+    private void configureContextMenu() {
+        table.setRowFactory(view -> {
+            TableRow<CommitRecord> row = new TableRow<>();
+            MenuItem onlyAuthor = new MenuItem("只看该作者的提交");
+            onlyAuthor.setOnAction(event -> {
+                CommitRecord commit = row.getItem();
+                if (commit != null) {
+                    filterState.onlyAuthor(commit.authorEmail());
+                }
+            });
+            ContextMenu menu = new ContextMenu(onlyAuthor);
+            row.contextMenuProperty().bind(
+                    Bindings.when(row.emptyProperty()).then((ContextMenu) null).otherwise(menu));
+            return row;
+        });
     }
 
     private static void sized(TableColumn<?, ?> column, double min, double pref, double max) {

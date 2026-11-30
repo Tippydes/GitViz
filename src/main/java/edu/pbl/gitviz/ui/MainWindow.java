@@ -81,6 +81,8 @@ public final class MainWindow {
                 workspaceView::showHistory);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
                 this::chooseFolder);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN),
+                this::focusFilter);
 
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
@@ -104,7 +106,7 @@ public final class MainWindow {
         try {
             path = Path.of(stripQuotes(pathText.strip()));
         } catch (InvalidPathException e) {
-            showOpenFailure(null, ErrorInfo.invalidPath(pathText));
+            showOpenFailure(null, ErrorInfo.invalidPath(pathText), true);
             return;
         }
         // 只记下路径，不在这里判断它是不是文件夹：界面层不访问文件系统（§1.3 表 1），
@@ -112,7 +114,7 @@ public final class MainWindow {
         // 打开成功后会被替换成仓库根目录（见 showWorkspace）。
         lastBrowsedDirectory = path;
         welcomeView.setPathText(path.toString());
-        load(path);
+        load(path, true);
     }
 
     /** "选择文件夹…"或 Ctrl+O：弹出系统目录选择器（初始位置是上次浏览的目录）。 */
@@ -134,7 +136,7 @@ public final class MainWindow {
     /** 工具栏"刷新"或 F5：重新读取当前仓库并替换会话；失败时保留原会话（T22）。 */
     void refresh() {
         if (session != null) {
-            load(session.repoRoot());
+            load(session.repoRoot(), false);
         }
     }
 
@@ -146,7 +148,10 @@ public final class MainWindow {
         showWelcome();
     }
 
-    private void load(Path path) {
+    /**
+     * @param resetFilters true 表示这是一次新的打开（筛选条件回到"全部"）；false 表示 F5 刷新，条件保留（T22）
+     */
+    private void load(Path path, boolean resetFilters) {
         if (inFlight != null) {
             return;
         }
@@ -162,14 +167,14 @@ public final class MainWindow {
                 return;
             }
             finishLoading();
-            showWorkspace(task.getValue());
+            showWorkspace(task.getValue(), resetFilters);
         });
         task.setOnFailed(event -> {
             if (!isCurrent(task)) {
                 return;
             }
             finishLoading();
-            onOpenFailed(path, task.getException());
+            onOpenFailed(path, task.getException(), resetFilters);
         });
         inFlight = new LoadAttempt(token, task);
         busyMessage.setText("正在读取提交历史…");
@@ -178,20 +183,20 @@ public final class MainWindow {
     }
 
     /** T04 / T05：显示 P9，按用户选择决定下一步。 */
-    private void onOpenFailed(Path path, Throwable error) {
+    private void onOpenFailed(Path path, Throwable error, boolean resetFilters) {
         ErrorInfo info = error instanceof OpenFailure failure ? failure.info() : ErrorInfo.from(error, path);
         if (info.type() == ErrorType.GIT_MISSING || info.type() == ErrorType.GIT_TOO_OLD) {
             // Git 环境可能刚被改动（用户装了 Git），重新检测以刷新胶囊
             detectGitEnvironment();
         }
-        showOpenFailure(path, info);
+        showOpenFailure(path, info, resetFilters);
     }
 
     /**
      * P9 关闭后按用户的选择继续（T04 / T05）。界面此时保持原样：失败发生在工作区时，工作区仍然显示
      * 原来的会话（§2.3.1 规则 3），用户在选择器里点取消就应该停在原处，而不是被送回首页。
      */
-    private void showOpenFailure(Path retryPath, ErrorInfo info) {
+    private void showOpenFailure(Path retryPath, ErrorInfo info, boolean resetFilters) {
         Optional<ErrorAction> chosen = MessageDialog.showError(stage, info);
         switch (chosen.orElse(ErrorAction.CLOSE)) {
             case RESELECT ->
@@ -199,7 +204,7 @@ public final class MainWindow {
                     chooseFolder();
             case RETRY -> {
                 if (retryPath != null) {
-                    load(retryPath);
+                    load(retryPath, resetFilters);
                 }
             }
             default -> {
@@ -259,11 +264,21 @@ public final class MainWindow {
         welcomeView.focusPathField();
     }
 
-    private void showWorkspace(RepositorySession newSession) {
+    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框（§2.2.2 ③）。 */
+    private void focusFilter() {
+        if (session != null) {
+            workspaceView.focusKeyword();
+        }
+    }
+
+    /**
+     * @param resetFilters 新的打开从"全部"条件开始；F5 刷新保留当前条件（T22）
+     */
+    private void showWorkspace(RepositorySession newSession, boolean resetFilters) {
         session = newSession;
         // 下次打开目录选择器时从这里开始：仓库根目录比用户输入的那一层更有用
         lastBrowsedDirectory = newSession.repoRoot();
-        workspaceView.setSession(newSession);
+        workspaceView.setSession(newSession, resetFilters);
         content.getChildren().setAll(workspaceView);
         String name = newSession.hasCommits() ? newSession.displayName() : newSession.displayName() + "（空仓库）";
         stage.setTitle(BASE_TITLE + " — " + name);

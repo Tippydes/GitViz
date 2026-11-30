@@ -40,9 +40,10 @@ macOS、Linux 或 Git Bash：
 ```
 src/main/java/edu/pbl/gitviz/
 ├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo）
-├── service/      服务层（RepositoryLoader、RepositorySession、TimeDisplay）
+├── service/      服务层（RepositoryLoader、RepositorySession、TimeDisplay、FilterState）
+│   ├── 筛选      CommitFilter 按条件逐条判断、Authors 汇总作者、DateRange 时间范围
 │   └── git/      只读调用 git：GitCommand 白名单、GitRunner 进程管理、GitLogParser、GitService
-└── ui/           界面层（MainWindow、WelcomeView = P1、WorkspaceView、HistoryView = P3）
+└── ui/           界面层（MainWindow、WelcomeView = P1、WorkspaceView、HistoryView = P3、FilterBar 筛选栏）
 src/test/java/edu/pbl/gitviz/testutil/TestRepo.java   在临时目录里用 git 现场造测试仓库
 ```
 

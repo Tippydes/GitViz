@@ -64,8 +64,8 @@
 
 | 层次 | 主要组件 | 职责 |
 | --- | --- | --- |
-| 界面层 <br>（JavaFX） | MainWindow、WelcomeView、WorkspaceView、HistoryView、StatsView、CommitDetailView、BookmarksView 及各对话框 | 页面布局、接收用户输入、绘制图表；只在 JavaFX 应用线程中运行，不直接访问文件和 Git |
-| 服务层 | GitService、RepositoryLoader、StatsService、DiffService、RepositorySession、FilterState | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；按筛选条件计算统计；按需读取差异；保存当前会话状态 |
+| 界面层 <br>（JavaFX） | MainWindow、WelcomeView、WorkspaceView、HistoryView、FilterBar、StatsView、CommitDetailView、BookmarksView 及各对话框 | 页面布局、接收用户输入、绘制图表；只在 JavaFX 应用线程中运行，不直接访问文件和 Git |
+| 服务层 | GitService、RepositoryLoader、StatsService、DiffService、RepositorySession、FilterState、CommitFilter、Authors | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；按筛选条件筛选提交并计算统计；按需读取差异；保存当前会话状态 |
 | 持久化层 | SettingsStore、RepositoryStore、PresetStore、BookmarkStore、AnalysisCache、PersistenceExecutor | 读写 ~/.gitviz 下的 JSON 与 CSV 文件；加载时校验与修复；备份与原子写入；由单线程执行器排队写盘 |
 | 外部依赖 | Git 命令行（≥ 2.31）、本地文件系统 | 提供提交数据；保存程序数据 |
 
