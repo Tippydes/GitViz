@@ -4,9 +4,9 @@ import edu.pbl.gitviz.common.Platform;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.git.CancellationToken;
-import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
+import edu.pbl.gitviz.testutil.FakeGit;
 import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -15,10 +15,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -29,6 +31,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -88,11 +91,9 @@ class RepositoryLoaderTest {
 
         RepositorySession session = loader(repo.gitService()).load(repo.root());
 
-        // 用 toRealPath 比较：CI 的 %TEMP% 可能是 8.3 短路径（C:\Users\RUNNER~1\…），
-        // 加载器规范化后是长路径，直接比 Path 会在 Windows CI 上假失败
-        assertEquals(repo.root().toRealPath(), session.repoRoot());
+        assertSameDirectory(repo.root(), session.repoRoot());
         assertEquals("repo", session.displayName());
-        assertEquals(second, session.head().hash());
+        assertEquals(second, session.head().orElseThrow().hash());
         assertEquals(2, session.commitCount());
         assertSame(session.commits().get(1), session.findCommit(first).orElseThrow());
         assertTrue(session.findCommit("f".repeat(40)).isEmpty());
@@ -123,7 +124,7 @@ class RepositoryLoaderTest {
         repo.write("a.txt", "2\n").commit("加载之后又有人提交");
 
         // 同一次加载内部：HEAD 与列表都来自 readHead 得到的哈希，而不是各自再去读 HEAD
-        assertEquals(first, session.head().hash());
+        assertEquals(first, session.head().orElseThrow().hash());
         assertEquals(List.of(first), hashes(session.commits()));
     }
 
@@ -142,24 +143,166 @@ class RepositoryLoaderTest {
 
         // 有时间的排在前面；时间未知的排在最后，保持 git log 的顺序（HEAD 在前）
         assertEquals(List.of(normal, second, first), hashes(session.commits()));
-        assertEquals(second, session.head().hash());
+        assertEquals(second, session.head().orElseThrow().hash());
         assertEquals(TimeDisplay.UNKNOWN, TimeDisplay.defaults().format(session.commits().get(1)));
         assertEquals(TimeDisplay.UNKNOWN, TimeDisplay.defaults().format(session.commits().get(2)));
         assertEquals(3, session.commitCount(), "时间未知的提交不能让整个仓库打不开");
     }
 
     @Test
-    void openingAFolderThatIsNotARepositoryFailsWithAGitError() throws IOException {
-        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
-        TestRepo isolated = TestRepo.init(temp.resolve("isolation"));
-        // 不让 git 越过临时目录向上查找：上级目录恰好是某个仓库时，这个文件夹会被当成它的子目录
-        Map<String, String> environment = new HashMap<>(isolated.isolatedEnvironment());
+    void openingAFolderThatIsNotARepositoryIsReportedAsNotARepository() throws IOException {
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> loader(isolatedGit()).load(folder));
+
+        assertFailure(ErrorType.NOT_A_REPOSITORY, failure);
+        assertTrue(failure.info().message().contains(".git"));
+    }
+
+    @Test
+    void aPathThatDoesNotExistIsReportedBeforeCheckingGit() {
+        // git 也不可用：先说路径不存在，这个原因更根本
+        GitService git = new GitService(new GitRunner(temp.resolve("no-such-git.exe").toString(),
+                Duration.ofSeconds(10), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> loader(git).load(temp.resolve("不存在的文件夹")));
+
+        assertEquals(ErrorType.PATH_MISSING, failure.info().type());
+    }
+
+    @Test
+    void aFileCannotBeOpenedAsARepository() throws IOException {
+        TestRepo repo = TestRepo.init(temp);
+        Path file = repo.root().resolve("readme.md");
+        Files.writeString(file, "文档\n", StandardCharsets.UTF_8);
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> loader(repo.gitService()).load(file));
+
+        assertEquals(ErrorType.NOT_A_DIRECTORY, failure.info().type());
+    }
+
+    @Test
+    void aPathThatRunsThroughAFileIsReportedAsMissingNotAsAPermissionProblem() throws IOException {
+        // readme.md/sub：既不是权限问题，也不是"仓库损坏"。报"没有读取权限"会把用户引向权限设置
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("readme.md", "文档\n").commit("初始化");
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> loader(repo.gitService())
+                .load(repo.root().resolve("readme.md").resolve("sub")));
+
+        assertEquals(ErrorType.PATH_MISSING, failure.info().type());
+    }
+
+    @Test
+    void aGitThatStopsRespondingWhileReadingIsReportedAsATimeout() {
+        // 版本检测正常，读取提交时卡住：这不是"未检测到 Git"，要说超时（表 3 第七行）
+        TestRepo repo = TestRepo.init(temp.resolve("repo"));
+        repo.write("a.txt", "1\n").commit("初始化");
+        GitService hangingGit = new GitService(new GitRunner(
+                FakeGit.versionThenHangs(temp, 6).toString(), Duration.ofSeconds(2), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> loader(hangingGit).load(repo.root()));
+
+        assertEquals(ErrorType.COMMAND_FAILED, failure.info().type());
+        assertTrue(failure.info().message().contains("超时"), failure.info().message());
+        assertTrue(failure.info().technicalDetails().contains("rev-parse"), "技术详情要保留被卡住的命令");
+    }
+
+    @Test
+    void anEmptyRepositoryOpensWithAnEmptyCommitList() throws OpenFailure, IOException {
+        TestRepo repo = TestRepo.init(temp);
+
+        RepositorySession session = loader(repo.gitService()).load(repo.root());
+
+        assertFalse(session.hasCommits());
+        assertTrue(session.head().isEmpty());
+        assertEquals(0, session.commitCount());
+        assertNull(session.record().rootCommitHash());
+        assertEquals(0, session.record().lastCommitCount());
+        assertSameDirectory(repo.root(), session.repoRoot());
+    }
+
+    @Test
+    void aSubdirectoryOfTheRepositoryResolvesToItsRoot() throws OpenFailure, IOException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("src/main/java/A.java", "class A {}\n").commit("初始化");
+
+        RepositorySession session = loader(repo.gitService())
+                .load(repo.root().resolve("src").resolve("main"));
+
+        assertSameDirectory(repo.root(), session.repoRoot());
+        assertEquals(1, session.commitCount(), "要读到仓库的全部提交，而不只是子目录下的");
+    }
+
+    @Test
+    void aMissingGitIsReportedInsteadOfNotARepository() throws IOException {
+        // 没装 Git 时，普通文件夹也不能误报成"不是 Git 仓库"：先排除环境问题（§2.3.2①）
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
+        GitService git = new GitService(new GitRunner(temp.resolve("no-such-git.exe").toString(),
+                Duration.ofSeconds(10), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> loader(git).load(folder));
+
+        assertFailure(ErrorType.GIT_MISSING, failure);
+    }
+
+    @Test
+    void anOldGitIsRejectedBeforeReadingAnything() throws OpenFailure {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("初始化");
+        GitService oldGit = new GitService(new GitRunner(
+                FakeGit.version(temp, "git version 2.30.2.windows.1").toString(),
+                Duration.ofSeconds(10), Map.of()));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> loader(oldGit).load(repo.root()));
+
+        assertEquals(ErrorType.GIT_TOO_OLD, failure.info().type());
+        assertTrue(failure.info().message().contains("2.30.2"));
+    }
+
+    @Test
+    void aFailedOpenWritesNothing() throws IOException {
+        // 场景三：选错了目录。整个过程中不写任何文件，也不留下任何记录
+        GitService git = isolatedGit();
+        RepositoryLoader loader = loader(git);
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
+        Map<String, String> before = snapshot(temp);
+
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> loader.load(folder));
+
+        assertFailure(ErrorType.NOT_A_REPOSITORY, failure);
+        assertEquals(before, snapshot(temp), "打开失败时不能新增或修改任何文件");
+    }
+
+    /**
+     * 让 git 不越过临时目录向上查找：临时目录的上级恰好是某个仓库时，这里会被当成它的子目录。
+     *
+     * <p>目录名必须是 ASCII：surefire 故意把测试 JVM 的 {@code file.encoding} 设成 GBK，JDK 17 在 Linux 上
+     * 会用它编码进程参数，中文路径传到 git 时已经变形，失败原因就变成"找不到目录"而不是"不是仓库"。
+     */
+    private GitService isolatedGit() {
+        Map<String, String> environment = new HashMap<>(
+                TestRepo.init(temp.resolve("isolation")).isolatedEnvironment());
         environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
-        GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+        return new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+    }
 
-        GitException error = assertThrows(GitException.class, () -> loader(git).load(folder));
+    /** 断言失败类型；类型不对时把 git 的原始输出一起报出来，否则在 CI 上只能看到"类型不对"。 */
+    private static void assertFailure(ErrorType expected, OpenFailure failure) {
+        assertEquals(expected, failure.info().type(), "git 输出：" + failure.info().rawOutput());
+    }
 
-        assertEquals(GitException.Kind.NON_ZERO_EXIT, error.kind());
+    /**
+     * 两个路径是否指向同一个目录。会话里的根目录来自 {@code rev-parse --show-toplevel}，是 git 规范化后的
+     * 真实路径；而 Windows 上 {@code @TempDir} 沿用 {@code java.io.tmpdir}，可能是 8.3 短名
+     * （{@code C:\Users\RUNNER~1\...}）。两者指向同一个目录，所以比较真实路径而不是字符串。
+     */
+    private static void assertSameDirectory(Path expected, Path actual) throws IOException {
+        assertEquals(expected.toRealPath(), actual.toRealPath());
     }
 
     @Test
@@ -238,13 +381,10 @@ class RepositoryLoaderTest {
 
     @Test
     void aFailedOpenLeavesNoRecordBehind() throws Exception {
-        Path folder = Files.createDirectories(temp.resolve("普通文件夹"));
-        TestRepo isolated = TestRepo.init(temp.resolve("isolation"));
-        Map<String, String> environment = new HashMap<>(isolated.isolatedEnvironment());
-        environment.put("GIT_CEILING_DIRECTORIES", temp.toString());
-        GitService git = new GitService(new GitRunner("git", GitRunner.DEFAULT_TIMEOUT, environment));
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
+        GitService git = isolatedGit();
 
-        assertThrows(GitException.class, () -> loader(git).load(folder));
+        assertThrows(OpenFailure.class, () -> loader(git).load(folder));
 
         assertTrue(data.registry().records().isEmpty());
         assertFalse(Files.exists(data.repositoriesFile()));

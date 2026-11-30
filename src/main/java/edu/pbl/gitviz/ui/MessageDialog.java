@@ -1,0 +1,220 @@
+package edu.pbl.gitviz.ui;
+
+import edu.pbl.gitviz.service.ErrorAction;
+import edu.pbl.gitviz.service.ErrorInfo;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar.ButtonData;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.DialogPane;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TitledPane;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import javafx.stage.Window;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * P9 消息提示（§2.2.6）的两种形态：
+ *
+ * <ul>
+ *   <li><b>错误</b>：图标、标题、给初学者看的中文说明、出错的路径、默认折叠的"技术详情"（命令、退出码、
+ *       原始输出，可复制），以及按错误类型给出的操作（表 3）；</li>
+ *   <li><b>确认</b>：说明 + "确认 / 取消"，默认按钮是"取消"，误按 Enter 不会执行危险操作。</li>
+ * </ul>
+ *
+ * <p>"复制命令""复制详情"做成内容区里的小按钮，而不是底部操作按钮：底部按钮会自动关闭对话框，
+ * 复制之后对话框应当保持打开，用户才能执行命令或重试。
+ */
+final class MessageDialog {
+
+    /** 复制类操作不放进按钮栏，见类注释。 */
+    private static final List<ErrorAction> INLINE_ACTIONS = List.of(ErrorAction.COPY_COMMAND, ErrorAction.COPY_DETAILS);
+
+    /**
+     * 还没有接上处理代码的操作。数据里仍然保留它们（表 3 要求"未找到 Git"提供"打开设置"），
+     * 但暂时不显示按钮：点了没反应比没有按钮更糟。#18 做完设置后删掉这一行，并在 MainWindow 里处理返回值。
+     */
+    private static final List<ErrorAction> UNWIRED_ACTIONS = List.of(ErrorAction.OPEN_SETTINGS);
+
+    private MessageDialog() {
+    }
+
+    /**
+     * 显示错误提示，返回用户选择的操作（关闭窗口或按 Esc 时返回 {@link ErrorAction#CLOSE}）。
+     */
+    static Optional<ErrorAction> showError(Window owner, ErrorInfo info) {
+        Dialog<ErrorAction> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle("打开仓库失败");
+        dialog.setResizable(true);
+
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
+        pane.getStyleClass().add("message-dialog");
+        pane.setGraphic(icon("!", "dialog-icon-error"));
+        pane.setHeaderText(info.title());
+        pane.setContent(content(info));
+        pane.setPrefWidth(620);
+        pane.setMinHeight(Region.USE_PREF_SIZE);
+
+        Map<ButtonType, ErrorAction> actions = new LinkedHashMap<>();
+        for (ErrorAction action : info.actions()) {
+            // 复制类操作在内容区里；"关闭"统一放在最后；尚未接上处理的不显示
+            if (INLINE_ACTIONS.contains(action) || UNWIRED_ACTIONS.contains(action)
+                    || action == ErrorAction.CLOSE) {
+                continue;
+            }
+            ButtonType type = new ButtonType(label(action), ButtonData.OTHER);
+            pane.getButtonTypes().add(type);
+            actions.put(type, action);
+        }
+        ButtonType close = new ButtonType("关闭", ButtonData.CANCEL_CLOSE);
+        pane.getButtonTypes().add(close);
+        actions.put(close, ErrorAction.CLOSE);
+
+        highlightPrimary(pane, actions);
+        dialog.setResultConverter(actions::get);
+        return dialog.showAndWait();
+    }
+
+    /**
+     * 显示确认对话框，返回用户是否选择了"确认"。默认按钮和 Esc 都是"取消"（§2.2.6(c)）。
+     *
+     * @param confirmText 确认按钮的文字，例如"一并删除"
+     */
+    static boolean confirm(Window owner, String title, String message, String confirmText) {
+        Dialog<Boolean> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle(title);
+        dialog.setResizable(true);
+
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
+        pane.getStyleClass().add("message-dialog");
+        pane.setGraphic(icon("?", "dialog-icon-question"));
+        pane.setHeaderText(title);
+        Label text = new Label(message);
+        text.setWrapText(true);
+        text.setMaxWidth(520);
+        pane.setContent(new VBox(text));
+        pane.setPrefWidth(560);
+        pane.setMinHeight(Region.USE_PREF_SIZE);
+
+        ButtonType confirm = new ButtonType(confirmText, ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType("取消", ButtonData.CANCEL_CLOSE);
+        pane.getButtonTypes().addAll(confirm, cancel);
+        // 默认按钮是"取消"：误按 Enter 不会执行危险操作
+        Button confirmButton = (Button) pane.lookupButton(confirm);
+        Button cancelButton = (Button) pane.lookupButton(cancel);
+        if (confirmButton != null) {
+            confirmButton.setDefaultButton(false);
+        }
+        if (cancelButton != null) {
+            cancelButton.setDefaultButton(true);
+        }
+        dialog.setResultConverter(button -> button == confirm);
+        return dialog.showAndWait().orElse(false);
+    }
+
+    private static VBox content(ErrorInfo info) {
+        Label message = new Label(info.message());
+        message.setWrapText(true);
+        message.setMaxWidth(540);
+
+        VBox content = new VBox(10, message);
+
+        if (info.pathText() != null && !info.pathText().isBlank()) {
+            Label path = new Label("路径：" + info.pathText());
+            path.setWrapText(true);
+            path.setMaxWidth(540);
+            path.getStyleClass().add("dialog-path");
+            content.getChildren().add(path);
+        }
+
+        String copyCommand = info.copyCommandText();
+        if (copyCommand != null) {
+            content.getChildren().add(copyButton("复制命令", copyCommand));
+        }
+
+        String details = info.technicalDetails();
+        if (details != null) {
+            TextArea area = new TextArea(details);
+            area.setEditable(false);
+            area.setWrapText(false);
+            area.setPrefRowCount(8);
+            area.getStyleClass().add("technical-details");
+            VBox.setVgrow(area, Priority.ALWAYS);
+
+            Button copyDetails = copyButton("复制详情", details);
+            HBox footer = new HBox(copyDetails);
+            footer.setAlignment(Pos.CENTER_RIGHT);
+
+            VBox box = new VBox(8, area, footer);
+            TitledPane technical = new TitledPane("技术详情（可复制）", box);
+            // 默认折叠：避免初学者先被英文输出吓到
+            technical.setExpanded(false);
+            content.getChildren().add(technical);
+        }
+        return content;
+    }
+
+    private static Button copyButton(String text, String content) {
+        Button button = new Button(text);
+        button.setOnAction(event -> {
+            ClipboardContent clipboard = new ClipboardContent();
+            clipboard.putString(content);
+            Clipboard.getSystemClipboard().setContent(clipboard);
+            button.setText("已复制");
+            button.setDisable(true);
+        });
+        return button;
+    }
+
+    private static Label icon(String glyph, String styleClass) {
+        Label icon = new Label(glyph);
+        icon.getStyleClass().addAll("dialog-icon", styleClass);
+        return icon;
+    }
+
+    /** 主要操作（重新选择 / 重试 / 打开设置）设为默认按钮，"关闭"作为取消按钮。 */
+    private static void highlightPrimary(DialogPane pane, Map<ButtonType, ErrorAction> actions) {
+        for (Map.Entry<ButtonType, ErrorAction> entry : actions.entrySet()) {
+            Button button = (Button) pane.lookupButton(entry.getKey());
+            if (button == null) {
+                continue;
+            }
+            boolean primary = switch (entry.getValue()) {
+                case RESELECT, RETRY, OPEN_SETTINGS -> true;
+                default -> false;
+            };
+            if (primary && !button.isDefaultButton()) {
+                button.setDefaultButton(true);
+            }
+        }
+    }
+
+    private static String label(ErrorAction action) {
+        return switch (action) {
+            case RESELECT -> "重新选择…";
+            case OPEN_SETTINGS -> "打开设置";
+            case RETRY -> "重试";
+            case COPY_COMMAND -> "复制命令";
+            case COPY_DETAILS -> "复制详情";
+            case CLOSE -> "关闭";
+        };
+    }
+}

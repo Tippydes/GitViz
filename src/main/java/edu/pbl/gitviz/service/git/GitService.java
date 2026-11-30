@@ -3,6 +3,7 @@ package edu.pbl.gitviz.service.git;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -40,14 +41,37 @@ public final class GitService {
     }
 
     /**
-     * 仓库根目录（§2.2.1 ②）：用户可以选择仓库根目录，也可以选择其中任意子目录，
-     * 这里用 {@code rev-parse --show-toplevel} 统一换算成根目录。
+     * 检测 Git 是否可执行以及它的版本（§2.2.1"Git 环境状态"、§2.3.2 校验阶段的第二步）。
      *
-     * <p>返回的路径来自 git 的输出，尚未规范化；调用方应再用 {@code toRealPath()} 消掉符号链接和大小写差异。
-     *
-     * @throws GitException 目录不是 Git 仓库，或 git 无法执行
+     * @throws GitException git 无法启动（未安装、路径错误）或版本输出无法识别时为
+     *                      {@link GitException.Kind#START_FAILED} / {@link GitException.Kind#OUTPUT_UNREADABLE}
      */
-    public Path repoRoot(Path directory, CancellationToken token) throws GitException {
+    public GitEnvironment environment() throws GitException {
+        GitResult<String> result = runner.runText(null, GitCommand.of("--version")).requireSuccess();
+        GitVersion version;
+        try {
+            version = GitVersion.parse(result.stdout());
+        } catch (IllegalArgumentException unreadable) {
+            throw GitException.outputUnreadable(result.commandLine(), unreadable, result.stderr());
+        }
+        return new GitEnvironment(runner.executable(), version);
+    }
+
+    /**
+     * 定位仓库根目录（§2.2.1②）：用户可以选择仓库根目录，也可以选择其中任意子目录。
+     * 在配置文件、工作区或子模块里运行时，git 会沿上级目录找到包含 {@code .git} 的那一层。
+     *
+     * <p>返回的路径尚未经过 {@code toRealPath()}；调用方需要消掉符号链接和大小写差异时应自行调用。
+     *
+     * @throws GitException 不是 Git 仓库时为 {@link GitException.Kind#NON_ZERO_EXIT}，stderr 含
+     *                      {@code not a git repository}
+     */
+    public Path findRepositoryRoot(Path directory) throws GitException {
+        return findRepositoryRoot(directory, new CancellationToken());
+    }
+
+    /** 同 {@link #findRepositoryRoot(Path)}，可取消。 */
+    public Path findRepositoryRoot(Path directory, CancellationToken token) throws GitException {
         // 这里不能加末尾的 "--"：rev-parse 会把非选项参数原样输出，"--" 会变成输出的第二行
         GitResult<String> result = runner.runText(directory,
                 GitCommand.of("rev-parse", "--show-toplevel"), token).requireSuccess();
@@ -57,7 +81,28 @@ public final class GitService {
                     new GitOutputParseException("rev-parse --show-toplevel 的输出不符合预期：" + text),
                     result.stderr());
         }
-        return Path.of(text);
+        try {
+            return Path.of(text).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            throw GitException.outputUnreadable(result.commandLine(), e, result.stderr());
+        }
+    }
+
+    /**
+     * 仓库是否已经有提交。新建的空仓库没有 HEAD，许多 git 命令都会失败，所以打开流程先问这一句，
+     * 空仓库直接进入 P3 的空状态（§2.3.2"校验通过后"）。
+     */
+    public boolean hasCommits(Path repo, CancellationToken token) throws GitException {
+        // --quiet 让"没有 HEAD"这种预期情况不往 stderr 写 fatal；退出码 1 表示确实没有
+        GitResult<String> result = runner.runText(repo,
+                GitCommand.of("rev-parse", "--verify", "--quiet", "HEAD"), token);
+        if (result.succeeded()) {
+            return true;
+        }
+        if (result.exitCode() == 1 && result.stderr().isBlank()) {
+            return false;
+        }
+        throw GitException.nonZeroExit(result.commandLine(), result.exitCode(), result.stderr());
     }
 
     /** 当前 HEAD 的完整哈希，以及它所在的分支（分离头指针时 ref 为 null）。 */

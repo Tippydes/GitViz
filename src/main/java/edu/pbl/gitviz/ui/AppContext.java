@@ -20,12 +20,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class AppContext {
 
+    private final GitService gitService;
     private final RepositoryRegistry registry;
     private final RepositoryLoader repositoryLoader;
     private final ObjectProperty<TimeDisplay> timeDisplay = new SimpleObjectProperty<>(TimeDisplay.defaults());
     private final ExecutorService background;
 
-    private AppContext(RepositoryRegistry registry, RepositoryLoader repositoryLoader) {
+    private AppContext(GitService gitService, RepositoryRegistry registry, RepositoryLoader repositoryLoader) {
+        this.gitService = gitService;
         this.registry = registry;
         this.repositoryLoader = repositoryLoader;
         AtomicInteger counter = new AtomicInteger();
@@ -38,8 +40,9 @@ public final class AppContext {
 
     /** 首次启动时创建 {@code ~/.gitviz} 并清理残留的临时文件，然后读入仓库记录（§3.6 ①）。 */
     public static AppContext createDefault() {
+        GitService gitService = new GitService();
         RepositoryRegistry registry = RepositoryRegistry.openDefault();
-        return new AppContext(registry, registry.newLoader(new GitService()));
+        return new AppContext(gitService, registry, registry.newLoader(gitService));
     }
 
     public RepositoryRegistry registry() {
@@ -48,6 +51,11 @@ public final class AppContext {
 
     public RepositoryLoader repositoryLoader() {
         return repositoryLoader;
+    }
+
+    /** 检测 Git 环境（启动时显示状态胶囊）用。只在后台线程调用。 */
+    public GitService gitService() {
+        return gitService;
     }
 
     /**

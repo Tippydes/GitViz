@@ -2,58 +2,141 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.RecentRepos;
+import edu.pbl.gitviz.service.git.GitVersion;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.Dragboard;
+import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
+import java.io.File;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * P1 欢迎页（§2.2.1）。
- *
- * <p>本 ticket 实现：路径输入框与"打开"按钮、右侧的最近仓库列表、底部版本与数据目录。
- * Git 环境状态、拖放与目录选择器由 #2、#6 加入。
+ * P1 欢迎页（§2.2.1）：右上角的 Git 环境状态胶囊，左侧三种等价打开方式（拖入文件夹、"选择文件夹…"、
+ * 路径输入），右侧最近打开的仓库列表，以及底部版本与数据目录。
  */
 public final class WelcomeView extends BorderPane {
 
+    private static final String DROP_HINT = "请拖入文件夹";
+
     private final TextField pathField = new TextField();
+    private final Label dropHint = new Label();
+    private final Label gitPill = new Label();
+    private final Tooltip gitTooltip = new Tooltip();
     private final RecentReposView recentRepos;
 
     /**
-     * @param onOpen             用路径打开仓库
-     * @param onOpenRecent       双击最近仓库打开
-     * @param dataDirectory      数据目录，显示在页面底部
+     * @param onOpen              打开仓库（三种方式共用）
+     * @param onChooseFolder      弹出系统目录选择器
+     * @param onOpenRecent        双击最近仓库打开
+     * @param dataDirectory       数据目录，显示在页面底部
      * @param onOpenDataDirectory 点击数据目录时执行（由调用方放到后台线程）
-     * @param recentListing      按过滤词取最近仓库列表；规则由服务层计算
+     * @param recentListing       按过滤词取最近仓库列表；规则由服务层计算
      */
-    public WelcomeView(Consumer<String> onOpen, Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory,
+    public WelcomeView(Consumer<String> onOpen, Runnable onChooseFolder,
+                       Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory,
                        Runnable onOpenDataDirectory, Function<String, RecentRepos.Listing> recentListing) {
         Objects.requireNonNull(onOpen, "onOpen");
+        Objects.requireNonNull(onChooseFolder, "onChooseFolder");
+        Objects.requireNonNull(dataDirectory, "dataDirectory");
+        Objects.requireNonNull(onOpenDataDirectory, "onOpenDataDirectory");
         getStyleClass().add("welcome-view");
-        recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"), recentListing);
+        this.recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"), recentListing);
 
+        setTop(createHeader());
+        HBox columns = createColumns(onOpen, onChooseFolder);
+        BorderPane.setMargin(columns, new Insets(24, 0, 0, 0));
+        setCenter(columns);
+        setBottom(createFooter(dataDirectory, onOpenDataDirectory));
+        setGitChecking();
+    }
+
+    public void focusPathField() {
+        Platform.runLater(pathField::requestFocus);
+    }
+
+    public void setPathText(String text) {
+        pathField.setText(text == null ? "" : text);
+    }
+
+    /** 按当前过滤词刷新右侧列表；回到 P1 或打开仓库成功后调用。 */
+    public void refreshRecent() {
+        recentRepos.refresh();
+    }
+
+    /** 状态胶囊：检测中（灰）。 */
+    public void setGitChecking() {
+        setPill("正在检测 Git…", "pill-checking", null);
+    }
+
+    /** 状态胶囊：已就绪（绿，附版本号）。 */
+    public void setGitReady(GitVersion version) {
+        setPill("Git " + version + " 已就绪", "pill-ready", "Git 可以正常使用。");
+    }
+
+    /** 状态胶囊：未检测到 Git（红）。 */
+    public void setGitMissing() {
+        setPill("未检测到 Git", "pill-missing",
+                "读取提交历史需要 Git。\n"
+                        + "请从 https://git-scm.com/downloads 下载并安装 Git，"
+                        + "安装时保持默认的“将 Git 加入 PATH”选项，然后重新打开本程序。\n"
+                        + "检测会随下一次打开仓库重新进行。");
+    }
+
+    /** 状态胶囊：版本过低（橙）。 */
+    public void setGitTooOld(GitVersion version) {
+        setPill("Git " + version + " 版本过低（需要 2.31）", "pill-too-old",
+                "当前 Git 版本是 " + version + "，程序需要 2.31 或更高版本。\n"
+                        + "旧版本缺少读取合并提交所需的选项，读出的历史会不完整。\n"
+                        + "请从 https://git-scm.com/downloads 升级 Git。");
+    }
+
+    private Pane createHeader() {
         Label title = new Label("Git 提交历史可视化与仓库分析工具");
         title.getStyleClass().add("welcome-title");
         Label subtitle = new Label("选择一个本地 Git 仓库，查看它的提交历史");
         subtitle.getStyleClass().add("welcome-subtitle");
 
+        gitPill.getStyleClass().add("git-pill");
+        gitTooltip.setShowDelay(Duration.millis(300));
+        gitTooltip.setWrapText(true);
+        gitTooltip.setMaxWidth(380);
+
+        Pane spacer = new Pane();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        HBox header = new HBox(16, new VBox(6, title, subtitle), spacer, gitPill);
+        header.setAlignment(Pos.CENTER_LEFT);
+        return header;
+    }
+
+    private HBox createColumns(Consumer<String> onOpen, Runnable onChooseFolder) {
+        VBox dropZone = createDropZone(onOpen, onChooseFolder);
+
         Label pathLabel = new Label("仓库路径");
         pathLabel.getStyleClass().add("field-label");
-        pathField.setPromptText("输入或粘贴仓库根目录的路径，例如 D:\\pbl\\git-visualizer");
+        pathField.setPromptText("输入或粘贴仓库路径，例如 D:\\pbl\\git-visualizer");
         HBox.setHgrow(pathField, Priority.ALWAYS);
 
         Button openButton = new Button("打开");
+        // 路径框为空时"打开"不可用
         openButton.disableProperty().bind(Bindings.createBooleanBinding(
                 () -> pathField.getText() == null || pathField.getText().isBlank(), pathField.textProperty()));
         // 回车（TextField 的 onAction）和"打开"按钮走同一个入口；不用 defaultButton，避免同一次回车触发两次
@@ -68,11 +151,14 @@ public final class WelcomeView extends BorderPane {
         HBox inputRow = new HBox(8, pathField, openButton);
         inputRow.setAlignment(Pos.CENTER_LEFT);
 
-        VBox card = new VBox(8, pathLabel, inputRow);
+        Label inputHint = new Label("可以直接选择仓库根目录，也可以选择其中的任意子目录。");
+        inputHint.getStyleClass().add("muted");
+
+        VBox card = new VBox(12, dropZone, pathLabel, inputRow, inputHint);
         card.getStyleClass().add("welcome-card");
         card.setMaxWidth(Double.MAX_VALUE);
 
-        VBox openColumn = new VBox(24, new VBox(6, title, subtitle), card);
+        VBox openColumn = new VBox(card);
         openColumn.setAlignment(Pos.TOP_LEFT);
         openColumn.setMinWidth(360);
         HBox.setHgrow(openColumn, Priority.ALWAYS);
@@ -84,18 +170,84 @@ public final class WelcomeView extends BorderPane {
 
         HBox columns = new HBox(28, openColumn, recentPanel);
         columns.setAlignment(Pos.TOP_LEFT);
-
-        setCenter(columns);
-        setBottom(createFooter(dataDirectory, onOpenDataDirectory));
+        return columns;
     }
 
-    /** 按当前过滤词刷新右侧列表；回到 P1 或打开仓库成功后调用。 */
-    public void refreshRecent() {
-        recentRepos.refresh();
+    private VBox createDropZone(Consumer<String> onOpen, Runnable onChooseFolder) {
+        Label prompt = new Label("把仓库文件夹拖到这里");
+        prompt.getStyleClass().add("drop-zone-title");
+
+        Button chooseButton = new Button("选择文件夹…");
+        chooseButton.setTooltip(new Tooltip("从系统中选择仓库文件夹（Ctrl+O）"));
+        chooseButton.setOnAction(event -> onChooseFolder.run());
+
+        dropHint.getStyleClass().add("drop-zone-hint");
+        dropHint.setVisible(false);
+        dropHint.setManaged(false);
+
+        VBox dropZone = new VBox(8, prompt, chooseButton, dropHint);
+        dropZone.setAlignment(Pos.CENTER);
+        dropZone.getStyleClass().add("drop-zone");
+
+        dropZone.setOnDragOver(event -> {
+            if (event.getDragboard().hasFiles()) {
+                event.acceptTransferModes(TransferMode.COPY);
+            }
+            event.consume();
+        });
+        dropZone.setOnDragEntered(event -> {
+            dropZone.getStyleClass().add("drop-zone-active");
+            event.consume();
+        });
+        dropZone.setOnDragExited(event -> {
+            dropZone.getStyleClass().remove("drop-zone-active");
+            event.consume();
+        });
+        dropZone.setOnDragDropped(event -> {
+            dropZone.getStyleClass().remove("drop-zone-active");
+            String folder = folderFromDrag(event.getDragboard());
+            // 拖入的是文件而不是文件夹时，只在虚线框内提示，不进入打开流程
+            showDropHint(folder == null);
+            event.setDropCompleted(folder != null);
+            event.consume();
+            if (folder != null) {
+                onOpen.accept(folder);
+            }
+        });
+        // 一旦开始输入路径，之前的拖放提示就不再需要
+        pathField.textProperty().addListener((observable, previous, current) -> showDropHint(false));
+        return dropZone;
     }
 
-    public void focusPathField() {
-        Platform.runLater(pathField::requestFocus);
+    /** 拖放的必须恰好是文件夹；拖入文件或空白内容时返回 null。多个项目时取第一个文件夹。 */
+    private static String folderFromDrag(Dragboard dragboard) {
+        if (!dragboard.hasFiles()) {
+            return null;
+        }
+        List<File> files = dragboard.getFiles();
+        if (files == null || files.isEmpty()) {
+            return null;
+        }
+        for (File file : files) {
+            if (!file.isDirectory()) {
+                return null;
+            }
+        }
+        return files.get(0).getAbsolutePath();
+    }
+
+    private void showDropHint(boolean visible) {
+        dropHint.setText(DROP_HINT);
+        dropHint.setVisible(visible);
+        dropHint.setManaged(visible);
+    }
+
+    private void setPill(String text, String stateStyleClass, String tooltip) {
+        gitPill.setText(text);
+        gitPill.getStyleClass().removeAll("pill-checking", "pill-ready", "pill-missing", "pill-too-old");
+        gitPill.getStyleClass().add(stateStyleClass);
+        gitTooltip.setText(tooltip == null ? "" : tooltip);
+        gitPill.setTooltip(tooltip == null ? null : gitTooltip);
     }
 
     /** 底部：程序版本与数据目录位置（§2.2.1 ⑤）。 */
