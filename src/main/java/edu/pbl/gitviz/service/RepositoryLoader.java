@@ -4,7 +4,6 @@ import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
-import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitService;
@@ -22,7 +21,7 @@ import java.util.Optional;
  *
  * <p>校验链、进度、缓存由 #2、#3、#13 加入；本类只负责把一次成功打开所需的数据准备好，
  * 并算出这次打开应落到哪一条仓库记录。记录只由界面层在校验成功后提交
- * （{@link RepositoryStore#commit}），所以失败或取消不会留下任何记录。
+ * （{@link RepositoryRegistry#recordOpened}），所以失败或取消不会留下任何记录。
  *
  * <p>在后台线程调用；本类不接触任何界面对象。
  */
@@ -48,11 +47,11 @@ public final class RepositoryLoader {
     };
 
     private final GitService git;
-    private final RepositoryStore store;
+    private final RepositoryRegistry registry;
 
-    public RepositoryLoader(GitService git, RepositoryStore store) {
+    public RepositoryLoader(GitService git, RepositoryRegistry registry) {
         this.git = Objects.requireNonNull(git, "git");
-        this.store = Objects.requireNonNull(store, "store");
+        this.registry = Objects.requireNonNull(registry, "registry");
     }
 
     public RepositorySession load(Path repoPath) throws GitException, IOException {
@@ -87,8 +86,8 @@ public final class RepositoryLoader {
         commits.sort(NEWEST_FIRST);
         String rootHash = rootCommitHash(commits);
         RepositoryRecord record = countsAsOpen
-                ? store.prepareOpen(root, rootHash, commits.size())
-                : store.prepareRefresh(root, rootHash, commits.size());
+                ? registry.prepareOpen(root, rootHash, commits.size())
+                : registry.prepareRefresh(root, rootHash, commits.size());
         return new RepositorySession(root, head, commits, log.warnings(), record);
     }
 

@@ -39,15 +39,16 @@ macOS、Linux 或 Git Bash：
 
 ```
 src/main/java/edu/pbl/gitviz/
+├── common/       与层无关的小工具（Platform：运行平台判断）
 ├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo、RepositoryRecord）
-├── service/      服务层（RepositoryLoader、RepositorySession、TimeDisplay、RecentRepos）
+├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、TimeDisplay、RecentRepos）
 │   └── git/      只读调用 git：GitCommand 白名单、GitRunner 进程管理、GitLogParser、GitService
 ├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore）
 └── ui/           界面层（MainWindow、WelcomeView = P1、WorkspaceView、HistoryView = P3）
 src/test/java/edu/pbl/gitviz/testutil/   临时目录里的测试仓库（TestRepo）与数据目录（TestDataDirectory）
 ```
 
-界面层只依赖服务层，服务层不接触界面对象；持久化层是纯 Java，只被服务层和界面层调用。三层都能脱离界面单独测试。
+界面层只依赖服务层（例如仓库记录一律经 `RepositoryRegistry` 读写，界面不碰持久化层的类），服务层不接触界面对象；持久化层是纯 Java，只被服务层调用。三层都能脱离界面单独测试。
 
 ## 文档
 

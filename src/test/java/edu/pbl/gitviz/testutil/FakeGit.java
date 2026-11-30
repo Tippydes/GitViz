@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.testutil;
 
+import edu.pbl.gitviz.common.Platform;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -15,13 +17,9 @@ public final class FakeGit {
     private FakeGit() {
     }
 
-    public static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase().startsWith("windows");
-    }
-
     /** 启动后什么也不输出，睡 {@code seconds} 秒再退出（期间会产生一个子进程）。 */
     public static Path sleeping(Path dir, int seconds) {
-        return isWindows()
+        return Platform.isWindows()
                 ? script(dir, "fake-git-sleep.cmd", "@echo off\r\nping -n " + (seconds + 1) + " 127.0.0.1 > nul\r\n")
                 : script(dir, "fake-git-sleep.sh", "#!/bin/sh\nsleep " + seconds + "\n");
     }

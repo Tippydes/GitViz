@@ -24,8 +24,11 @@ public final class DataDirectory {
     /** 上一个版本的备份后缀（§3.6）。 */
     public static final String BACKUP_SUFFIX = ".bak";
 
-    /** 清理残留 .tmp 时向下查找的层数：数据目录本身，加上 cache/{repoId}/。 */
-    private static final int TEMP_CLEANUP_DEPTH = 2;
+    /**
+     * 清理残留 .tmp 时向下查找的层数。深度从数据目录本身（0）算起：
+     * {@code cache} 为 1，{@code cache/{repoId}} 为 2，缓存文件在 3，因此要走到 3。
+     */
+    private static final int TEMP_CLEANUP_DEPTH = 3;
 
     private final Path root;
 
@@ -48,10 +51,6 @@ public final class DataDirectory {
 
     public Path repositoriesFile() {
         return root.resolve("repositories.json");
-    }
-
-    public Path cacheDirectory() {
-        return root.resolve("cache");
     }
 
     /** 首次启动时创建目录。 */

@@ -98,15 +98,6 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
                 openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
-    public RepositoryRecord withLastActiveTab(ActiveTab tab) {
-        return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
-                openCount, lastCommitCount, pinned, archived, tab, defaultPresetId);
-    }
-
-    public UUID repoUuid() {
-        return UUID.fromString(repoId);
-    }
-
     /** 记录中的路径；文件被手工改坏时可能无法解析，由调用方决定如何处理。 */
     public Path repoPath() {
         return Path.of(path);

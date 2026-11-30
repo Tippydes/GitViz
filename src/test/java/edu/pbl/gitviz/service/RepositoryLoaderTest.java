@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.common.Platform;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.git.CancellationToken;
@@ -52,7 +53,7 @@ class RepositoryLoaderTest {
         if (data == null) {
             data = TestDataDirectory.create(temp.resolve("data"));
         }
-        return new RepositoryLoader(git, data.store());
+        return new RepositoryLoader(git, data.registry());
     }
 
     @Test
@@ -176,13 +177,13 @@ class RepositoryLoaderTest {
         assertEquals(1, record.openCount());
         assertEquals("repo", record.displayName());
         assertEquals(repo.root().toRealPath().toString(), record.path());
-        assertTrue(data.store().findByPath(repo.root()).isEmpty(), "只把结果交给界面，打开流程本身不写记录");
+        assertTrue(data.registry().records().isEmpty(), "只把结果交给界面，打开流程本身不写记录");
 
-        data.store().commit(record);
+        data.registry().recordOpened(record);
         data.awaitWrites();
 
-        assertEquals(1, data.store().records().size());
-        assertTrue(Files.exists(data.directory().repositoriesFile()), "commit 之后才出现 repositories.json");
+        assertEquals(1, data.registry().records().size());
+        assertTrue(Files.exists(data.repositoriesFile()), "commit 之后才出现 repositories.json");
     }
 
     @Test
@@ -192,12 +193,12 @@ class RepositoryLoaderTest {
         Path subdirectory = Files.createDirectories(repo.root().resolve("src/main"));
 
         RepositorySession first = loader(repo.gitService()).load(subdirectory);
-        data.store().commit(first.record());
+        data.registry().recordOpened(first.record());
         RepositorySession second = loader(repo.gitService()).load(repo.root());
-        data.store().commit(second.record());
+        data.registry().recordOpened(second.record());
         data.awaitWrites();
 
-        List<RepositoryRecord> records = data.store().records();
+        List<RepositoryRecord> records = data.registry().records();
         assertEquals(1, records.size(), "子目录和根目录是同一个仓库，只应有一条记录");
         assertEquals(2, records.get(0).openCount());
         assertEquals(repo.root().toRealPath().toString(), records.get(0).path(), "记录里保存的是仓库根目录");
@@ -205,19 +206,18 @@ class RepositoryLoaderTest {
 
     @Test
     void onlyCaseDifferenceInThePathStillReusesTheRecord() throws Exception {
-        Assumptions.assumeTrue(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("windows"),
-                "路径不区分大小写是 Windows 的行为");
+        Assumptions.assumeTrue(Platform.isWindows(), "路径不区分大小写是 Windows 的行为");
         TestRepo repo = TestRepo.init(temp);
         repo.write("a.txt", "1\n").commit("初始化");
         Path upperCase = Path.of(repo.root().toAbsolutePath().toString().toUpperCase(Locale.ROOT));
 
         RepositorySession first = loader(repo.gitService()).load(repo.root());
-        data.store().commit(first.record());
+        data.registry().recordOpened(first.record());
         RepositorySession second = loader(repo.gitService()).load(upperCase);
-        data.store().commit(second.record());
+        data.registry().recordOpened(second.record());
 
-        assertEquals(1, data.store().records().size());
-        assertEquals(2, data.store().records().get(0).openCount());
+        assertEquals(1, data.registry().records().size());
+        assertEquals(2, data.registry().records().get(0).openCount());
     }
 
     @Test
@@ -225,13 +225,13 @@ class RepositoryLoaderTest {
         TestRepo repo = TestRepo.init(temp);
         repo.write("a.txt", "1\n").commit("初始化");
         RepositorySession opened = loader(repo.gitService()).load(repo.root());
-        data.store().commit(opened.record());
+        data.registry().recordOpened(opened.record());
         repo.write("a.txt", "2\n").commit("刷新前新增的提交");
 
         RepositorySession refreshed = loader(repo.gitService()).loadForRefresh(repo.root(), new CancellationToken());
-        data.store().commit(refreshed.record());
+        data.registry().recordOpened(refreshed.record());
 
-        RepositoryRecord record = data.store().records().get(0);
+        RepositoryRecord record = data.registry().records().get(0);
         assertEquals(2, record.lastCommitCount());
         assertEquals(1, record.openCount(), "F5 不是一次新的打开");
         assertEquals(opened.record().lastOpenedAt(), record.lastOpenedAt());
@@ -247,8 +247,8 @@ class RepositoryLoaderTest {
 
         assertThrows(GitException.class, () -> loader(git).load(folder));
 
-        assertTrue(data.store().records().isEmpty());
-        assertFalse(Files.exists(data.directory().repositoriesFile()));
+        assertTrue(data.registry().records().isEmpty());
+        assertFalse(Files.exists(data.repositoriesFile()));
     }
 
     private static List<String> hashes(List<CommitRecord> commits) {

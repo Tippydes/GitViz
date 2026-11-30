@@ -1,9 +1,6 @@
 package edu.pbl.gitviz.testutil;
 
-import edu.pbl.gitviz.persistence.AtomicFileWriter;
-import edu.pbl.gitviz.persistence.DataDirectory;
-import edu.pbl.gitviz.persistence.PersistenceExecutor;
-import edu.pbl.gitviz.persistence.RepositoryStore;
+import edu.pbl.gitviz.service.RepositoryRegistry;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,20 +11,18 @@ import java.time.Duration;
 /**
  * 测试用的数据目录：指向 {@code @TempDir} 下的子目录，从不触碰真实的 {@code ~/.gitviz}。
  *
- * <p>用完调用 {@link #awaitWrites()} 等待写盘完成，或 {@link #close()} 结束写线程。
+ * <p>用完调用 {@link #awaitWrites()} 等待写盘完成再读文件断言，或 {@link #close()} 结束写线程。
  */
 public final class TestDataDirectory implements AutoCloseable {
 
     private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(10);
 
-    private final DataDirectory directory;
-    private final PersistenceExecutor executor;
-    private final RepositoryStore store;
+    private final Path dataRoot;
+    private final RepositoryRegistry registry;
 
-    private TestDataDirectory(DataDirectory directory, PersistenceExecutor executor, RepositoryStore store) {
-        this.directory = directory;
-        this.executor = executor;
-        this.store = store;
+    private TestDataDirectory(Path dataRoot, RepositoryRegistry registry) {
+        this.dataRoot = dataRoot;
+        this.registry = registry;
     }
 
     /** 数据目录位于 {@code tempDir/data}，使用系统时钟。 */
@@ -36,54 +31,36 @@ public final class TestDataDirectory implements AutoCloseable {
     }
 
     public static TestDataDirectory create(Path tempDir, Clock clock) {
-        return open(tempDir, clock, true);
-    }
-
-    /** 模拟数据文件损坏时的只读运行：不读取已有文件，也不写盘。 */
-    public static TestDataDirectory readOnly(Path tempDir, Clock clock) {
-        return open(tempDir, clock, false);
-    }
-
-    private static TestDataDirectory open(Path tempDir, Clock clock, boolean writable) {
-        DataDirectory directory = new DataDirectory(tempDir.resolve("data"));
-        PersistenceExecutor executor = new PersistenceExecutor(new AtomicFileWriter(), failure -> { });
+        Path dataRoot = tempDir.resolve("data");
         try {
-            directory.createIfMissing();
-            RepositoryStore store = writable
-                    ? RepositoryStore.load(directory, executor, clock)
-                    : RepositoryStore.readOnly(directory, executor, clock);
-            return new TestDataDirectory(directory, executor, store);
+            return new TestDataDirectory(dataRoot, RepositoryRegistry.open(dataRoot, clock));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    public DataDirectory directory() {
-        return directory;
+    /** 服务层门面：界面层看到的就是这个对象。 */
+    public RepositoryRegistry registry() {
+        return registry;
     }
 
-    public RepositoryStore store() {
-        return store;
+    public Path dataRoot() {
+        return dataRoot;
     }
 
-    public PersistenceExecutor executor() {
-        return executor;
+    public Path repositoriesFile() {
+        return dataRoot.resolve("repositories.json");
     }
 
     /** 等待排队的写入全部完成，便于随后读取文件做断言。 */
     public void awaitWrites() {
-        try {
-            if (!executor.awaitIdle(WRITE_TIMEOUT)) {
-                throw new AssertionError("等待写盘超时");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError("等待写盘时被中断", e);
+        if (!registry.awaitWrites(WRITE_TIMEOUT)) {
+            throw new AssertionError("等待写盘超时");
         }
     }
 
     @Override
     public void close() {
-        executor.close(Duration.ofSeconds(5));
+        registry.close();
     }
 }

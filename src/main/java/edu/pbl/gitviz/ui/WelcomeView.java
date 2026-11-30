@@ -30,11 +30,13 @@ public final class WelcomeView extends BorderPane {
     private final RecentReposView recentRepos;
 
     /**
-     * @param onOpen       用路径打开仓库
-     * @param onOpenRecent 双击最近仓库打开
-     * @param dataDirectory 数据目录，显示在页面底部，点击在文件管理器中打开
+     * @param onOpen             用路径打开仓库
+     * @param onOpenRecent       双击最近仓库打开
+     * @param dataDirectory      数据目录，显示在页面底部
+     * @param onOpenDataDirectory 点击数据目录时执行（由调用方放到后台线程）
      */
-    public WelcomeView(Consumer<String> onOpen, Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory) {
+    public WelcomeView(Consumer<String> onOpen, Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory,
+                       Runnable onOpenDataDirectory) {
         Objects.requireNonNull(onOpen, "onOpen");
         getStyleClass().add("welcome-view");
         recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"));
@@ -82,7 +84,7 @@ public final class WelcomeView extends BorderPane {
         columns.setAlignment(Pos.TOP_LEFT);
 
         setCenter(columns);
-        setBottom(createFooter(dataDirectory));
+        setBottom(createFooter(dataDirectory, onOpenDataDirectory));
     }
 
     /** 用最新的仓库记录刷新右侧列表。 */
@@ -95,7 +97,7 @@ public final class WelcomeView extends BorderPane {
     }
 
     /** 底部：程序版本与数据目录位置（§2.2.1 ⑤）。 */
-    private HBox createFooter(Path dataDirectory) {
+    private HBox createFooter(Path dataDirectory, Runnable onOpenDataDirectory) {
         Label version = new Label("版本 " + AppInfo.VERSION);
         version.getStyleClass().add("muted");
 
@@ -107,7 +109,7 @@ public final class WelcomeView extends BorderPane {
 
         Hyperlink dataLink = new Hyperlink(dataDirectory.toString());
         dataLink.getStyleClass().add("footer-link");
-        dataLink.setOnAction(event -> AppInfo.openInFileManager(dataDirectory));
+        dataLink.setOnAction(event -> onOpenDataDirectory.run());
 
         HBox footer = new HBox(8, version, separator, dataLabel, dataLink);
         footer.setAlignment(Pos.CENTER_LEFT);

@@ -1,14 +1,12 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
-import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import javafx.concurrent.Task;
 import javafx.event.Event;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.input.KeyCode;
@@ -52,11 +50,11 @@ public final class MainWindow {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
         this.welcomeView = new WelcomeView(this::openRepository, this::openRecent,
-                context.dataDirectory().path());
+                context.registry().dataDirectory(), this::openDataDirectory);
         this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh,
                 this::switchRepository, this::openOther);
         this.busyOverlay = createBusyOverlay();
-        welcomeView.setRecords(context.repositoryStore().records());
+        welcomeView.setRecords(context.registry().recentRepositories());
 
         StackPane root = new StackPane(content, busyOverlay);
         // 读取期间窗口是模态的（§2.1）：鼠标点不到下面的界面，键盘也不行（包括 Tab 切到工具栏按钮后按回车）
@@ -83,14 +81,6 @@ public final class MainWindow {
     public void show() {
         stage.show();
         welcomeView.focusPathField();
-        context.startupWarning().ifPresent(message -> {
-            Alert alert = new Alert(Alert.AlertType.WARNING);
-            alert.initOwner(stage);
-            alert.setTitle("数据文件无法读取");
-            alert.setHeaderText("程序以只读方式运行");
-            alert.setContentText(message);
-            alert.showAndWait();
-        });
     }
 
     /** P1 点"打开"或在路径框按回车：在后台读取仓库，成功后进入工作区。 */
@@ -113,7 +103,7 @@ public final class MainWindow {
     /** 工具栏下拉框选中其他仓库（T21）：成功后替换当前会话。选中的就是当前仓库时按刷新处理。 */
     void switchRepository(Path repoPath) {
         boolean sameRepository = session != null
-                && RepositoryStore.pathKey(repoPath).equals(RepositoryStore.pathKey(session.repoRoot()));
+                && context.registry().isSameRepository(repoPath, session.repoRoot());
         load(repoPath, this::showWorkspace, !sameRepository);
     }
 
@@ -134,8 +124,20 @@ public final class MainWindow {
         cancelLoading();
         session = null;
         workspaceView.clear();
-        welcomeView.setRecords(context.repositoryStore().records());
+        welcomeView.setRecords(context.registry().recentRepositories());
         showWelcome();
+    }
+
+    /** P1 底部数据目录：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */
+    void openDataDirectory() {
+        Path directory = context.registry().dataDirectory();
+        context.runInBackground(new Task<Void>() {
+            @Override
+            protected Void call() {
+                FileManager.open(directory);
+                return null;
+            }
+        });
     }
 
     private void load(Path path, Consumer<RepositorySession> onLoaded, boolean countsAsOpen) {
@@ -159,7 +161,7 @@ public final class MainWindow {
             RepositorySession loaded = task.getValue();
             // 写 repositories.json 是"打开仓库"的最后一步（§2.3.2 ③）：只有成功打开才会走到这里。
             // 在 JavaFX 应用线程序列化快照，写线程只处理字符串。
-            context.repositoryStore().commit(loaded.record());
+            context.registry().recordOpened(loaded.record());
             onLoaded.accept(loaded);
         });
         task.setOnFailed(event -> {
@@ -167,6 +169,8 @@ public final class MainWindow {
                 return;
             }
             finishLoading();
+            // 切换失败时回到原工作区：会话不变，下拉框也要复位到当前仓库（§2.3.1 规则(3)）
+            workspaceView.restoreSelection();
             ErrorDialogs.showLoadFailure(stage, path, task.getException());
         });
         inFlight = new LoadAttempt(token, task);
@@ -207,7 +211,7 @@ public final class MainWindow {
 
     private void showWorkspace(RepositorySession newSession) {
         session = newSession;
-        workspaceView.setSession(newSession, context.repositoryStore().records());
+        workspaceView.setSession(newSession, context.registry().recentRepositories());
         content.getChildren().setAll(workspaceView);
         stage.setTitle(BASE_TITLE + " — " + newSession.displayName());
     }

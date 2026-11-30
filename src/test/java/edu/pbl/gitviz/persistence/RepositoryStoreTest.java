@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.persistence;
 
+import edu.pbl.gitviz.common.Platform;
 import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import org.junit.jupiter.api.AfterEach;
@@ -124,8 +125,7 @@ class RepositoryStoreTest {
 
     @Test
     void pathLookupIgnoresCaseOnWindows() throws IOException {
-        Assumptions.assumeTrue(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("windows"),
-                "路径不区分大小写是 Windows 的行为");
+        Assumptions.assumeTrue(Platform.isWindows(), "路径不区分大小写是 Windows 的行为");
         DataDirectory data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
@@ -138,16 +138,36 @@ class RepositoryStoreTest {
     }
 
     @Test
-    void aReadOnlyStoreNeverWritesTheFile() throws IOException {
+    void recordsAreIndexedByRepoId() throws IOException {
         DataDirectory data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();
-        RepositoryStore store = RepositoryStore.readOnly(data, executor(), CLOCK);
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
 
-        store.commit(store.prepareOpen(temp.resolve("repo"), null, 3));
-        awaitWrites();
+        RepositoryRecord record = store.prepareOpen(temp.resolve("repo"), null, 3);
+        store.commit(record);
 
-        assertFalse(Files.exists(data.repositoriesFile()), "只读模式不能覆盖用户的数据文件");
-        assertEquals(1, store.records().size(), "内存中的记录仍然可用");
+        assertEquals(record, store.findById(record.repoId()).orElseThrow(),
+                "按 repoId 应能直接命中，不必线性扫描");
+        assertTrue(store.findById(UUID.randomUUID().toString()).isEmpty());
+    }
+
+    @Test
+    void committingANewPathDropsTheOldPathIndex() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        Path oldPath = temp.resolve("旧位置");
+        Path newPath = temp.resolve("新位置");
+
+        RepositoryRecord record = store.prepareOpen(oldPath, null, 1);
+        store.commit(record);
+        store.commit(new RepositoryRecord(record.repoId(), newPath.toString(), record.displayName(),
+                record.rootCommitHash(), record.firstOpenedAt(), record.lastOpenedAt(), record.openCount(),
+                record.lastCommitCount(), record.pinned(), record.archived(), record.lastActiveTab(),
+                record.defaultPresetId()));
+
+        assertTrue(store.findByPath(oldPath).isEmpty(), "旧路径不应再指向这条记录");
+        assertEquals(newPath.toString(), store.findByPath(newPath).orElseThrow().path());
     }
 
     private PersistenceExecutor executor() {

@@ -1,6 +1,7 @@
 package edu.pbl.gitviz.persistence;
 
 import com.google.gson.JsonParseException;
+import edu.pbl.gitviz.common.Platform;
 import edu.pbl.gitviz.model.RepositoryRecord;
 
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,7 +22,7 @@ import java.util.UUID;
 /**
  * repositories.json 的内存副本与写入（§3.4.3）。
  *
- * <p>启动时一次读入，之后所有查找都在内存中进行：按 repoId 和按路径比较键各建一个 HashMap
+ * <p>启动时一次读入，之后所有查找都在内存中进行：按 {@code repoId} 和按路径比较键各建一个 HashMap
  * （§3.3.3 第 1 步）。仓库记录只在“打开成功”之后才 {@link #commit 提交}，所以校验失败或用户取消时
  * 不会新增也不会修改任何记录。
  *
@@ -39,26 +41,25 @@ public final class RepositoryStore {
     private final DataDirectory data;
     private final PersistenceExecutor executor;
     private final Clock clock;
-    private final boolean writable;
 
     private final List<RepositoryRecord> records = new ArrayList<>();
+    private final Map<String, RepositoryRecord> byRepoId = new HashMap<>();
     private final Map<String, RepositoryRecord> byPathKey = new HashMap<>();
 
-    private RepositoryStore(DataDirectory data, PersistenceExecutor executor, Clock clock, boolean writable) {
+    private RepositoryStore(DataDirectory data, PersistenceExecutor executor, Clock clock) {
         this.data = data;
         this.executor = executor;
         this.clock = clock;
-        this.writable = writable;
     }
 
     /**
      * 读取数据目录中的 repositories.json；文件不存在时视为空列表（首次启动）。
      *
-     * @throws IOException 文件存在但无法读取或解析。此时调用方应进入只读模式，避免覆盖用户数据
+     * @throws IOException 文件存在但无法读取或解析
      */
     public static RepositoryStore load(DataDirectory data, PersistenceExecutor executor, Clock clock)
             throws IOException {
-        RepositoryStore store = new RepositoryStore(data, executor, clock, true);
+        RepositoryStore store = new RepositoryStore(data, executor, clock);
         Path file = data.repositoriesFile();
         if (!Files.exists(file)) {
             return store;
@@ -79,9 +80,9 @@ public final class RepositoryStore {
         return store;
     }
 
-    /** 不读取文件、也不写盘的空存储；用于数据文件损坏时的只读运行（损坏恢复由 #5 实现）。 */
-    public static RepositoryStore readOnly(DataDirectory data, PersistenceExecutor executor, Clock clock) {
-        return new RepositoryStore(data, executor, clock, false);
+    /** 不读取文件的空存储；首次启动或数据文件读不出来时使用。 */
+    public static RepositoryStore empty(DataDirectory data, PersistenceExecutor executor, Clock clock) {
+        return new RepositoryStore(data, executor, clock);
     }
 
     /** 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。 */
@@ -89,8 +90,9 @@ public final class RepositoryStore {
         return List.copyOf(records);
     }
 
-    public boolean writable() {
-        return writable;
+    /** 按主键查找记录（§3.3.3 的 repoId 索引）。 */
+    public synchronized Optional<RepositoryRecord> findById(String repoId) {
+        return Optional.ofNullable(byRepoId.get(repoId));
     }
 
     /** 按规范化路径查找记录：经子目录、符号链接或大小写不同的路径打开同一个仓库，都得到同一条。 */
@@ -130,18 +132,21 @@ public final class RepositoryStore {
      */
     public synchronized void commit(RepositoryRecord record) {
         Objects.requireNonNull(record, "record");
-        int index = indexOfRepoId(record.repoId());
-        if (index >= 0) {
-            RepositoryRecord previous = records.get(index);
-            byPathKey.remove(pathKey(previous.repoPath()));
-            records.set(index, record);
+        RepositoryRecord previous = byRepoId.get(record.repoId());
+        if (previous != null) {
+            int index = records.indexOf(previous);
+            if (index >= 0) {
+                records.set(index, record);
+            } else {
+                records.add(record);
+            }
+            removePathIndex(previous);
         } else {
             records.add(record);
         }
+        byRepoId.put(record.repoId(), record);
         indexPath(record);
-        if (writable) {
-            save();
-        }
+        save();
     }
 
     /**
@@ -156,11 +161,12 @@ public final class RepositoryStore {
     /** 路径比较键：绝对化、规范化；Windows 下再转小写（路径不区分大小写）。 */
     public static String pathKey(Path path) {
         String key = path.toAbsolutePath().normalize().toString();
-        return isWindows() ? key.toLowerCase(java.util.Locale.ROOT) : key;
+        return Platform.isWindows() ? key.toLowerCase(Locale.ROOT) : key;
     }
 
     private void add(RepositoryRecord record) {
         records.add(record);
+        byRepoId.put(record.repoId(), record);
         indexPath(record);
     }
 
@@ -173,16 +179,12 @@ public final class RepositoryStore {
         }
     }
 
-    private int indexOfRepoId(String repoId) {
-        for (int i = 0; i < records.size(); i++) {
-            if (records.get(i).repoId().equals(repoId)) {
-                return i;
-            }
+    /** 移除旧路径的索引；路径改坏时同样忽略。 */
+    private void removePathIndex(RepositoryRecord record) {
+        try {
+            byPathKey.remove(pathKey(record.repoPath()));
+        } catch (InvalidPathException e) {
+            // 原本就没能建立索引，无需移除
         }
-        return -1;
-    }
-
-    private static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows");
     }
 }

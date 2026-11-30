@@ -43,10 +43,6 @@ public final class GitVizJson {
     private GitVizJson() {
     }
 
-    public static Gson gson() {
-        return GSON;
-    }
-
     public static String toJson(Object value) {
         return GSON.toJson(value);
     }

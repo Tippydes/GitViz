@@ -88,10 +88,14 @@ public final class PersistenceExecutor implements AutoCloseable {
      * @return 在超时前完成时为 true
      */
     public boolean awaitIdle(Duration timeout) throws InterruptedException {
-        long deadline = System.nanoTime() + timeout.toNanos();
+        return awaitIdleUntil(System.nanoTime() + timeout.toNanos());
+    }
+
+    /** 与 {@link #awaitIdle} 相同，但用绝对截止时间，便于多段等待共享同一个总预算。 */
+    private boolean awaitIdleUntil(long deadlineNanos) throws InterruptedException {
         synchronized (lock) {
             while (draining || !pending.isEmpty()) {
-                long remainingNanos = deadline - System.nanoTime();
+                long remainingNanos = deadlineNanos - System.nanoTime();
                 if (remainingNanos <= 0) {
                     return false;
                 }
@@ -101,15 +105,15 @@ public final class PersistenceExecutor implements AutoCloseable {
         }
     }
 
-    /**
-     * 停止接受新任务，等排队任务写完（最多等 {@code timeout}），然后结束写线程。
-     * 应用退出时调用（T25）：窗口不会因为磁盘异常而关不掉。
-     */
     @Override
     public void close() {
         close(DEFAULT_CLOSE_TIMEOUT);
     }
 
+    /**
+     * 停止接受新任务，等排队任务写完，然后结束写线程。两段等待共享同一个 {@code timeout} 预算，
+     * 所以最坏情况下也只阻塞这么久（§3.6 ⑧、T25）：窗口不会因为磁盘异常而关不掉。
+     */
     public void close(Duration timeout) {
         synchronized (lock) {
             if (closed) {
@@ -117,15 +121,25 @@ public final class PersistenceExecutor implements AutoCloseable {
             }
             closed = true;
         }
+        long deadlineNanos = System.nanoTime() + timeout.toNanos();
         try {
-            awaitIdle(timeout);
+            awaitIdleUntil(deadlineNanos);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
         worker.shutdown();
+        long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        if (remainingMillis <= 0) {
+            // 已经用完预算：不再等，直接结束线程，写了一半的临时文件由下次启动清理
+            worker.shutdownNow();
+            return;
+        }
         try {
-            worker.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            if (!worker.awaitTermination(remainingMillis, TimeUnit.MILLISECONDS)) {
+                worker.shutdownNow();
+            }
         } catch (InterruptedException e) {
+            worker.shutdownNow();
             Thread.currentThread().interrupt();
         }
     }
