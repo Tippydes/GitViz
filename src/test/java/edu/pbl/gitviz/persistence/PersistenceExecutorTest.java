@@ -1,0 +1,99 @@
+package edu.pbl.gitviz.persistence;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PersistenceExecutorTest {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+
+    @TempDir
+    Path temp;
+
+    private PersistenceExecutor executor;
+
+    @AfterEach
+    void closeExecutor() {
+        if (executor != null) {
+            executor.close(Duration.ofSeconds(5));
+        }
+    }
+
+    @Test
+    void writingHappensOnABackgroundThreadAndWaitsArePossible() throws Exception {
+        executor = new PersistenceExecutor();
+        Path target = temp.resolve("repositories.json");
+
+        executor.submit(target, "内容");
+        assertTrue(executor.awaitIdle(TIMEOUT));
+        assertTrue(executor.isIdle());
+
+        assertEquals("内容", Files.readString(target, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void queuedWritesForTheSameFileCollapseToTheLatestSnapshot() throws Exception {
+        executor = new PersistenceExecutor();
+        Path target = temp.resolve("repositories.json");
+
+        executor.submit(target, "第一版");
+        executor.submit(target, "第二版");
+        executor.submit(target, "第三版");
+        assertTrue(executor.awaitIdle(TIMEOUT));
+
+        assertEquals("第三版", Files.readString(target, StandardCharsets.UTF_8),
+                "同一个文件排队的多个写任务只保留最新的快照");
+    }
+
+    @Test
+    void differentFilesAreAllWritten() throws Exception {
+        executor = new PersistenceExecutor();
+        Path first = temp.resolve("a.json");
+        Path second = temp.resolve("b.json");
+
+        executor.submit(first, "A");
+        executor.submit(second, "B");
+        assertTrue(executor.awaitIdle(TIMEOUT));
+
+        assertEquals("A", Files.readString(first, StandardCharsets.UTF_8));
+        assertEquals("B", Files.readString(second, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aFailingWriteDoesNotStopLaterWrites() throws Exception {
+        executor = new PersistenceExecutor(new AtomicFileWriter(), failure -> { });
+        Path blocked = temp.resolve("blocked.json");
+        // 目标路径上是一个目录：写入必然失败
+        Files.createDirectories(blocked);
+        Path target = temp.resolve("repositories.json");
+
+        executor.submit(blocked, "写不进去");
+        executor.submit(target, "后面的写入仍然要成功");
+        assertTrue(executor.awaitIdle(TIMEOUT));
+
+        assertEquals("后面的写入仍然要成功", Files.readString(target, StandardCharsets.UTF_8));
+        assertTrue(Files.isDirectory(blocked));
+    }
+
+    @Test
+    void closingWaitsForQueuedWrites() throws IOException {
+        executor = new PersistenceExecutor();
+        Path target = temp.resolve("repositories.json");
+
+        executor.submit(target, "退出前排队的内容");
+        executor.close(Duration.ofSeconds(5));
+        executor = null;
+
+        assertEquals("退出前排队的内容", Files.readString(target, StandardCharsets.UTF_8));
+    }
+}

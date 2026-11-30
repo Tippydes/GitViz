@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.ErrorType;
@@ -33,8 +34,8 @@ import java.util.Optional;
 /**
  * 主窗口（§2.1）：单窗口应用，根视图在欢迎页（P1）和工作区之间切换。
  *
- * <p>所有打开仓库的入口（三种打开方式、刷新）最后都走到 {@link #load(Path, boolean)}，由
- * {@link edu.pbl.gitviz.service.RepositoryLoader} 统一校验（T02 → T03 / T04 / T05）。
+ * <p>所有打开仓库的入口（三种打开方式、最近列表、切换、刷新）最后都走到 {@link #load(Path, boolean)}，
+ * 由 {@link edu.pbl.gitviz.service.RepositoryLoader} 统一校验（T02 → T03 / T04 / T05）。
  */
 public final class MainWindow {
 
@@ -61,9 +62,14 @@ public final class MainWindow {
     public MainWindow(Stage stage, AppContext context) {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
-        this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder);
-        this.workspaceView = new WorkspaceView(context.timeDisplayProperty(), this::goHome, this::refresh);
+        this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder, this::openRecent,
+                context.registry().dataDirectory(), this::openDataDirectory,
+                context.registry()::recentRepositories);
+        this.workspaceView = new WorkspaceView(
+                context.timeDisplayProperty(), context.diffService(), context.backgroundExecutor(),
+                this::goHome, this::refresh, this::switchRepository, this::openOther);
         this.busyOverlay = createBusyOverlay();
+        welcomeView.refreshRecent();
 
         StackPane root = new StackPane(content, busyOverlay);
         // 读取期间窗口是模态的（§2.1）：鼠标点不到下面的界面，键盘也不行（包括 Tab 切到工具栏按钮后按回车）
@@ -83,11 +89,29 @@ public final class MainWindow {
                 this::chooseFolder);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN),
                 this::focusFilter);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
+            if (session != null) {
+                workspaceView.detailBack();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.UP, KeyCombination.ALT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.detailPrevious();
+            }
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DOWN, KeyCombination.ALT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.detailNext();
+            }
+        });
 
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
         stage.setMinHeight(MIN_HEIGHT);
-        stage.setOnHidden(event -> cancelLoading());
+        stage.setOnHidden(event -> {
+            cancelLoading();
+            workspaceView.clear();
+        });
         showWelcome();
         detectGitEnvironment();
     }
@@ -109,12 +133,14 @@ public final class MainWindow {
             showOpenFailure(null, ErrorInfo.invalidPath(pathText), true);
             return;
         }
-        // 只记下路径，不在这里判断它是不是文件夹：界面层不访问文件系统（§1.3 表 1），
-        // 而且路径可能指向网络位置，判断本身就会卡住 JavaFX 线程。它只作为目录选择器的初始位置，
-        // 打开成功后会被替换成仓库根目录（见 showWorkspace）。
-        lastBrowsedDirectory = path;
         welcomeView.setPathText(path.toString());
         load(path, true);
+    }
+
+    /** P1 双击最近仓库（T02）：与输入路径走同一个入口。 */
+    void openRecent(RepositoryRecord record) {
+        welcomeView.setPathText(record.path());
+        load(record.repoPath(), true);
     }
 
     /** "选择文件夹…"或 Ctrl+O：弹出系统目录选择器（初始位置是上次浏览的目录）。 */
@@ -133,25 +159,47 @@ public final class MainWindow {
         openRepository(selected.getAbsolutePath());
     }
 
-    /** 工具栏"刷新"或 F5：重新读取当前仓库并替换会话；失败时保留原会话（T22）。 */
+    /** 工具栏下拉框选中其他仓库（T21）：成功后替换当前会话。选中的就是当前仓库时按刷新处理。 */
+    void switchRepository(Path repoPath) {
+        boolean sameRepository = session != null
+                && context.registry().isSameRepository(repoPath, session.repoRoot());
+        load(repoPath, !sameRepository);
+    }
+
+    /** 下拉框最后一项"打开其他…"：回到 P1 重新选择。 */
+    void openOther() {
+        goHome();
+    }
+
+    /** 工具栏"刷新"或 F5（T22）：重新读取当前仓库，提交数随之更新；失败时保留原会话。 */
     void refresh() {
         if (session != null) {
             load(session.repoRoot(), false);
         }
     }
 
-    /** 工具栏"首页"：回到 P1 并释放会话（T20）。 */
+    /** 工具栏"首页"（T20）：回到 P1 并释放会话。 */
     void goHome() {
         cancelLoading();
         session = null;
         workspaceView.clear();
+        welcomeView.refreshRecent();
         showWelcome();
     }
 
-    /**
-     * @param resetFilters true 表示这是一次新的打开（筛选条件回到"全部"）；false 表示 F5 刷新，条件保留（T22）
-     */
-    private void load(Path path, boolean resetFilters) {
+    /** P1 底部数据目录：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */
+    void openDataDirectory() {
+        Path directory = context.registry().dataDirectory();
+        context.runInBackground(new Task<Void>() {
+            @Override
+            protected Void call() {
+                FileManager.open(directory);
+                return null;
+            }
+        });
+    }
+
+    private void load(Path path, boolean countsAsOpen) {
         if (inFlight != null) {
             return;
         }
@@ -159,7 +207,9 @@ public final class MainWindow {
         Task<RepositorySession> task = new Task<>() {
             @Override
             protected RepositorySession call() throws Exception {
-                return context.repositoryLoader().load(path, token);
+                return countsAsOpen
+                        ? context.repositoryLoader().load(path, token)
+                        : context.repositoryLoader().loadForRefresh(path, token);
             }
         };
         task.setOnSucceeded(event -> {
@@ -167,14 +217,20 @@ public final class MainWindow {
                 return;
             }
             finishLoading();
-            showWorkspace(task.getValue(), resetFilters);
+            RepositorySession loaded = task.getValue();
+            // 写 repositories.json 是"打开仓库"的最后一步（§2.3.2 ③）：只有成功打开才会走到这里。
+            // 在 JavaFX 应用线程序列化快照，写线程只处理字符串。
+            context.registry().recordOpened(loaded.record());
+            showWorkspace(loaded, countsAsOpen);
         });
         task.setOnFailed(event -> {
             if (!isCurrent(task)) {
                 return;
             }
             finishLoading();
-            onOpenFailed(path, task.getException(), resetFilters);
+            // 切换失败时回到原工作区：会话不变，下拉框也要复位到当前仓库（§2.3.1 规则(3)）
+            workspaceView.restoreSelection();
+            onOpenFailed(path, task.getException(), countsAsOpen);
         });
         inFlight = new LoadAttempt(token, task);
         busyMessage.setText("正在读取提交历史…");
@@ -183,20 +239,20 @@ public final class MainWindow {
     }
 
     /** T04 / T05：显示 P9，按用户选择决定下一步。 */
-    private void onOpenFailed(Path path, Throwable error, boolean resetFilters) {
+    private void onOpenFailed(Path path, Throwable error, boolean countsAsOpen) {
         ErrorInfo info = error instanceof OpenFailure failure ? failure.info() : ErrorInfo.from(error, path);
         if (info.type() == ErrorType.GIT_MISSING || info.type() == ErrorType.GIT_TOO_OLD) {
             // Git 环境可能刚被改动（用户装了 Git），重新检测以刷新胶囊
             detectGitEnvironment();
         }
-        showOpenFailure(path, info, resetFilters);
+        showOpenFailure(path, info, countsAsOpen);
     }
 
     /**
      * P9 关闭后按用户的选择继续（T04 / T05）。界面此时保持原样：失败发生在工作区时，工作区仍然显示
      * 原来的会话（§2.3.1 规则 3），用户在选择器里点取消就应该停在原处，而不是被送回首页。
      */
-    private void showOpenFailure(Path retryPath, ErrorInfo info, boolean resetFilters) {
+    private void showOpenFailure(Path retryPath, ErrorInfo info, boolean countsAsOpen) {
         Optional<ErrorAction> chosen = MessageDialog.showError(stage, info);
         switch (chosen.orElse(ErrorAction.CLOSE)) {
             case RESELECT ->
@@ -204,7 +260,7 @@ public final class MainWindow {
                     chooseFolder();
             case RETRY -> {
                 if (retryPath != null) {
-                    load(retryPath, resetFilters);
+                    load(retryPath, countsAsOpen);
                 }
             }
             default -> {
@@ -264,7 +320,7 @@ public final class MainWindow {
         welcomeView.focusPathField();
     }
 
-    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框（§2.2.2 ③）。 */
+    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框；P5 打开时由工作区自己忽略（§2.3.5 表 5）。 */
     private void focusFilter() {
         if (session != null) {
             workspaceView.focusKeyword();
@@ -272,13 +328,14 @@ public final class MainWindow {
     }
 
     /**
-     * @param resetFilters 新的打开从"全部"条件开始；F5 刷新保留当前条件（T22）
+     * @param resetFilters true 表示这是一次新的打开（筛选条件回到"全部"）；false 表示 F5 刷新或
+     *                     下拉框重新选中同一个仓库，条件保留（T22）
      */
     private void showWorkspace(RepositorySession newSession, boolean resetFilters) {
         session = newSession;
         // 下次打开目录选择器时从这里开始：仓库根目录比用户输入的那一层更有用
         lastBrowsedDirectory = newSession.repoRoot();
-        workspaceView.setSession(newSession, resetFilters);
+        workspaceView.setSession(newSession, context.registry().recentRepositories(), resetFilters);
         content.getChildren().setAll(workspaceView);
         String name = newSession.hasCommits() ? newSession.displayName() : newSession.displayName() + "（空仓库）";
         stage.setTitle(BASE_TITLE + " — " + name);

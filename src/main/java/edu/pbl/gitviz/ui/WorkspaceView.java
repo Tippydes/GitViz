@@ -1,12 +1,16 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -16,13 +20,21 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
+import javafx.util.StringConverter;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /**
  * 工作区外壳（§2.1"工作区布局"）：顶部工具栏、左侧导航、中间内容区、底部状态栏。
- * 本 ticket 只有"提交历史"一个子页；其余子页和工具栏项由后续 ticket 加入。
+ * P5 提交详情与差异页作为 P3 的下级页面在内容区中替换 P3 显示（保留滚动位置与选中状态）。
  */
 public final class WorkspaceView extends BorderPane {
 
@@ -31,52 +43,80 @@ public final class WorkspaceView extends BorderPane {
                     + "（例如检出了某个历史提交或标签）。\n"
                     + "在这种状态下做的新提交不属于任何分支，切换走之后可能很难再找到。";
 
+    private static final String HISTORY_SHORTCUTS = "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史 · Ctrl+F 筛选";
+    private static final String DETAIL_SHORTCUTS = "Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表";
+
+    /** 下拉框最后一项：回到选择目录的流程（T21）。 */
+    private static final RepoChoice OPEN_OTHER = new RepoChoice("打开其他…", null);
+
     private final Label headLabel = new Label();
     private final Tooltip headTooltip = new Tooltip();
-    private final Label commitCountLabel = new Label();
+    private final Label statusSummaryLabel = new Label();
     private final Label warningLabel = new Label();
     private final Label shortcutsLabel = new Label();
     private final ToggleButton historyNav = new ToggleButton("提交历史");
+    private final ComboBox<RepoChoice> repoSelector = new ComboBox<>();
+    private final StackPane contentHost = new StackPane();
     private final HistoryView historyView;
+    private final CommitDetailView commitDetailView;
     /** P3 与之后的 P4 共用同一份筛选条件（§2.3.3）。 */
     private final FilterState filterState = new FilterState();
 
-    private int totalCommits;
-    private int authorCount;
+    private final Consumer<Path> onSwitchRepo;
+    private final Runnable onOpenOther;
 
-    public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay, Runnable onHome, Runnable onRefresh) {
+    private RepositorySession currentSession;
+    private boolean showingDetail;
+    /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
+    private String currentRepoId;
+    /** 程序化修改选项时不触发"切换仓库"。 */
+    private boolean updatingSelector;
+
+    public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay,
+                         DiffService diffService,
+                         Executor backgroundExecutor,
+                         Runnable onHome,
+                         Runnable onRefresh,
+                         Consumer<Path> onSwitchRepo,
+                         Runnable onOpenOther) {
+        this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
+        this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
-        historyView = new HistoryView(timeDisplay, filterState);
-        historyView.visibleCountProperty().addListener((observable, previous, current) -> updateStatusBar());
+        historyView = new HistoryView(timeDisplay, filterState, this::openCommitDetail);
+        historyView.visibleCountProperty().addListener((observable, previous, current) -> updateHistoryStatus());
+        commitDetailView = new CommitDetailView(
+                diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
 
+        contentHost.getChildren().addAll(historyView, commitDetailView);
         setTop(createToolbar(onHome, onRefresh));
         setLeft(createNavigation());
-        setCenter(historyView);
+        setCenter(contentHost);
         setBottom(createStatusBar());
-        showHistory();
+        showHistoryPanel();
     }
 
     /**
-     * 显示一个打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。
+     * 显示一个新打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。
      *
      * @param resetFilters true 表示这是一次新的打开：筛选条件回到"全部"（§3.1 表 6，条件不写盘）；
      *                     false 表示 F5 刷新，条件保留（T22）
      */
-    public void setSession(RepositorySession session, boolean resetFilters) {
+    public void setSession(RepositorySession session, List<RepositoryRecord> recent, boolean resetFilters) {
+        currentSession = session;
+        commitDetailView.clear();
+
         session.head().ifPresentOrElse(this::showHead, () -> {
             headLabel.setText("HEAD：还没有提交");
             headLabel.setTooltip(null);
         });
-        totalCommits = session.commitCount();
-        // 作者汇总在会话构建时就算好了（§3.3.3 第 8 步），这里直接用，避免在 FX 线程重复遍历
-        authorCount = session.authorCount();
         // git 的提示（例如重命名检测被跳过）：状态栏显示摘要，悬停显示全文
         warningLabel.setText(String.join("；", session.warnings()));
         warningLabel.setTooltip(session.warnings().isEmpty() ? null
                 : new Tooltip(String.join("\n", session.warnings())));
         // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
         historyView.setSession(session, resetFilters);
-        updateStatusBar();
+        setRecent(recent, session.record().repoId());
+        showHistoryPanel();
     }
 
     private void showHead(HeadInfo head) {
@@ -90,36 +130,175 @@ public final class WorkspaceView extends BorderPane {
         }
     }
 
-    /** 离开工作区时释放对提交数据的引用。 */
+    /**
+     * 刷新工具栏下拉框。传入的列表已由服务层按"最近打开的仓库"规则排好序，
+     * 界面不再重复过滤与排序（§2.2.1 ③）。
+     */
+    public void setRecent(List<RepositoryRecord> recent, String currentRepoId) {
+        this.currentRepoId = currentRepoId;
+        List<RepoChoice> items = new ArrayList<>(recent.size() + 1);
+        for (RepositoryRecord record : recent) {
+            items.add(new RepoChoice(record.displayName(), record));
+        }
+        items.add(OPEN_OTHER);
+
+        updatingSelector = true;
+        repoSelector.getItems().setAll(items);
+        selectCurrent();
+        updatingSelector = false;
+    }
+
+    /** 切换仓库失败后把下拉框复位到当前会话（§2.3.1 规则(3)：原会话保持不变）。 */
+    public void restoreSelection() {
+        updatingSelector = true;
+        selectCurrent();
+        updatingSelector = false;
+    }
+
+    /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
     public void clear() {
-        totalCommits = 0;
-        authorCount = 0;
+        commitDetailView.clear();
         historyView.clear();
-        updateStatusBar();
+        currentSession = null;
+        showHistoryPanel();
     }
 
-    /** Ctrl+F：把光标移到筛选栏的关键词框。 */
-    public void focusKeyword() {
-        historyView.focusKeyword();
-    }
-
-    /** 状态栏：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */
-    private void updateStatusBar() {
-        commitCountLabel.setText("提交 " + totalCommits + " · 显示 " + historyView.visibleCountProperty().get()
-                + " · 作者 " + authorCount);
-    }
-
-    /** 切换到"提交历史"子页（Ctrl+1）。 */
+    /** 切换到"提交历史"子页（Ctrl+1）；若当前正在 P5 详情页，则返回列表（T09）。 */
     public void showHistory() {
+        if (showingDetail) {
+            returnToHistory();
+        } else {
+            showHistoryPanel();
+        }
+    }
+
+    public void detailBack() {
+        if (showingDetail) {
+            returnToHistory();
+        }
+    }
+
+    public void detailPrevious() {
+        if (showingDetail) {
+            commitDetailView.goPrevious();
+        }
+    }
+
+    public void detailNext() {
+        if (showingDetail) {
+            commitDetailView.goNext();
+        }
+    }
+
+    private void openCommitDetail(CommitRecord commit, List<String> snapshotHashes) {
+        if (currentSession == null) {
+            return;
+        }
+        historyView.saveScrollPosition();
+        showDetailPanel();
+        commitDetailView.open(currentSession, commit.hash(), snapshotHashes);
+    }
+
+    private void returnToHistory() {
+        String lastViewedHash = commitDetailView.currentHash();
+        commitDetailView.clear();
+        showHistoryPanel();
+        historyView.restoreAfterDetail(lastViewedHash);
+    }
+
+    private void showHistoryPanel() {
+        showingDetail = false;
+        showPanel(false);
+        updateHistoryStatus();
+    }
+
+    private void showDetailPanel() {
+        showingDetail = true;
+        showPanel(true);
+        shortcutsLabel.setText(DETAIL_SHORTCUTS);
+    }
+
+    private void showPanel(boolean detail) {
         historyNav.setSelected(true);
-        setCenter(historyView);
-        shortcutsLabel.setText("F5 刷新 · Ctrl+1 提交历史 · Ctrl+F 筛选");
+        historyView.setVisible(!detail);
+        historyView.setManaged(!detail);
+        commitDetailView.setVisible(detail);
+        commitDetailView.setManaged(detail);
+    }
+
+    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框（§2.2.2 ③、表 5）。 */
+    public void focusKeyword() {
+        if (!showingDetail) {
+            historyView.focusKeyword();
+        }
+    }
+
+    /** 状态栏：提交总数、当前显示数、作者数（§2.2.2 ⑦）。P5 打开时不覆盖它的状态栏。 */
+    private void updateHistoryStatus() {
+        if (showingDetail) {
+            return;
+        }
+        int total = currentSession == null ? 0 : currentSession.commitCount();
+        int authors = currentSession == null ? 0 : currentSession.authorCount();
+        statusSummaryLabel.setText("提交 " + total + " · 显示 " + historyView.visibleCountProperty().get()
+                + " · 作者 " + authors);
+        shortcutsLabel.setText(HISTORY_SHORTCUTS);
+    }
+
+    private void updateDetailStatus(CommitRecord commit) {
+        if (showingDetail && commit != null) {
+            statusSummaryLabel.setText("提交 " + commit.shortHash()
+                    + " · " + commit.filesChanged() + " 个文件 · 文本差异按需读取");
+            shortcutsLabel.setText(DETAIL_SHORTCUTS);
+        }
+    }
+
+    private void selectCurrent() {
+        int index = -1;
+        List<RepoChoice> items = repoSelector.getItems();
+        for (int i = 0; i < items.size(); i++) {
+            RepositoryRecord record = items.get(i).record();
+            if (record != null && record.repoId().equals(currentRepoId)) {
+                index = i;
+                break;
+            }
+        }
+        repoSelector.getSelectionModel().select(index);
     }
 
     private ToolBar createToolbar(Runnable onHome, Runnable onRefresh) {
         Button homeButton = new Button("⌂ 首页");
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
+
+        repoSelector.getStyleClass().add("repo-selector");
+        repoSelector.setTooltip(new Tooltip("切换最近打开的仓库"));
+        repoSelector.setPrefWidth(220);
+        repoSelector.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(RepoChoice choice) {
+                return choice == null ? "" : choice.label();
+            }
+
+            @Override
+            public RepoChoice fromString(String text) {
+                return null;
+            }
+        });
+        repoSelector.setOnAction(event -> {
+            if (updatingSelector) {
+                return;
+            }
+            RepoChoice choice = repoSelector.getSelectionModel().getSelectedItem();
+            if (choice == null) {
+                return;
+            }
+            if (choice.record() == null) {
+                onOpenOther.run();
+            } else {
+                onSwitchRepo.accept(choice.record().repoPath());
+            }
+        });
 
         headLabel.getStyleClass().add("head-label");
         headTooltip.setShowDelay(Duration.millis(300));
@@ -133,7 +312,7 @@ public final class WorkspaceView extends BorderPane {
         refreshButton.setTooltip(new Tooltip("重新读取提交历史（F5）"));
         refreshButton.setOnAction(event -> onRefresh.run());
 
-        ToolBar toolbar = new ToolBar(homeButton, headLabel, spacer, refreshButton);
+        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton);
         toolbar.getStyleClass().add("workspace-toolbar");
         return toolbar;
     }
@@ -160,9 +339,13 @@ public final class WorkspaceView extends BorderPane {
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         warningLabel.getStyleClass().add("status-warning");
-        HBox statusBar = new HBox(12, commitCountLabel, warningLabel, spacer, shortcutsLabel);
+        HBox statusBar = new HBox(12, statusSummaryLabel, warningLabel, spacer, shortcutsLabel);
         statusBar.setAlignment(Pos.CENTER_LEFT);
         statusBar.getStyleClass().add("status-bar");
         return statusBar;
+    }
+
+    /** 下拉框的一项：仓库记录，或结尾的"打开其他…"（{@code record} 为 null）。 */
+    private record RepoChoice(String label, RepositoryRecord record) {
     }
 }

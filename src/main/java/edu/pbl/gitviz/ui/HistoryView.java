@@ -6,6 +6,7 @@ import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
+import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.ObjectBinding;
 import javafx.beans.property.ReadOnlyIntegerProperty;
@@ -23,15 +24,20 @@ import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
+import javafx.scene.control.skin.VirtualFlow;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /**
- * P3 提交历史页（§2.2.2）：筛选栏 + 提交列表。
+ * P3 提交历史页（§2.2.2）：筛选栏 + 提交列表，并可双击、回车或右键进入 P5 提交详情与差异页（T08）。
  *
  * <p>列表只显示符合 {@link FilterState} 当前条件的提交，标题旁显示"显示 X / Y 条"。
  * 筛选在内存中完成（{@link CommitFilter}），不调用 Git；一万条提交也只是一次遍历。
@@ -49,6 +55,7 @@ public final class HistoryView extends VBox {
     private final FilterBar filterBar;
     private final FilterState filterState;
     private final ObservableValue<TimeDisplay> timeDisplay;
+    private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
     /** 每显示一次会话就 +1，让 {@link #criteria} 失效：跨天后按 F5，相对范围要按新的"今天"重算。 */
@@ -58,10 +65,14 @@ public final class HistoryView extends VBox {
     private boolean emptyRepository;
     /** 正在整体切换会话：此时状态变动不需要逐项重新筛选，最后统一筛一次。 */
     private boolean applyingSession;
+    private double savedScrollPosition;
+    private boolean hasSavedScroll;
 
-    public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState) {
-        this.timeDisplay = timeDisplay;
-        this.filterState = filterState;
+    public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState,
+                       BiConsumer<CommitRecord, List<String>> onOpenDetail) {
+        this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
+        this.filterState = Objects.requireNonNull(filterState, "filterState");
+        this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
         this.filterBar = new FilterBar(filterState, LocalDate::now);
         // 换会话也会让绑定失效：跨过午夜后按 F5，相对范围要按新的"今天"重算
         this.criteria = filterState.criteriaBinding(LocalDate::now, sessionGeneration);
@@ -84,12 +95,13 @@ public final class HistoryView extends VBox {
         VBox.setVgrow(table, Priority.ALWAYS);
         getChildren().addAll(filterBar, header, table);
 
-        // 条件变化、或时间显示规则变化（日期按显示时区换算）时重新筛选
+        // 条件变化时重新筛选；正在整体切换会话时由 setSession 统一筛一次
         criteria.addListener((observable, previous, current) -> {
             if (!applyingSession) {
                 applyFilter();
             }
         });
+        // 时间显示规则变化（设置页切换时区或格式）时重绘：日期按显示时区换算，筛选结果也可能变
         timeDisplay.addListener((observable, previous, current) -> applyFilter());
     }
 
@@ -100,6 +112,8 @@ public final class HistoryView extends VBox {
      *                     false 表示 F5 刷新，条件保留（T22），但相对范围按今天重算
      */
     public void setSession(RepositorySession session, boolean resetFilters) {
+        hasSavedScroll = false;
+        savedScrollPosition = 0;
         applyingSession = true;
         try {
             allCommits = session.commits();
@@ -137,9 +151,38 @@ public final class HistoryView extends VBox {
         return visibleCount.getReadOnlyProperty();
     }
 
-    /** Ctrl+F：把光标移到筛选栏的关键词框。 */
+    /** Ctrl+F：把光标移到筛选栏的关键词框（§2.2.2 ③）。 */
     public void focusKeyword() {
         filterBar.focusKeyword();
+    }
+
+    /** 进入 P5 前记录当前列表滚动位置（T09）。 */
+    public void saveScrollPosition() {
+        if (table.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+            savedScrollPosition = flow.getPosition();
+            hasSavedScroll = true;
+        }
+    }
+
+    /**
+     * 从 P5 返回列表（T09）：恢复滚动位置；若最后查看的提交仍在当前列表中则选中它，
+     * 否则（如经父提交链接跳出筛选范围）只恢复滚动位置。
+     */
+    public void restoreAfterDetail(String lastViewedHash) {
+        if (lastViewedHash != null) {
+            for (CommitRecord commit : table.getItems()) {
+                if (commit.hash().equals(lastViewedHash)) {
+                    table.getSelectionModel().select(commit);
+                    break;
+                }
+            }
+        }
+        Platform.runLater(() -> {
+            if (hasSavedScroll && table.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+                flow.setPosition(savedScrollPosition);
+            }
+            table.requestFocus();
+        });
     }
 
     private void applyFilter() {
@@ -169,6 +212,15 @@ public final class HistoryView extends VBox {
             return;
         }
         table.setPlaceholder(new Label("没有可显示的提交"));
+    }
+
+    private void openDetail(CommitRecord commit) {
+        if (commit == null) {
+            return;
+        }
+        // T08：快照是"当前筛选结果"的哈希列表，不是全部提交
+        List<String> snapshotHashes = table.getItems().stream().map(CommitRecord::hash).toList();
+        onOpenDetail.accept(commit, snapshotHashes);
     }
 
     private void configureTable() {
@@ -208,25 +260,39 @@ public final class HistoryView extends VBox {
         table.setFixedCellSize(ROW_HEIGHT);
         table.setPlaceholder(new Label("没有可显示的提交"));
         table.getStyleClass().add("commit-table");
-        configureContextMenu();
+        table.setRowFactory(tv -> createRow());
+        table.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER) {
+                CommitRecord selected = table.getSelectionModel().getSelectedItem();
+                if (selected != null) {
+                    event.consume();
+                    openDetail(selected);
+                }
+            }
+        });
     }
 
-    /** 右键"只看该作者的提交"：把作者条件替换成这一位，其他条件不变（§2.2.2 ⑤）。 */
-    private void configureContextMenu() {
-        table.setRowFactory(view -> {
-            TableRow<CommitRecord> row = new TableRow<>();
-            MenuItem onlyAuthor = new MenuItem("只看该作者的提交");
-            onlyAuthor.setOnAction(event -> {
-                CommitRecord commit = row.getItem();
-                if (commit != null) {
-                    filterState.onlyAuthor(commit.authorEmail());
-                }
-            });
-            ContextMenu menu = new ContextMenu(onlyAuthor);
-            row.contextMenuProperty().bind(
-                    Bindings.when(row.emptyProperty()).then((ContextMenu) null).otherwise(menu));
-            return row;
+    /** 每行两个动作：双击/回车/右键"查看差异"进 P5；右键"只看该作者的提交"改作者条件（§2.2.2 ⑤）。 */
+    private TableRow<CommitRecord> createRow() {
+        TableRow<CommitRecord> row = new TableRow<>();
+        MenuItem viewDiff = new MenuItem("查看差异");
+        viewDiff.setOnAction(event -> openDetail(row.getItem()));
+        MenuItem onlyAuthor = new MenuItem("只看该作者的提交");
+        onlyAuthor.setOnAction(event -> {
+            CommitRecord commit = row.getItem();
+            if (commit != null) {
+                filterState.onlyAuthor(commit.authorEmail());
+            }
         });
+        ContextMenu menu = new ContextMenu(viewDiff, onlyAuthor);
+        row.contextMenuProperty().bind(
+                Bindings.when(row.emptyProperty()).then((ContextMenu) null).otherwise(menu));
+        row.setOnMouseClicked(event -> {
+            if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !row.isEmpty()) {
+                openDetail(row.getItem());
+            }
+        });
+        return row;
     }
 
     private static void sized(TableColumn<?, ?> column, double min, double pref, double max) {

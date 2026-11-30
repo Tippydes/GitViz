@@ -2,10 +2,13 @@ package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
+import edu.pbl.gitviz.model.RepositoryRecord;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import static edu.pbl.gitviz.service.TestCommits.commit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,8 +30,10 @@ class RepositorySessionTest {
                 commit("c000000000000000000000000000000000000003", "张同学", "zhang@example.com", "初始化",
                         "2026-11-01T09:00:00+08:00"));
 
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"),
+                commits.get(commits.size() - 1).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
         RepositorySession session = new RepositorySession(Path.of("repo"),
-                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits);
+                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record);
 
         assertEquals(2, session.authorCount(), "邮箱大小写不同仍是同一位作者");
         assertEquals("li@example.com", session.authors().get(0).email(), "提交多的排在前面");
@@ -39,7 +44,9 @@ class RepositorySessionTest {
 
     @Test
     void anEmptyRepositoryHasNoAuthors() {
-        RepositorySession session = RepositorySession.empty(Path.of("repo"));
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"), null, 0,
+                OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
+        RepositorySession session = RepositorySession.empty(Path.of("repo"), record);
 
         assertTrue(session.authors().isEmpty());
         assertEquals(0, session.authorCount());
