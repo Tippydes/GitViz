@@ -344,7 +344,6 @@
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0;
-    -fx-fixed-cell-size: 30px;
 }
 
 .timeline-list .list-cell {
@@ -366,6 +365,13 @@
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
     -fx-padding: 10 8 4 8;
+}
+
+.timeline-line {
+    -fx-background-color: -gv-border;
+    -fx-min-width: 2px;
+    -fx-pref-width: 2px;
+    -fx-max-width: 2px;
 }
 
 .timeline-dot {

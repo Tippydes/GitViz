@@ -5,7 +5,6 @@ import edu.pbl.gitviz.service.TimeDisplay;
 import edu.pbl.gitviz.service.TimelineGroups;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
-import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -149,11 +148,12 @@ public final class TimelineView extends VBox {
 
         private final Label dateLabel = new Label();
         private final Region dot = new Region();
+        private final VBox rail = new VBox(dot);
         private final Label hashLabel = new Label();
         private final Label subjectLabel = new Label();
         private final Label authorLabel = new Label();
         private final Label statsLabel = new Label();
-        private final HBox row = new HBox(8, dot, hashLabel, subjectLabel, authorLabel, statsLabel);
+        private final HBox row = new HBox(2, rail, hashLabel, subjectLabel, authorLabel, statsLabel);
         private final ObservableValue<TimeDisplay> timeDisplay;
         private final java.util.function.Function<String, Tooltip> tooltipFactory;
 
@@ -166,6 +166,8 @@ public final class TimelineView extends VBox {
             dot.setMinSize(12, 12);
             dot.setPrefSize(12, 12);
             dot.setMaxSize(12, 12);
+            rail.setAlignment(Pos.TOP_CENTER);
+            rail.setPrefWidth(14);
             hashLabel.getStyleClass().addAll("mono", "timeline-hash");
             subjectLabel.getStyleClass().add("timeline-subject");
             subjectLabel.setMaxWidth(Double.MAX_VALUE);
@@ -180,7 +182,7 @@ public final class TimelineView extends VBox {
             super.updateItem(item, empty);
             setGraphic(null);
             setTooltip(null);
-            getStyleClass().removeAll("timeline-date-cell", "timeline-commit-cell", "timeline-last");
+            getStyleClass().removeAll("timeline-date-cell", "timeline-commit-cell");
             if (empty || item == null) {
                 return;
             }
@@ -201,8 +203,17 @@ public final class TimelineView extends VBox {
             if (commit.isMerge()) {
                 dot.getStyleClass().add("merge");
             }
+            // 竖线从圆点下方延伸到本行底部；组内最后一行只留圆点，让线自然收尾
             if (commitRow.last()) {
-                getStyleClass().add("timeline-last");
+                if (rail.getChildren().size() > 1) {
+                    rail.getChildren().remove(1);
+                }
+            } else if (rail.getChildren().size() == 1) {
+                Region line = new Region();
+                line.getStyleClass().add("timeline-line");
+                line.setMinHeight(30);
+                line.setPrefHeight(30);
+                rail.getChildren().add(line);
             }
 
             setTooltip(tooltipFactory.apply(timeDisplay.getValue().formatWithOffset(commit) + "\n" + commit.hash()));
