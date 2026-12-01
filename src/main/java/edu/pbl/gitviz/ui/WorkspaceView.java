@@ -5,6 +5,7 @@ import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterState;
+import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.animation.PauseTransition;
@@ -12,6 +13,7 @@ import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -30,6 +32,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -54,6 +57,10 @@ public final class WorkspaceView extends BorderPane {
     private final Tooltip headTooltip = new Tooltip();
     private final Label statusSummaryLabel = new Label();
     private final Label warningLabel = new Label();
+    private final Label persistenceLabel = new Label();
+    private final Hyperlink openDataDirectoryLink = new Hyperlink("打开数据目录");
+    private final Button dismissNoticeButton = new Button("×");
+    private final HBox persistenceStatusBox = new HBox(6, persistenceLabel, openDataDirectoryLink, dismissNoticeButton);
     private final Label shortcutsLabel = new Label();
     /** 临时提示显示几秒后恢复 §2.2.2 ⑦ 的统计，避免永久覆盖。 */
     private final PauseTransition statusHintTimer = new PauseTransition(Duration.seconds(4));
@@ -268,6 +275,35 @@ public final class WorkspaceView extends BorderPane {
         }
     }
 
+    /** 同步状态栏中的持久化警告/恢复提醒（与具体仓库会话无关，切换或刷新仓库不会清掉它）。 */
+    public void setPersistenceNotice(Optional<PersistenceNoticeBoard.StatusBarSummary> summaryOpt,
+                                     Runnable onOpenDataDirectory, Runnable onDismissDismissible) {
+        Objects.requireNonNull(summaryOpt, "summaryOpt");
+        Objects.requireNonNull(onOpenDataDirectory, "onOpenDataDirectory");
+        Objects.requireNonNull(onDismissDismissible, "onDismissDismissible");
+        if (summaryOpt.isEmpty()) {
+            persistenceStatusBox.setVisible(false);
+            persistenceStatusBox.setManaged(false);
+            return;
+        }
+        PersistenceNoticeBoard.StatusBarSummary summary = summaryOpt.get();
+        persistenceLabel.setText(summary.text());
+        persistenceLabel.getStyleClass().removeAll("status-warning", "status-info");
+        persistenceLabel.getStyleClass().add(summary.severe() ? "status-warning" : "status-info");
+        persistenceLabel.setTooltip(summary.tooltip().isBlank() ? null : new Tooltip(summary.tooltip()));
+
+        openDataDirectoryLink.setVisible(summary.hasOpenDataDirectory());
+        openDataDirectoryLink.setManaged(summary.hasOpenDataDirectory());
+        openDataDirectoryLink.setOnAction(event -> onOpenDataDirectory.run());
+
+        dismissNoticeButton.setVisible(summary.hasDismissible());
+        dismissNoticeButton.setManaged(summary.hasDismissible());
+        dismissNoticeButton.setOnAction(event -> onDismissDismissible.run());
+
+        persistenceStatusBox.setVisible(true);
+        persistenceStatusBox.setManaged(true);
+    }
+
     private void selectCurrent() {
         int index = -1;
         List<RepoChoice> items = repoSelector.getItems();
@@ -354,7 +390,13 @@ public final class WorkspaceView extends BorderPane {
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         warningLabel.getStyleClass().add("status-warning");
-        HBox statusBar = new HBox(12, statusSummaryLabel, warningLabel, spacer, shortcutsLabel);
+        openDataDirectoryLink.getStyleClass().add("status-link");
+        dismissNoticeButton.getStyleClass().add("status-dismiss");
+        dismissNoticeButton.setTooltip(new Tooltip("关闭可忽略的提示"));
+        persistenceStatusBox.setAlignment(Pos.CENTER_LEFT);
+        persistenceStatusBox.setVisible(false);
+        persistenceStatusBox.setManaged(false);
+        HBox statusBar = new HBox(12, statusSummaryLabel, warningLabel, persistenceStatusBox, spacer, shortcutsLabel);
         statusBar.setAlignment(Pos.CENTER_LEFT);
         statusBar.getStyleClass().add("status-bar");
         return statusBar;

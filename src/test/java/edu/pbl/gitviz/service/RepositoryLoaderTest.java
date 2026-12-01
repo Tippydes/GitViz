@@ -391,6 +391,43 @@ class RepositoryLoaderTest {
     }
 
     @Test
+    void inspectReturnsTheRootCommitWithoutCreatingARecord() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        String root = repo.write("a.txt", "1\n").commit("初始化");
+        repo.write("a.txt", "2\n").commit("第二个提交");
+
+        RepositoryLocation location = loader(repo.gitService()).inspect(repo.root(), new CancellationToken());
+
+        assertSameDirectory(repo.root(), location.root());
+        assertEquals(root, location.rootCommitHash());
+        assertEquals(2, location.commitCount());
+        assertTrue(location.hasCommits());
+        assertTrue(data.registry().records().isEmpty(),
+                "重新定位前的检查只读，不产生也不修改仓库记录");
+    }
+
+    @Test
+    void inspectAnEmptyRepositoryHasNoRootCommit() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+
+        RepositoryLocation location = loader(repo.gitService()).inspect(repo.root(), new CancellationToken());
+
+        assertNull(location.rootCommitHash());
+        assertEquals(0, location.commitCount());
+        assertFalse(location.hasCommits());
+    }
+
+    @Test
+    void inspectARandomFolderFailsWithTheSameErrorAsOpeningIt() throws IOException {
+        Path folder = Files.createDirectories(temp.resolve("plain-folder"));
+
+        OpenFailure failure = assertThrows(OpenFailure.class,
+                () -> loader(isolatedGit()).inspect(folder, new CancellationToken()));
+
+        assertFailure(ErrorType.NOT_A_REPOSITORY, failure);
+    }
+
+    @Test
     void aFailedRefreshLeavesTheExistingRecordUntouched() throws Exception {
         TestRepo repo = TestRepo.init(temp);
         repo.write("a.txt", "1\n").commit("初始化");
@@ -415,14 +452,17 @@ class RepositoryLoaderTest {
         return commits.stream().map(CommitRecord::hash).toList();
     }
 
-    /** 相对路径 → 大小、修改时间、内容摘要，覆盖 .git 在内的全部文件。 */
+    /** 相对路径 → 大小、修改时间、内容摘要，覆盖 .git 在内的全部文件；运行中的 app.lock 在 Windows 上持有强制锁，只校验元数据。 */
     private static Map<String, String> snapshot(Path root) {
         Map<String, String> files = new TreeMap<>();
         try (Stream<Path> paths = Files.walk(root)) {
             paths.filter(Files::isRegularFile).forEach(file -> {
                 try {
-                    files.put(root.relativize(file).toString(), Files.size(file) + " "
-                            + Files.getLastModifiedTime(file).toMillis() + " " + sha256(Files.readAllBytes(file)));
+                    String metadata = Files.size(file) + " " + Files.getLastModifiedTime(file).toMillis();
+                    String digest = file.getFileName().toString().equals("app.lock")
+                            ? "<locked>"
+                            : sha256(Files.readAllBytes(file));
+                    files.put(root.relativize(file).toString(), metadata + " " + digest);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
