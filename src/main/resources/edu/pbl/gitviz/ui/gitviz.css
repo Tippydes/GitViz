@@ -22,7 +22,6 @@
     -gv-warning: #9a6700;
     -gv-warning-bg: #fff8c5;
     -gv-warning-border: #d4a72c;
-    -gv-overlay: rgba(255, 255, 255, 0.75);
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -403,10 +402,54 @@
     -fx-font-size: 12px;
 }
 
-/* ---------- 读取中遮罩、P9 消息提示 ---------- */
+/* ---------- P2 加载进度、P9 消息提示 ---------- */
 
-.busy-overlay {
-    -fx-background-color: -gv-overlay;
+.loading-dialog {
+    -fx-padding: 12;
+}
+
+.loading-body {
+    -fx-padding: 4 4 0 4;
+}
+
+.loading-path {
+    -fx-font-family: "Monospaced";
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+/* 标记列固定宽度，"✓ ▶ ○"三种符号才能对齐成一列 */
+.loading-step-marker {
+    -fx-min-width: 16;
+    -fx-alignment: center;
+    -fx-font-size: 13px;
+}
+
+/* 已完成 / 进行中 / 未开始：只换颜色，步骤行不会跟着跳动 */
+.step-done {
+    -fx-text-fill: -gv-addition;
+}
+
+.step-active {
+    -fx-text-fill: -gv-accent;
+}
+
+.step-pending {
+    -fx-text-fill: -gv-muted;
+}
+
+.loading-step-text {
+    -fx-text-fill: -gv-text;
+}
+
+.loading-step-active {
+    -fx-font-weight: bold;
+}
+
+.loading-percent {
+    -fx-min-width: 40;
+    -fx-alignment: center-right;
+    -fx-text-fill: -gv-muted;
 }
 
 .technical-details {

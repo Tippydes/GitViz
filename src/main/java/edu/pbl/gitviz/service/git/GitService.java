@@ -55,7 +55,16 @@ public final class GitService {
      *                      {@link GitException.Kind#START_FAILED} / {@link GitException.Kind#OUTPUT_UNREADABLE}
      */
     public GitEnvironment environment() throws GitException {
-        GitResult<String> result = runner.runText(null, GitCommand.of("--version")).requireSuccess();
+        return environment(new CancellationToken());
+    }
+
+    /**
+     * 同 {@link #environment()}，但可以取消：{@code git --version} 在 PATH 上有网络盘或包装脚本时可能卡住，
+     * P2 的"取消"必须能结束它（§2.2.6(a)：任何时刻都可取消）。
+     */
+    public GitEnvironment environment(CancellationToken token) throws GitException {
+        Objects.requireNonNull(token, "token");
+        GitResult<String> result = runner.runText(null, GitCommand.of("--version"), token).requireSuccess();
         GitVersion version;
         try {
             version = GitVersion.parse(result.stdout());
@@ -111,6 +120,33 @@ public final class GitService {
             return false;
         }
         throw GitException.nonZeroExit(result.commandLine(), result.exitCode(), result.stderr());
+    }
+
+    /**
+     * 某一版本范围内的提交数，用于 P2 的"读取提交 1200 / 5800"（§2.2.6(a)）：{@code git rev-list --count}。
+     *
+     * <p>与 {@link #readLog} 用同一个版本范围时，两者数出来的条数一致：合并提交算一条，
+     * 因为 {@code git log --diff-merges=first-parent} 也为每个提交只输出一条记录。
+     *
+     * @param revisions 与 {@link #readLog} 的 {@code revisions} 相同，通常是一个提交哈希；增量构建时为
+     *                  {@code 旧head..HEAD}
+     * @throws GitException 命令失败、被取消，或输出不是数字
+     */
+    public long countCommits(Path repo, String revisions, CancellationToken token) throws GitException {
+        requireRevision(revisions, "revisions");
+        GitResult<String> result = runner.runText(repo,
+                GitCommand.of("rev-list", "--count", revisions, "--"), token).requireSuccess();
+        String text = result.stdout().strip();
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException e) {
+            throw GitException.outputUnreadable(result.commandLine(), e, result.stderr());
+        }
+    }
+
+    /** 同 {@link #countCommits(Path, String, CancellationToken)}，不可取消。 */
+    public long countCommits(Path repo, String revisions) throws GitException {
+        return countCommits(repo, revisions, new CancellationToken());
     }
 
     /** 当前 HEAD 的完整哈希，以及它所在的分支（分离头指针时 ref 为 null）。 */
