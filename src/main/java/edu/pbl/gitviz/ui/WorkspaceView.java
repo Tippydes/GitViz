@@ -85,7 +85,6 @@ public final class WorkspaceView extends BorderPane {
     private boolean showingDetail;
     private StatsService.Report currentStatsReport;
     private boolean statsDirty;
-    private boolean pendingStatsReset;
     /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
     private String currentRepoId;
     /** 程序化修改选项时不触发"切换仓库"。 */
@@ -110,6 +109,9 @@ public final class WorkspaceView extends BorderPane {
             }
         });
         historyView.filterResultProperty().addListener((observable, previous, current) -> markStatsDirtyAndRefresh());
+        filterState.dateRangeProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
+        filterState.startDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
+        filterState.endDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         timeDisplay.addListener((observable, previous, current) -> markStatsDirtyAndRefresh());
         commitDetailView = new CommitDetailView(
                 diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
@@ -134,7 +136,6 @@ public final class WorkspaceView extends BorderPane {
         if (resetFilters) {
             statsView.clear();
             currentStatsReport = null;
-            pendingStatsReset = true;
             activeTab = ActiveTab.HISTORY;
         }
         statsDirty = true;
@@ -201,7 +202,6 @@ public final class WorkspaceView extends BorderPane {
         currentSession = null;
         currentStatsReport = null;
         statsDirty = false;
-        pendingStatsReset = false;
         activeTab = ActiveTab.HISTORY;
         showHistoryPanel();
     }
@@ -310,11 +310,9 @@ public final class WorkspaceView extends BorderPane {
         StatsService.Report report = StatsService.summarize(
                 result.commits(), result.criteria(), timeDisplay.getValue());
         String scopeSummary = StatsService.describeScope(
-                filterState.dateRangeProperty().get(), result.criteria(), currentSession.authors());
+                result.dateRange(), result.criteria(), currentSession.authors());
         currentStatsReport = report;
-        statsView.update(report, scopeSummary, !currentSession.hasCommits(),
-                filterState.dateRangeProperty().get(), result.criteria(), pendingStatsReset);
-        pendingStatsReset = false;
+        statsView.update(report, scopeSummary, !currentSession.hasCommits(), result);
         statsDirty = false;
     }
 

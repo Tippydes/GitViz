@@ -22,6 +22,8 @@
     -gv-warning: #9a6700;
     -gv-warning-bg: #fff8c5;
     -gv-warning-border: #d4a72c;
+    -gv-nav-selected: #24292f;
+    -gv-neutral: #8c959f;
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -76,7 +78,7 @@
 }
 
 .git-pill.pill-checking {
-    -fx-background-color: #8c959f;
+    -fx-background-color: -gv-neutral;
 }
 
 .git-pill.pill-ready {
@@ -207,7 +209,7 @@
 }
 
 .workspace-nav .toggle-button:selected {
-    -fx-background-color: #24292f;
+    -fx-background-color: -gv-nav-selected;
     -fx-text-fill: white;
     -fx-font-weight: bold;
 }
@@ -836,8 +838,8 @@
 }
 
 .stats-granularity-button:selected {
-    -fx-background-color: #24292f;
-    -fx-border-color: #24292f;
+    -fx-background-color: -gv-nav-selected;
+    -fx-border-color: -gv-nav-selected;
     -fx-text-fill: white;
     -fx-font-weight: bold;
 }
@@ -864,7 +866,7 @@
 }
 
 .stats-bar-chart .default-color0.chart-bar.stats-bar-other {
-    -fx-bar-fill: #8c959f;
+    -fx-bar-fill: -gv-neutral;
 }
 
 .stats-bar-value {

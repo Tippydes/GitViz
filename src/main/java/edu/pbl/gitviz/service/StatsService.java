@@ -239,10 +239,10 @@ public final class StatsService {
         for (AuthorAccumulator author : top) {
             nameCounts.merge(author.displayName(), 1, Integer::sum);
         }
-        Map<String, Integer> prefixCounts = new HashMap<>();
+        Map<NamePrefixKey, Integer> prefixCounts = new HashMap<>();
         for (AuthorAccumulator author : top) {
             if (needsDisambiguation(author.displayName(), nameCounts, hasOther)) {
-                prefixCounts.merge(author.displayName() + "\0" + emailPrefix(author.email()), 1, Integer::sum);
+                prefixCounts.merge(new NamePrefixKey(author.displayName(), emailPrefix(author.email())), 1, Integer::sum);
             }
         }
         Set<String> usedLabels = new HashSet<>();
@@ -255,7 +255,7 @@ public final class StatsService {
             String label = base;
             if (needsDisambiguation(base, nameCounts, hasOther)) {
                 String prefix = emailPrefix(author.email());
-                int samePrefix = prefixCounts.getOrDefault(base + "\0" + prefix, 0);
+                int samePrefix = prefixCounts.getOrDefault(new NamePrefixKey(base, prefix), 0);
                 String qualifier = !prefix.isEmpty() && samePrefix == 1 ? prefix : author.email();
                 if (!qualifier.isEmpty()) {
                     label = base + " (" + qualifier + ")";
@@ -282,6 +282,9 @@ public final class StatsService {
 
     private static double sharePercent(int count, int totalCommits) {
         return totalCommits <= 0 ? 0.0 : count * 100.0 / totalCommits;
+    }
+
+    private record NamePrefixKey(String displayName, String prefix) {
     }
 
     private static final class AuthorAccumulator {

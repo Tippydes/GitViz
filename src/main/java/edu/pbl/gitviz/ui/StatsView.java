@@ -39,6 +39,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.LongFunction;
 
 /**
  * P4 贡献统计页（§2.2.3 ①②③④⑦）：统计范围、4 张概览卡片、作者提交次数柱状图、
@@ -138,20 +140,18 @@ public final class StatsView extends ScrollPane {
     }
 
     /**
-     * 用最新统计结果刷新 P4；空结果时保留范围条、概览卡片（全 0）与口径说明，图表区显示空状态提示。
-     *
-     * @param resetGranularity 打开新仓库时置为 true，恢复自动粒度选择；F5 刷新时为 false
+     * 用最新统计结果刷新 P4；空结果时保留范围条、概览卡片与口径说明，图表区显示空状态提示。
      */
     public void update(StatsService.Report report, String scopeSummary, boolean emptyRepository,
-                       DateRange dateRange, FilterCriteria criteria, boolean resetGranularity) {
+                       HistoryView.FilterResult filter) {
         Objects.requireNonNull(report, "report");
         Objects.requireNonNull(scopeSummary, "scopeSummary");
-        Objects.requireNonNull(dateRange, "dateRange");
-        Objects.requireNonNull(criteria, "criteria");
+        Objects.requireNonNull(filter, "filter");
 
         this.currentReport = report;
-        DateScopeKey nextScope = new DateScopeKey(dateRange, criteria.from(), criteria.to());
-        if (resetGranularity || !Objects.equals(nextScope, lastDateScope)) {
+        FilterCriteria criteria = filter.criteria();
+        DateScopeKey nextScope = new DateScopeKey(filter.dateRange(), criteria.from(), criteria.to());
+        if (!Objects.equals(nextScope, lastDateScope)) {
             manualGranularity = null;
         }
         lastDateScope = nextScope;
@@ -175,7 +175,12 @@ public final class StatsView extends ScrollPane {
         renderTimelineChart(report, activeGranularity);
     }
 
-    /** 离开工作区时清空引用并复位手动粒度。 */
+    /** 日期筛选条件变动时清除手动粒度，确保下次进入 P4 按新跨度恢复自动粒度（即使中途切回原范围）。 */
+    public void clearManualGranularity() {
+        manualGranularity = null;
+    }
+
+    /** 离开工作区或打开新仓库时清空引用并复位手动粒度。 */
     public void clear() {
         currentReport = null;
         manualGranularity = null;
@@ -359,7 +364,11 @@ public final class StatsView extends ScrollPane {
         axis.setLowerBound(0);
         axis.setMinorTickVisible(false);
         axis.setForceZeroInRange(true);
-        axis.setTickLabelFormatter(new StringConverter<>() {
+        axis.setTickLabelFormatter(integerTickFormatter(StatsChartFormat::formatInteger));
+    }
+
+    private static StringConverter<Number> integerTickFormatter(LongFunction<String> formatter) {
+        return new StringConverter<>() {
             @Override
             public String toString(Number value) {
                 if (value == null) {
@@ -369,14 +378,14 @@ public final class StatsView extends ScrollPane {
                 if (Math.abs(d - Math.rint(d)) > 1e-6) {
                     return "";
                 }
-                return StatsChartFormat.formatInteger(Math.round(d));
+                return formatter.apply(Math.round(d));
             }
 
             @Override
             public Number fromString(String text) {
                 return 0;
             }
-        });
+        };
     }
 
     private static void applyYAxisScale(NumberAxis axis, int maxCount) {
@@ -398,23 +407,13 @@ public final class StatsView extends ScrollPane {
             maxCount = Math.max(maxCount, bar.commitCount());
             categories.add(bar.label());
             XYChart.Data<String, Number> point = new XYChart.Data<>(bar.label(), bar.commitCount());
-            point.nodeProperty().addListener((obs, prev, node) -> {
-                if (node != null) {
-                    decorateBarNode(node, bar);
-                }
-            });
+            onNodeReady(point, node -> decorateBarNode(node, bar));
             series.getData().add(point);
         }
 
         applyYAxisScale(barYAxis, maxCount);
         barXAxis.setCategories(FXCollections.observableArrayList(categories));
         barChart.getData().setAll(List.of(series));
-        for (int i = 0; i < series.getData().size(); i++) {
-            Node node = series.getData().get(i).getNode();
-            if (node != null) {
-                decorateBarNode(node, bars.get(i));
-            }
-        }
     }
 
     private static void decorateBarNode(Node node, StatsService.AuthorBar bar) {
@@ -474,33 +473,14 @@ public final class StatsView extends ScrollPane {
 
             XYChart.Data<Number, Number> point = new XYChart.Data<>(i, bucket.commitCount());
             String tooltipText = StatsChartFormat.formatBucketTooltip(granularity, bucket);
-            point.nodeProperty().addListener((obs, prev, node) -> {
-                if (node != null) {
-                    installLinePointTooltip(node, tooltipText);
-                }
-            });
+            onNodeReady(point, node -> installLinePointTooltip(node, tooltipText));
             series.getData().add(point);
         }
 
-        lineXAxis.setTickLabelFormatter(new StringConverter<>() {
-            @Override
-            public String toString(Number value) {
-                if (value == null) {
-                    return "";
-                }
-                double d = value.doubleValue();
-                if (Math.abs(d - Math.rint(d)) > 1e-6) {
-                    return "";
-                }
-                int index = (int) Math.round(d);
-                return axisDisplayLabels.getOrDefault(index, "");
-            }
-
-            @Override
-            public Number fromString(String text) {
-                return 0;
-            }
-        });
+        lineXAxis.setTickLabelFormatter(integerTickFormatter(
+                index -> index >= 0 && index <= Integer.MAX_VALUE
+                        ? axisDisplayLabels.getOrDefault((int) index, "")
+                        : ""));
 
         if (buckets.size() == 1) {
             lineXAxis.setLowerBound(-1);
@@ -515,11 +495,17 @@ public final class StatsView extends ScrollPane {
         applyYAxisScale(lineYAxis, maxCount);
         lineChart.setCreateSymbols(buckets.size() <= 120);
         lineChart.getData().setAll(List.of(series));
-        for (int i = 0; i < series.getData().size(); i++) {
-            Node node = series.getData().get(i).getNode();
+    }
+
+    private static void onNodeReady(XYChart.Data<?, ?> point, Consumer<Node> decorator) {
+        point.nodeProperty().addListener((obs, prev, node) -> {
             if (node != null) {
-                installLinePointTooltip(node, StatsChartFormat.formatBucketTooltip(granularity, buckets.get(i)));
+                decorator.accept(node);
             }
+        });
+        Node existing = point.getNode();
+        if (existing != null) {
+            decorator.accept(existing);
         }
     }
 
@@ -612,52 +598,27 @@ public final class StatsView extends ScrollPane {
         boolean narrowCards = viewportWidth < CARDS_WIDE_MIN_WIDTH;
         if (!Boolean.valueOf(narrowCards).equals(compactCards)) {
             compactCards = narrowCards;
-            relayoutCards(narrowCards);
+            applyGrid(cardsGrid, narrowCards ? 2 : 4, overviewCards);
         }
 
         boolean narrowCharts = viewportWidth < CHARTS_WIDE_MIN_WIDTH;
         if (!Boolean.valueOf(narrowCharts).equals(compactCharts)) {
             compactCharts = narrowCharts;
-            relayoutCharts(narrowCharts);
+            applyGrid(chartsGrid, narrowCharts ? 1 : 2, List.of(barCard, lineCard));
         }
     }
 
-    private void relayoutCards(boolean twoColumns) {
-        cardsGrid.getChildren().clear();
-        cardsGrid.getColumnConstraints().clear();
-        int cols = twoColumns ? 2 : 4;
-        for (int i = 0; i < cols; i++) {
+    private static void applyGrid(GridPane grid, int columns, List<? extends Node> nodes) {
+        grid.getChildren().clear();
+        grid.getColumnConstraints().clear();
+        for (int i = 0; i < columns; i++) {
             ColumnConstraints cc = new ColumnConstraints();
-            cc.setPercentWidth(100.0 / cols);
+            cc.setPercentWidth(100.0 / columns);
             cc.setHgrow(Priority.ALWAYS);
-            cardsGrid.getColumnConstraints().add(cc);
+            grid.getColumnConstraints().add(cc);
         }
-        for (int i = 0; i < overviewCards.size(); i++) {
-            int col = i % cols;
-            int row = i / cols;
-            cardsGrid.add(overviewCards.get(i), col, row);
-        }
-    }
-
-    private void relayoutCharts(boolean stacked) {
-        chartsGrid.getChildren().clear();
-        chartsGrid.getColumnConstraints().clear();
-        if (stacked) {
-            ColumnConstraints cc = new ColumnConstraints();
-            cc.setPercentWidth(100);
-            cc.setHgrow(Priority.ALWAYS);
-            chartsGrid.getColumnConstraints().add(cc);
-            chartsGrid.add(barCard, 0, 0);
-            chartsGrid.add(lineCard, 0, 1);
-        } else {
-            for (int i = 0; i < 2; i++) {
-                ColumnConstraints cc = new ColumnConstraints();
-                cc.setPercentWidth(50);
-                cc.setHgrow(Priority.ALWAYS);
-                chartsGrid.getColumnConstraints().add(cc);
-            }
-            chartsGrid.add(barCard, 0, 0);
-            chartsGrid.add(lineCard, 1, 0);
+        for (int i = 0; i < nodes.size(); i++) {
+            grid.add(nodes.get(i), i % columns, i / columns);
         }
     }
 

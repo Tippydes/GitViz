@@ -2,6 +2,7 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.CommitFilter;
+import edu.pbl.gitviz.service.DateRange;
 import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
@@ -59,7 +60,7 @@ public final class HistoryView extends VBox {
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
     private final ReadOnlyObjectWrapper<FilterResult> filterResult =
-            new ReadOnlyObjectWrapper<>(new FilterResult(FilterCriteria.all(), List.of()));
+            new ReadOnlyObjectWrapper<>(new FilterResult(DateRange.ALL, FilterCriteria.all(), List.of()));
     /** 每显示一次会话就 +1，让 {@link #criteria} 失效：跨天后按 F5，相对范围要按新的"今天"重算。 */
     private final ReadOnlyIntegerWrapper sessionGeneration = new ReadOnlyIntegerWrapper();
 
@@ -207,7 +208,7 @@ public final class HistoryView extends VBox {
         visibleCount.set(visible.size());
         summaryLabel.setText("显示 " + visible.size() + " / " + allCommits.size() + " 条");
         updatePlaceholder(visible);
-        filterResult.set(new FilterResult(activeCriteria, visible));
+        filterResult.set(new FilterResult(filterState.dateRangeProperty().get(), activeCriteria, visible));
     }
 
     /** 三种空状态：整个仓库没有提交、当前条件筛不出结果、其余情况（理论上不会出现）。 */
@@ -370,8 +371,9 @@ public final class HistoryView extends VBox {
     }
 
     /** 一次筛选生效后的条件与提交快照，供 P3 与 P4 共享同一份数据。 */
-    public record FilterResult(FilterCriteria criteria, List<CommitRecord> commits) {
+    public record FilterResult(DateRange dateRange, FilterCriteria criteria, List<CommitRecord> commits) {
         public FilterResult {
+            Objects.requireNonNull(dateRange, "dateRange");
             Objects.requireNonNull(criteria, "criteria");
             commits = List.copyOf(commits);
         }

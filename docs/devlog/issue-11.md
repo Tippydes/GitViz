@@ -7,7 +7,7 @@
   1. **日期范围、时间跨度与粒度阈值**：统计时间跨度与折线图起止优先取当前筛选条件指定的起止日期（未限定端回退到实际命中提交的最早 / 最晚显示日期）；天数按含首尾的日历日计算（`ChronoUnit.DAYS.between(start, end) + 1`，单日为 `1 天`），`<= 14` 天按日、`<= 180` 天按周、`> 180` 天按月。
   2. **粒度切换与筛选联动**：界面保持“日 / 周 / 月”三键切换；当筛选日期范围改变或打开新仓库时恢复按跨度自动选择，同一日期条件下手动切换立即生效且 `F5` 刷新保留当前选择。
   3. **“其他”柱排序与重名区分**：作者超过 10 人时，第 11 名及以后合并为“其他”，并按合并后的总提交数参与降序排列（同提交数时真实作者排在“其他”之前）；无 `.mailmap` 导致显示名相同时，标签自动附邮箱前缀消歧（前缀仍重名时回退完整邮箱）。
-  4. **合并提交文件变更口径、卡片细节、空状态与 F5 刷新**：勾选“包含合并提交”后仅计入提交数与时间分布，增删行与变更文件数均不计入；第 4 张概览卡片在 `+增 −删` 下方附带“涉及 N 个变更文件（含 M 个二进制）”；空结果保留统计范围条、概览卡片（全 0）与口径说明，图表区展示空状态提示；在 P4 按 `F5` 刷新后停留在 P4。
+  4. **合并提交文件变更口径、卡片细节、空状态与 F5 刷新**：勾选“包含合并提交”后仅计入提交数与时间分布，增删行与变更文件数均不计入；第 4 张概览卡片在 `+增 −删` 下方附带“涉及 N 个变更文件（含 M 个二进制）”；空结果保留统计范围条、概览卡片（无提交时数值为 0，设定了日期范围时仍保留筛选跨度）与口径说明，图表区展示空状态提示（筛选为空时附“重置筛选”链接）；在 P4 按 `F5` 刷新后停留在 P4。
 
 ---
 
@@ -96,3 +96,19 @@
   4. 在 P4 验证④折线图自动粒度（14 天内按日、180 天内按周、更长按月）、手动切换“日 / 周 / 月”生效、空档补 0，以及修改筛选日期范围后自动恢复默认粒度；
   5. 在 P4 按 `F5` 刷新确认仍停留在 P4 且手动粒度保留；把窗口缩小到最小尺寸（960×640）确认概览卡片与图表网格转为上下排列、无水平滚动条；
   6. 确认空仓库与筛选为空时保留范围条、全 0 卡片与口径说明，图表区显示空状态提示及“重置筛选”链接；悬停或点击“作者口径说明 (?)”检查 `.mailmap` 说明。
+
+---
+
+## 代码审查与整改（`/code-review` 双轴并行审查）
+
+- 审查基准：`main`（`5178a20`）`...HEAD`（涵盖小任务 1～4 提交）。
+- **Standards 轴结论**：无违反 `AGENTS.md` / `docs/agents/domain.md` / `system-design.md` 的硬性违例；提出 `gitviz.css` 两处十六进制字面量未收敛进 `.root`、`StatsView` 三处代码重复（整数刻度格式器、响应式网格布局、节点就绪绑定）、`pendingStatsReset` 冗余标志、`(DateRange, FilterCriteria)` 参数团以及 `StatsService` 键字符串拼接。
+- **Spec 轴结论**：Issue #11 全部验收标准与补充约定均已覆盖，未提前引入 #12 范围功能；发现两处需对齐点：（1）在 P4 手动选粒度后切到 P3 修改日期范围又切回原范围再进 P4 时，隐藏态下跳过 `update` 会保留旧手动粒度；（2）有界日期筛选空结果时跨度天数为筛选跨度（如 `31 天 / 0 天`），`system-design.md` 空状态措辞应与真实行为及 A1 口径对齐（并标明仅筛选为空时显示“重置筛选”）。
+- **整改提交内容**：
+  1. 在 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java) 监听 `filterState` 的 `dateRange`、`startDate`、`endDate` 变动立即调用 `statsView.clearManualGranularity()`，彻底消除 P3 来回切换日期后回到 P4 残留旧手动粒度的问题；移除冗余 `pendingStatsReset` 状态。
+  2. 将 `DateRange` 合入 [HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java) 的 `FilterResult(dateRange, criteria, commits)` 快照，消除 `(DateRange, FilterCriteria)` 参数团。
+  3. 在 [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java) 提取 `integerTickFormatter`、`applyGrid` 与 `onNodeReady`，消除三处重复代码。
+  4. 在 [StatsService.java](../../src/main/java/edu/pbl/gitviz/service/StatsService.java) 用 `NamePrefixKey` record 替代 `"\0"` 拼接键。
+  5. 在 [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css) 的 `.root` 中新增 `-gv-nav-selected` 与 `-gv-neutral` 统一引用。
+  6. 更新 [system-design.md](../design/system-design.md) §2.2.3，明确空状态概览卡片的跨度保留与仅筛选为空时显示“重置筛选”。
+- **最终全量验证**：整改完成后再次运行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`），**342 个测试全部通过（0 失败，0 错误，0 跳过）**。
