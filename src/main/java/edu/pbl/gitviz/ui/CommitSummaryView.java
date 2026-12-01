@@ -3,21 +3,16 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.TimeDisplay;
-import edu.pbl.gitviz.service.git.GitException;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
+import javafx.animation.PauseTransition;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.control.ProgressIndicator;
-import javafx.scene.control.Tooltip;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
@@ -45,7 +40,7 @@ public final class CommitSummaryView extends VBox {
     private static final String PARENT_HELP =
             "父提交：当前提交是直接基于哪个历史版本修改而来的。\n"
                     + "一般提交只有 1 个父提交；仓库最初的根提交没有父提交；合并提交有 2 个或更多父提交。";
-    private static final String SHALLOW_PARENT_HELP =
+    private static final String FILTERED_OUT_PARENT_HELP =
             "该父提交不在当前筛选结果中，无法在列表中定位。可清除筛选后再查看。";
 
     private final DiffService diffService;
@@ -54,17 +49,19 @@ public final class CommitSummaryView extends VBox {
     private final Consumer<String> onOpenDetail;
     private final Consumer<String> statusHint;
     private final LoadSlot<String> bodyLoadSlot;
-    private final javafx.animation.PauseTransition copyFeedbackTimer = new javafx.animation.PauseTransition(Duration.seconds(1.5));
+    private final PauseTransition copyFeedbackTimer = new PauseTransition(Duration.seconds(1.5));
 
     private final Label placeholder = new Label("选择一条提交以查看摘要");
     private final Label subjectLabel = new Label();
     private final FlowPane metaPane = new FlowPane(6, 4);
-    private final StackPane bodyStack = new StackPane();
+    private final HBox hashRow = new HBox(8);
+    private final Label hashLabel = new Label();
     private final VBox bodyBox = new VBox(4);
     private final HBox actionBar = new HBox(8);
 
     private Path repoRoot;
     private CommitRecord current;
+    private Set<String> visibleHashes = Set.of();
 
     public CommitSummaryView(DiffService diffService,
                              Executor backgroundExecutor,
@@ -84,6 +81,12 @@ public final class CommitSummaryView extends VBox {
         setAlignment(Pos.TOP_LEFT);
         configure();
         clear();
+        // 设置页切换时区/格式后，摘要里的带时区时间也要跟着变（§2.2.2 ⑥）
+        timeDisplay.addListener((observable, previous, currentDisplay) -> {
+            if (current != null) {
+                show(repoRoot, visibleHashes, current);
+            }
+        });
     }
 
     private void configure() {
@@ -92,13 +95,32 @@ public final class CommitSummaryView extends VBox {
         subjectLabel.setWrapText(true);
         metaPane.getStyleClass().add("summary-meta");
         metaPane.setAlignment(Pos.TOP_LEFT);
+        hashRow.getStyleClass().add("summary-hash-row");
+        hashRow.setAlignment(Pos.CENTER_LEFT);
+        hashRow.setMinWidth(0);
+        hashRow.setMaxWidth(Double.MAX_VALUE);
+        hashLabel.getStyleClass().addAll("mono", "muted", "summary-hash");
+        hashLabel.setWrapText(true);
+        hashLabel.setMinWidth(80);
+        hashLabel.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(hashLabel, Priority.ALWAYS);
         bodyBox.getStyleClass().add("summary-body-box");
-        bodyStack.getChildren().add(bodyBox);
-        VBox.setVgrow(bodyStack, Priority.ALWAYS);
+        VBox.setVgrow(bodyBox, Priority.ALWAYS);
+
+        Button copy = new Button("复制");
+        copy.getStyleClass().add("copy-hash-button");
+        copy.setTooltip(UiSupport.tooltip("复制完整哈希到剪贴板"));
+        copy.setOnAction(event -> {
+            if (current == null) {
+                return;
+            }
+            UiSupport.copyWithFeedback(current.hash(), copy, copyFeedbackTimer);
+        });
+        hashRow.getChildren().addAll(hashLabel, copy);
 
         Button viewDiff = new Button("查看差异");
         viewDiff.getStyleClass().add("summary-view-diff");
-        viewDiff.setTooltip(tooltip("进入提交详情与差异页（双击提交或按 Enter 也可进入）"));
+        viewDiff.setTooltip(UiSupport.tooltip("进入提交详情与差异页（双击提交或按 Enter 也可进入）"));
         viewDiff.setOnAction(event -> {
             if (current != null) {
                 onOpenDetail.accept(current.hash());
@@ -107,11 +129,11 @@ public final class CommitSummaryView extends VBox {
 
         Button editNote = new Button("编辑笔记");
         editNote.setDisable(true);
-        editNote.setTooltip(tooltip("为提交添加书签与笔记的功能将在后续版本提供"));
+        editNote.setTooltip(UiSupport.tooltip("为提交添加书签与笔记的功能将在后续版本提供"));
         actionBar.getChildren().addAll(viewDiff, editNote);
         actionBar.setAlignment(Pos.CENTER_LEFT);
 
-        getChildren().addAll(placeholder, subjectLabel, metaPane, bodyStack, actionBar);
+        getChildren().addAll(placeholder, subjectLabel, metaPane, hashRow, bodyBox, actionBar);
     }
 
     /**
@@ -129,6 +151,7 @@ public final class CommitSummaryView extends VBox {
         copyFeedbackTimer.stop();
         this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot");
         this.current = commit;
+        this.visibleHashes = Set.copyOf(visibleHashes);
 
         subjectLabel.getStyleClass().remove("muted");
         if (commit.subject().isEmpty()) {
@@ -137,22 +160,21 @@ public final class CommitSummaryView extends VBox {
         } else {
             subjectLabel.setText(commit.subject());
         }
-        subjectLabel.setTooltip(tooltip(commit.subject()));
+        subjectLabel.setTooltip(UiSupport.tooltip(commit.subject()));
 
         List<Node> items = new ArrayList<>();
-        items.add(label("作者", authorText(commit)));
-        items.add(dot());
+        items.add(label("作者", UiSupport.authorText(commit)));
+        items.add(UiSupport.dot());
         items.add(label("时间", timeDisplay.getValue().formatWithOffset(commit)));
-        items.add(dot());
+        items.add(UiSupport.dot());
         addParentItem(items, commit, visibleHashes);
-        items.add(dot());
-        addHashItem(items, commit);
-        items.add(dot());
+        items.add(UiSupport.dot());
         Label stats = new Label("变更 " + commit.filesChanged() + " 个文件 · +" + commit.additions()
                 + " −" + commit.deletions());
         stats.getStyleClass().add("summary-stats");
         items.add(stats);
         metaPane.getChildren().setAll(items);
+        hashLabel.setText(commit.hash());
 
         loadBodyAsync(repoRoot, commit);
         showContent(true);
@@ -164,45 +186,49 @@ public final class CommitSummaryView extends VBox {
         copyFeedbackTimer.stop();
         repoRoot = null;
         current = null;
+        visibleHashes = Set.of();
         subjectLabel.setText("");
         metaPane.getChildren().clear();
+        hashLabel.setText("");
         bodyBox.getChildren().clear();
+        setBodyShown(false);
         showContent(false);
-    }
-
-    public CommitRecord currentCommit() {
-        return current;
     }
 
     private void loadBodyAsync(Path root, CommitRecord commit) {
         Label loading = new Label("正在读取提交说明…");
         loading.getStyleClass().add("muted");
         bodyBox.getChildren().setAll(loading);
+        setBodyShown(true);
 
         String targetHash = commit.hash();
         bodyLoadSlot.start(
                 token -> diffService.readCommitBody(root, targetHash, token),
                 body -> renderBody(body),
                 error -> {
-                    String message = error instanceof GitException gitError
-                            ? gitError.userMessage() : BODY_READ_FALLBACK;
-                    Label errorLabel = new Label("未能读取完整提交说明：" + message);
-                    errorLabel.getStyleClass().add("inline-error");
-                    errorLabel.setWrapText(true);
-                    bodyBox.getChildren().setAll(errorLabel,
-                            MessageDialog.technicalDetailsPane(MessageDialog.technicalDetailsText(error), 5, true));
+                    bodyBox.getChildren().setAll(UiSupport.inlineErrorNodes(
+                            "未能读取完整提交说明：", BODY_READ_FALLBACK, error));
+                    setBodyShown(true);
                 });
     }
 
     private void renderBody(String body) {
         if (body == null || body.isBlank()) {
             bodyBox.getChildren().clear();
+            setBodyShown(false);
             return;
         }
         Label label = new Label(preview(body, BODY_MAX_LINES));
         label.getStyleClass().add("summary-body");
         label.setWrapText(true);
         bodyBox.getChildren().setAll(label);
+        setBodyShown(true);
+    }
+
+    /** 无正文时不占位：否则会留下正文框的分隔线与上下内边距（§2.2.2 ⑥）。 */
+    private void setBodyShown(boolean shown) {
+        bodyBox.setVisible(shown);
+        bodyBox.setManaged(shown);
     }
 
     /** 摘要区只显示正文前几行，超出时加省略提示；完整正文在 P5。包级可见供单测。 */
@@ -215,7 +241,7 @@ public final class CommitSummaryView extends VBox {
 
     private void addParentItem(List<Node> items, CommitRecord commit, Set<String> visibleHashes) {
         Label title = new Label("父提交");
-        title.setTooltip(tooltip(PARENT_HELP));
+        title.setTooltip(UiSupport.tooltip(PARENT_HELP));
         items.add(title);
         if (commit.isRoot()) {
             Label root = new Label("无（根提交）");
@@ -231,17 +257,17 @@ public final class CommitSummaryView extends VBox {
                 items.add(comma);
             }
             String hash = parents.get(i);
-            String shortHash = hash.length() > 7 ? hash.substring(0, 7) : hash;
+            String shortHash = UiSupport.shortHash(hash);
             if (visibleHashes.contains(hash)) {
                 Hyperlink link = new Hyperlink(shortHash);
                 link.getStyleClass().addAll("mono", "parent-link");
-                link.setTooltip(tooltip("点击在列表中定位父提交 " + shortHash));
+                link.setTooltip(UiSupport.tooltip("点击在列表中定位父提交 " + shortHash));
                 link.setOnAction(event -> onParentSelected.accept(hash));
                 items.add(link);
             } else {
                 Label missing = new Label(shortHash);
                 missing.getStyleClass().addAll("mono", "muted");
-                missing.setTooltip(tooltip(SHALLOW_PARENT_HELP));
+                missing.setTooltip(UiSupport.tooltip(FILTERED_OUT_PARENT_HELP));
                 missing.setOnMouseClicked(event -> statusHint.accept(
                         "父提交 " + shortHash + " 不在当前筛选结果中，清除筛选后可查看"));
                 items.add(missing);
@@ -249,27 +275,9 @@ public final class CommitSummaryView extends VBox {
         }
     }
 
-    private void addHashItem(List<Node> items, CommitRecord commit) {
-        items.add(new Label("哈希"));
-        Label hashLabel = new Label(commit.hash());
-        hashLabel.getStyleClass().addAll("mono", "muted");
-        items.add(hashLabel);
-        Button copy = new Button("复制");
-        copy.getStyleClass().add("copy-hash-button");
-        copy.setTooltip(tooltip("复制完整哈希到剪贴板"));
-        copy.setOnAction(event -> {
-            ClipboardContent content = new ClipboardContent();
-            content.putString(commit.hash());
-            Clipboard.getSystemClipboard().setContent(content);
-            copy.setText("已复制");
-            copyFeedbackTimer.setOnFinished(e -> copy.setText("复制"));
-            copyFeedbackTimer.playFromStart();
-        });
-        items.add(copy);
-    }
-
     private void showContent(boolean shown) {
-        for (Node node : List.of(placeholder, subjectLabel, metaPane, bodyStack, actionBar)) {
+        // bodyBox 的可见性由正文读取结果单独控制；这里只切换摘要区整体
+        for (Node node : List.of(placeholder, subjectLabel, metaPane, hashRow, actionBar)) {
             node.setVisible(shown);
             node.setManaged(shown);
         }
@@ -278,28 +286,6 @@ public final class CommitSummaryView extends VBox {
     }
 
     private static Label label(String title, String value) {
-        Label label = new Label(title + " " + value);
-        return label;
+        return new Label(title + " " + value);
     }
-
-    private static String authorText(CommitRecord commit) {
-        return commit.authorEmail().isEmpty()
-                ? commit.authorName()
-                : commit.authorName() + " <" + commit.authorEmail() + ">";
-    }
-
-    private static Label dot() {
-        Label dot = new Label("·");
-        dot.getStyleClass().add("muted");
-        return dot;
-    }
-
-    private static Tooltip tooltip(String text) {
-        Tooltip tip = new Tooltip(text);
-        tip.setShowDelay(Duration.millis(300));
-        tip.setWrapText(true);
-        tip.setMaxWidth(360);
-        return tip;
-    }
-
 }

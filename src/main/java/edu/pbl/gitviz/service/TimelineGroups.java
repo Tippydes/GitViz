@@ -4,16 +4,18 @@ import edu.pbl.gitviz.model.CommitRecord;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * 时间线视图的按日分组（§2.2.2 ④）：用 {@link TimeDisplay#displayDate} 把提交归到显示时区的日期组，
  * 时间未知的提交归到"未知"一组。纯逻辑、无界面依赖，可脱离界面单测。
  *
- * <p>输入按作者时间倒序排列（与 {@link RepositorySession#commits()} 一致），输出保持组内相对顺序，
- * 各组按首次出现的日期顺序排列；合并提交不单独处理，由界面用 {@link CommitRecord#isMerge()} 画空心节点。
+ * <p>输入按作者时间倒序排列（与 {@link RepositorySession#commits()} 一致），输出保持组内相对顺序。
+ * 同一显示日期的提交即使被其他时区的提交隔开，也归并到同一组（按该日期首次出现的位置）；
+ * 时间未知的提交统一放到最后。合并提交不单独处理，由界面用 {@link CommitRecord#isMerge()} 画空心节点。
  */
 public final class TimelineGroups {
 
@@ -74,22 +76,26 @@ public final class TimelineGroups {
     public static List<Group> group(List<CommitRecord> commits, TimeDisplay display) {
         Objects.requireNonNull(commits, "commits");
         Objects.requireNonNull(display, "display");
-        List<Group> groups = new ArrayList<>();
-        LocalDate current = null;
-        List<CommitRecord> buffer = new ArrayList<>();
-        boolean started = false;
+
+        // 提交按绝对时间倒序，但显示时区下的日期可能交错（§2.2.2 ④）。
+        // 按日期聚合而不是按相邻项切组，避免同一天出现两个日期标题。
+        Map<LocalDate, List<CommitRecord>> byDate = new LinkedHashMap<>();
+        List<CommitRecord> unknown = new ArrayList<>();
         for (CommitRecord commit : commits) {
-            LocalDate key = display.displayDate(commit).orElse(null);
-            if (started && !Objects.equals(key, current)) {
-                groups.add(new Group(current, List.copyOf(buffer)));
-                buffer.clear();
+            LocalDate date = display.displayDate(commit).orElse(null);
+            if (date == null) {
+                unknown.add(commit);
+            } else {
+                byDate.computeIfAbsent(date, key -> new ArrayList<>()).add(commit);
             }
-            current = key;
-            started = true;
-            buffer.add(commit);
         }
-        if (started) {
-            groups.add(new Group(current, List.copyOf(buffer)));
+
+        List<Group> groups = new ArrayList<>();
+        for (Map.Entry<LocalDate, List<CommitRecord>> entry : byDate.entrySet()) {
+            groups.add(new Group(entry.getKey(), entry.getValue()));
+        }
+        if (!unknown.isEmpty()) {
+            groups.add(new Group(null, unknown));
         }
         return List.copyOf(groups);
     }

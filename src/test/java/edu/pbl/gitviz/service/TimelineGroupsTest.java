@@ -39,7 +39,7 @@ class TimelineGroupsTest {
 
     @Test
     void groupsByLocalTimezoneWhenConfigured() {
-        // 本机时区为 Asia/Shanghai：上面两个提交同为 2026-11-01 17:00（+08），应归到同一天
+        // 本机时区为 Asia/Shanghai：上面两个提交同为 2026-10-31 17:00 UTC，即 2026-11-01 01:00（+08:00）
         CommitRecord east = TestCommits.commit(
                 hex(1), "张同学", "z@example.com", "东八区提交", "2026-11-01T01:00:00+08:00");
         CommitRecord west = TestCommits.commit(
@@ -53,16 +53,41 @@ class TimelineGroupsTest {
     }
 
     @Test
+    void mergesInterleavedDatesIntoOneGroup() {
+        // 按作者绝对时间倒序：11-01 02:00(+08) → 10-31 12:30(-05) → 11-01 01:00(+08)
+        // 在默认提交者时区下，日期依次是 11-01、10-31、11-01，不能拆成两个 11-01 组
+        CommitRecord first = TestCommits.commit(
+                hex(1), "张同学", "z@example.com", "第一天较早", "2026-11-01T02:00:00+08:00");
+        CommitRecord middle = TestCommits.commit(
+                hex(2), "李同学", "l@example.com", "另一时区", "2026-10-31T12:30:00-05:00");
+        CommitRecord last = TestCommits.commit(
+                hex(3), "王同学", "w@example.com", "第一天较晚", "2026-11-01T01:00:00+08:00");
+
+        List<TimelineGroups.Group> groups = TimelineGroups.group(
+                List.of(first, middle, last), COMMIT_ZONE);
+
+        assertEquals(2, groups.size());
+        assertEquals(LocalDate.of(2026, 11, 1), groups.get(0).date());
+        assertEquals(List.of(first, last), groups.get(0).commits());
+        assertEquals(LocalDate.of(2026, 10, 31), groups.get(1).date());
+        assertEquals(List.of(middle), groups.get(1).commits());
+    }
+
+    @Test
     void unknownTimeGoesToLastGroup() {
         CommitRecord known = TestCommits.commit(
                 hex(1), "张同学", "z@example.com", "正常提交", "2026-11-01T01:00:00+08:00");
         CommitRecord unknown = TestCommits.commit(
                 hex(2), "李同学", "l@example.com", "时间未知", null);
+        CommitRecord later = TestCommits.commit(
+                hex(3), "王同学", "w@example.com", "同日另一条", "2026-11-01T09:00:00+08:00");
 
-        List<TimelineGroups.Group> groups = TimelineGroups.group(List.of(known, unknown), COMMIT_ZONE);
+        List<TimelineGroups.Group> groups = TimelineGroups.group(
+                List.of(known, unknown, later), COMMIT_ZONE);
 
         assertEquals(2, groups.size());
         assertFalse(groups.get(0).isUnknown());
+        assertEquals(List.of(known, later), groups.get(0).commits());
         assertTrue(groups.get(1).isUnknown());
         assertEquals(TimelineGroups.UNKNOWN_TITLE, groups.get(1).title());
         assertEquals(List.of(unknown), groups.get(1).commits());

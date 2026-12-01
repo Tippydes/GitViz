@@ -4,25 +4,29 @@ import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.TimeDisplay;
 import edu.pbl.gitviz.service.TimelineGroups;
 import javafx.beans.value.ObservableValue;
+import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import javafx.util.Duration;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalDouble;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * P3 时间线视图（§2.2.2 ④）：按显示时区把提交分到日期组，用竖线与圆点串联；
@@ -37,7 +41,7 @@ public final class TimelineView extends VBox {
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final Consumer<CommitRecord> onSelect;
     private final Consumer<CommitRecord> onOpenDetail;
-    private final Label emptyLabel = new Label("没有符合条件的提交");
+    private Node placeholderNode = new Label("没有符合条件的提交");
 
     /** 当前显示的提交行，按哈希索引，供外层按哈希恢复选中。 */
     private final Map<String, TimelineGroups.CommitRow> rowsByHash = new HashMap<>();
@@ -54,9 +58,20 @@ public final class TimelineView extends VBox {
 
         getStyleClass().add("timeline-view");
         list.getStyleClass().add("timeline-list");
-        list.setCellFactory(view -> new TimelineCell(timeDisplay, TimelineView::tooltip));
+        placeholderNode.getStyleClass().add("muted");
+        list.setCellFactory(view -> new TimelineCell(timeDisplay, UiSupport::tooltip));
         list.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
-            if (updatingSelection || !(curr instanceof TimelineGroups.CommitRow row)) {
+            if (updatingSelection || curr == null) {
+                return;
+            }
+            if (!(curr instanceof TimelineGroups.CommitRow row)) {
+                // 日期标题不是提交，点击不应选中或改变摘要（§2.2.2 ④）
+                updatingSelection = true;
+                try {
+                    list.getSelectionModel().clearSelection();
+                } finally {
+                    updatingSelection = false;
+                }
                 return;
             }
             selectedHash = row.commit().hash();
@@ -91,18 +106,23 @@ public final class TimelineView extends VBox {
                 rowsByHash.put(commitRow.commit().hash(), commitRow);
             }
         }
-        list.setItems(javafx.collections.FXCollections.observableArrayList(allRows));
+        list.setItems(FXCollections.observableArrayList(allRows));
         if (selectedHash != null && rowsByHash.containsKey(selectedHash)) {
-            selectByHash(selectedHash);
+            selectByHash(selectedHash, false);
         } else {
+            selectedHash = null;
             list.getSelectionModel().clearSelection();
             list.scrollTo(0);
         }
         updatePlaceholder();
     }
 
-    /** 按哈希选中一条提交；不存在时清空选中。设置 {@code updatingSelection} 避免递归触发 onSelect。 */
-    public void selectByHash(String hash) {
+    /**
+     * 按哈希选中一条提交；不存在时清空选中。设置 {@code updatingSelection} 避免递归触发 onSelect。
+     *
+     * @param reveal 是否把该行滚动到可见区域；普通单击不滚动，避免打断双击进入 P5
+     */
+    public void selectByHash(String hash, boolean reveal) {
         this.selectedHash = hash;
         TimelineGroups.CommitRow row = hash == null ? null : rowsByHash.get(hash);
         updatingSelection = true;
@@ -111,11 +131,43 @@ public final class TimelineView extends VBox {
                 list.getSelectionModel().clearSelection();
             } else {
                 list.getSelectionModel().select(row);
-                list.scrollTo(list.getItems().indexOf(row));
+                if (reveal) {
+                    list.scrollTo(list.getItems().indexOf(row));
+                }
             }
         } finally {
             updatingSelection = false;
         }
+    }
+
+    public void selectByHash(String hash) {
+        selectByHash(hash, false);
+    }
+
+    /** 时间线当前滚动位置：进入 P5 前由外层保存（T09）。 */
+    public OptionalDouble scrollPosition() {
+        if (list.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+            return OptionalDouble.of(flow.getPosition());
+        }
+        return OptionalDouble.empty();
+    }
+
+    /** 从 P5 返回时恢复时间线滚动位置（T09）。 */
+    public void restoreScrollPosition(double position) {
+        if (list.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+            flow.setPosition(position);
+        }
+    }
+
+    /** 从 P5 返回时把焦点放到可见的时间线控件，保证 Enter 仍能进入 P5。 */
+    public void focusList() {
+        list.requestFocus();
+    }
+
+    /** 空状态与列表视图共用同一套节点（含"重置筛选"链接）。 */
+    public void setPlaceholder(Node placeholder) {
+        placeholderNode = Objects.requireNonNull(placeholder, "placeholder");
+        updatePlaceholder();
     }
 
     public void clear() {
@@ -124,41 +176,40 @@ public final class TimelineView extends VBox {
         allRows.clear();
         list.getItems().clear();
         list.getSelectionModel().clearSelection();
+        updatePlaceholder();
     }
 
     private void updatePlaceholder() {
-        if (allRows.isEmpty()) {
-            emptyLabel.getStyleClass().add("muted");
-            list.setPlaceholder(emptyLabel);
-        } else {
-            list.setPlaceholder(null);
-        }
+        list.setPlaceholder(allRows.isEmpty() ? placeholderNode : null);
     }
 
-    private static Tooltip tooltip(String text) {
-        Tooltip tip = new Tooltip(text);
-        tip.setShowDelay(Duration.millis(300));
-        tip.setWrapText(true);
-        tip.setMaxWidth(360);
-        return tip;
+    /** 普通提交为实心节点，合并提交为空心节点；样式类与 CSS 的对应关系可单测。 */
+    static List<String> dotStyleClasses(CommitRecord commit) {
+        Objects.requireNonNull(commit, "commit");
+        return commit.isMerge() ? List.of("timeline-dot", "merge") : List.of("timeline-dot");
     }
 
     /** 一行时间线：日期标题或提交节点。 */
     private static final class TimelineCell extends ListCell<TimelineGroups.Row> {
 
+        /** 30px 行高中的半段：9 + 12（圆点）+ 9，让圆点与文字垂直居中。 */
+        private static final double SEGMENT_HEIGHT = 9;
+
         private final Label dateLabel = new Label();
+        private final Region upperLine = new Region();
         private final Region dot = new Region();
-        private final VBox rail = new VBox(dot);
+        private final Region lowerLine = new Region();
+        private final VBox rail = new VBox(upperLine, dot, lowerLine);
         private final Label hashLabel = new Label();
         private final Label subjectLabel = new Label();
         private final Label authorLabel = new Label();
         private final Label statsLabel = new Label();
         private final HBox row = new HBox(2, rail, hashLabel, subjectLabel, authorLabel, statsLabel);
         private final ObservableValue<TimeDisplay> timeDisplay;
-        private final java.util.function.Function<String, Tooltip> tooltipFactory;
+        private final Function<String, Tooltip> tooltipFactory;
 
         TimelineCell(ObservableValue<TimeDisplay> timeDisplay,
-                     java.util.function.Function<String, Tooltip> tooltipFactory) {
+                     Function<String, Tooltip> tooltipFactory) {
             this.timeDisplay = timeDisplay;
             this.tooltipFactory = tooltipFactory;
             dateLabel.getStyleClass().add("timeline-date");
@@ -166,7 +217,16 @@ public final class TimelineView extends VBox {
             dot.setMinSize(12, 12);
             dot.setPrefSize(12, 12);
             dot.setMaxSize(12, 12);
+
+            // 首行/末行用透明占位而不是不渲染：圆点始终垂直居中，竖线在末行止于圆点。
+            upperLine.setMinHeight(SEGMENT_HEIGHT);
+            upperLine.setPrefHeight(SEGMENT_HEIGHT);
+            upperLine.setMaxHeight(SEGMENT_HEIGHT);
+            lowerLine.setMinHeight(SEGMENT_HEIGHT);
+            lowerLine.setMaxHeight(Double.MAX_VALUE);
+            VBox.setVgrow(lowerLine, Priority.ALWAYS);
             rail.setAlignment(Pos.TOP_CENTER);
+            rail.setMinHeight(SEGMENT_HEIGHT * 2 + 12);
             rail.setPrefWidth(14);
             hashLabel.getStyleClass().addAll("mono", "timeline-hash");
             subjectLabel.getStyleClass().add("timeline-subject");
@@ -175,6 +235,7 @@ public final class TimelineView extends VBox {
             authorLabel.getStyleClass().add("timeline-author");
             statsLabel.getStyleClass().add("timeline-stats");
             row.setAlignment(Pos.CENTER_LEFT);
+            row.setFillHeight(true);
         }
 
         @Override
@@ -199,22 +260,10 @@ public final class TimelineView extends VBox {
             authorLabel.setText(commit.authorName());
             statsLabel.setText("+" + commit.additions() + " −" + commit.deletions());
 
-            dot.getStyleClass().remove("merge");
-            if (commit.isMerge()) {
-                dot.getStyleClass().add("merge");
-            }
-            // 竖线从圆点下方延伸到本行底部；组内最后一行只留圆点，让线自然收尾
-            if (commitRow.last()) {
-                if (rail.getChildren().size() > 1) {
-                    rail.getChildren().remove(1);
-                }
-            } else if (rail.getChildren().size() == 1) {
-                Region line = new Region();
-                line.getStyleClass().add("timeline-line");
-                line.setMinHeight(30);
-                line.setPrefHeight(30);
-                rail.getChildren().add(line);
-            }
+            dot.getStyleClass().setAll(dotStyleClasses(commit));
+            // 首尾行用透明占位保持圆点居中；相邻行的下段/上段相接，竖线连续（§2.2.2 ④）
+            upperLine.getStyleClass().setAll(commitRow.first() ? "timeline-spacer" : "timeline-line");
+            lowerLine.getStyleClass().setAll(commitRow.last() ? "timeline-spacer" : "timeline-line");
 
             setTooltip(tooltipFactory.apply(timeDisplay.getValue().formatWithOffset(commit) + "\n" + commit.hash()));
             setGraphic(row);

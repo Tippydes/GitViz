@@ -290,6 +290,18 @@
     -fx-padding: 0 2;
 }
 
+.summary-scroll {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+    -fx-fit-to-width: true;
+    -fx-min-width: 0;
+}
+
+.commit-table {
+    -fx-min-width: 0;
+}
+
 .commit-summary-view {
     -fx-background-color: -gv-surface;
     -fx-background-radius: 8;
@@ -313,6 +325,11 @@
 
 .summary-meta .label {
     -fx-font-size: 12px;
+}
+
+.summary-hash {
+    -fx-font-size: 12px;
+    -fx-min-width: 80;
 }
 
 .summary-body-box {
@@ -347,7 +364,7 @@
 
 .timeline-list .list-cell {
     -fx-background-color: transparent;
-    -fx-padding: 2 8;
+    -fx-padding: 0 8;
     -fx-border-color: transparent;
 }
 
@@ -366,8 +383,25 @@
     -fx-padding: 10 8 4 8;
 }
 
+/* 日期标题不是提交，即使被点到也不高亮 */
+.timeline-list .list-cell.timeline-date-cell:filled:selected {
+    -fx-background-color: transparent;
+}
+
+.timeline-list .list-cell.timeline-commit-cell {
+    -fx-min-height: 30px;
+}
+
 .timeline-line {
     -fx-background-color: -gv-border;
+    -fx-min-width: 2px;
+    -fx-pref-width: 2px;
+    -fx-max-width: 2px;
+}
+
+/* 组内首行上方、末行下方的透明占位：保持圆点居中，竖线不越界 */
+.timeline-spacer {
+    -fx-background-color: transparent;
     -fx-min-width: 2px;
     -fx-pref-width: 2px;
     -fx-max-width: 2px;
