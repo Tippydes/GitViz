@@ -82,13 +82,14 @@ public final class MainWindow {
         inputBlocker.addEventFilter(MouseEvent.ANY, Event::consume);
 
         StackPane root = new StackPane(content, inputBlocker);
-        root.addEventFilter(KeyEvent.ANY, event -> {
+        Scene scene = new Scene(root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        // 键盘过滤器挂在 Scene 而不是 root：场景级快捷键（Ctrl+1、Esc、Alt+↑/↓）由 Scene 处理，
+        // 焦点为空时事件可能不经过 root，挂在这里才能连同 accelerators 一起拦住
+        scene.addEventFilter(KeyEvent.ANY, event -> {
             if (inputBlocker.isVisible()) {
                 event.consume();
             }
         });
-
-        Scene scene = new Scene(root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         scene.getStylesheets().add(Objects.requireNonNull(
                 MainWindow.class.getResource("gitviz.css"), "gitviz.css").toExternalForm());
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F5), this::refresh);
@@ -116,7 +117,7 @@ public final class MainWindow {
         stage.setMinWidth(MIN_WIDTH);
         stage.setMinHeight(MIN_HEIGHT);
         stage.setOnHidden(event -> {
-            cancelLoading();
+            abortLoading();
             workspaceView.clear();
         });
         showWelcome();
@@ -153,8 +154,8 @@ public final class MainWindow {
     /** "选择文件夹…"或 Ctrl+O：弹出系统目录选择器（初始位置是上次浏览的目录）。 */
     void chooseFolder() {
         if (inFlight != null) {
-            // 加载期间不再打开第二个模态窗口（§2.1）；拦在入口而不是只靠事件过滤器，
-            // 因为场景级快捷键的派发顺序在 JavaFX 里不保证被根节点的过滤器挡住
+            // 加载期间不打开第二个模态窗口（§2.1）；键盘与鼠标已分别由 Scene 过滤器、输入遮罩拦住，
+            // 这里再兜一层：无论从哪个入口进来都不会在加载中途弹目录选择器
             return;
         }
         DirectoryChooser chooser = new DirectoryChooser();
@@ -192,7 +193,7 @@ public final class MainWindow {
 
     /** 工具栏"首页"（T20）：回到 P1 并释放会话。 */
     void goHome() {
-        cancelLoading();
+        abortLoading();
         session = null;
         workspaceView.clear();
         welcomeView.refreshRecent();
@@ -290,8 +291,7 @@ public final class MainWindow {
      * 取消只做两件事：结束进程、丢弃结果，然后回到发起页面。
      */
     private void cancelLoad(LoadTask task) {
-        LoadAttempt attempt = inFlight;
-        if (attempt == null || attempt.task != task) {
+        if (!isCurrent(task)) {
             return;
         }
         abortLoading();
@@ -350,16 +350,9 @@ public final class MainWindow {
     }
 
     /**
-     * 取消正在进行的读取：结束 git 子进程，并让它的结果不再影响界面。没有进行中的读取时什么也不做。
-     * 回首页、关闭窗口时调用。
-     */
-    private void cancelLoading() {
-        abortLoading();
-    }
-
-    /**
-     * 结束一次加载并回到发起前的状态（T06、§2.3.1 规则 3）：结束 git 子进程、丢弃结果、复位下拉框、
-     * 关闭 P2、解除输入阻塞。取消、失败、回首页、关窗口都走这里，避免清理时机分叉。
+     * 取消一次加载并回到发起前的状态（T06、§2.3.1 规则 3）：结束 git 子进程、丢弃结果、复位下拉框、
+     * 关闭 P2、解除输入阻塞。P2 的取消、回首页、关窗口都走这里，避免清理时机分叉；
+     * 非取消的失败走 {@link #onLoadFailed}，同样以 {@link #finishLoading()} 收尾。
      *
      * <p>顺序是关键：先 {@link #finishLoading()} 让这次请求不再"当前"，之后 Task 无论派发
      * {@code onCancelled} 还是已经排队的 {@code onSucceeded}，都会被 {@link #isCurrent} 挡掉——
