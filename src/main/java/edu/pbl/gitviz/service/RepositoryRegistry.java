@@ -1,13 +1,9 @@
 package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
-import edu.pbl.gitviz.persistence.AtomicFileWriter;
-import edu.pbl.gitviz.persistence.DataDirectory;
-import edu.pbl.gitviz.persistence.PersistenceExecutor;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.GitService;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -17,66 +13,39 @@ import java.util.Objects;
 /**
  * 仓库登记簿（服务层）：repositories.json 的读写门面与“最近打开的仓库”规则。
  *
- * <p>界面层只依赖本类，不接触持久化层的 {@code DataDirectory}、{@code PersistenceExecutor}、
- * {@code RepositoryStore}，以维持“界面层 → 服务层 → 持久化层”的单向依赖（§1.3）。
+ * <p>界面层只依赖本类与 {@link PersistenceService}，不接触持久化层的类，
+ * 以维持“界面层 → 服务层 → 持久化层”的单向依赖（§1.3）。
  *
  * <p>{@link #recentRepositories(String)} 已经把置顶、时间倒序、上限与归档过滤都算好了，
  * 界面不需要再知道这些规则（§2.2.1 ③、§3.4.3 表 11）。
  */
 public final class RepositoryRegistry implements AutoCloseable {
 
-    /** 退出时等待写线程的最长时间（T25）。 */
-    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(3);
-
-    private final DataDirectory data;
-    private final PersistenceExecutor executor;
+    private final PersistenceService persistence;
+    private final boolean ownsPersistence;
     private final RepositoryStore store;
 
-    private RepositoryRegistry(DataDirectory data, PersistenceExecutor executor, RepositoryStore store) {
-        this.data = data;
-        this.executor = executor;
-        this.store = store;
+    private RepositoryRegistry(PersistenceService persistence, boolean ownsPersistence, RepositoryStore store) {
+        this.persistence = Objects.requireNonNull(persistence, "persistence");
+        this.ownsPersistence = ownsPersistence;
+        this.store = Objects.requireNonNull(store, "store");
     }
 
-    /** 使用真实数据目录 {@code ~/.gitviz}（§3.2）。 */
-    public static RepositoryRegistry openDefault() {
-        try {
-            return open(DataDirectory.defaultLocation().path(), Clock.systemDefaultZone());
-        } catch (IOException e) {
-            throw new IllegalStateException("无法准备数据目录 " + DataDirectory.defaultLocation().path()
-                    + "：" + e.getMessage(), e);
-        }
+    /** 在共享的 {@link PersistenceService} 上打开仓库登记簿；关闭登记簿时不会关闭共享的生命周期。 */
+    public static RepositoryRegistry open(PersistenceService persistence) {
+        Objects.requireNonNull(persistence, "persistence");
+        return new RepositoryRegistry(persistence, false, RepositoryStore.load(persistence.runtime()));
     }
 
-    /**
-     * 首次启动时创建数据目录并清理残留的 {@code .tmp}，然后读入仓库记录（§3.6 ①）。
-     *
-     * <p>数据文件读不出来时以空列表启动：损坏恢复（备份、提示、只读）由 #5 实现，
-     * 本 ticket 只保证程序仍能启动。
-     */
-    public static RepositoryRegistry open(Path dataRoot, Clock clock) throws IOException {
-        DataDirectory data = new DataDirectory(dataRoot);
-        data.createIfMissing();
-        data.deleteStaleTempFiles();
-        PersistenceExecutor executor = new PersistenceExecutor(new AtomicFileWriter(),
-                failure -> System.err.println("写入数据文件失败：" + failure.getMessage()));
-        return new RepositoryRegistry(data, executor, loadOrEmpty(data, executor, clock));
-    }
-
-    private static RepositoryStore loadOrEmpty(DataDirectory data, PersistenceExecutor executor, Clock clock) {
-        try {
-            return RepositoryStore.load(data, executor, clock);
-        } catch (IOException e) {
-            // 读不出来就让本次运行只用内存，绝不写盘：否则下一次打开仓库会覆写原文件，
-            // 还会把损坏内容复制成 .bak 顶掉原本完好的备份（完整恢复见 #5）
-            System.err.println("无法读取 " + data.repositoriesFile() + "：" + e.getMessage());
-            return RepositoryStore.unsaved(data, executor, clock);
-        }
+    /** 独立打开（供单测使用）：内部创建并管理自己的 {@link PersistenceService}，关闭时一并释放锁与写线程。 */
+    public static RepositoryRegistry open(Path dataRoot, Clock clock) throws AppAlreadyRunningException {
+        PersistenceService persistence = PersistenceService.open(dataRoot, clock);
+        return new RepositoryRegistry(persistence, true, RepositoryStore.load(persistence.runtime()));
     }
 
     /** 数据目录位置，用于 P1 底部显示（§2.2.1 ⑤）。 */
     public Path dataDirectory() {
-        return data.path();
+        return persistence.dataDirectory();
     }
 
     /** 组装"打开仓库"流程；只有服务层同时知道存储与 git，界面层不必接触持久化层。 */
@@ -125,17 +94,14 @@ public final class RepositoryRegistry implements AutoCloseable {
 
     /** 等待排队的写盘完成；退出流程与测试使用。 */
     boolean awaitWrites(Duration timeout) {
-        try {
-            return executor.awaitIdle(timeout);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
+        return persistence.awaitWrites(timeout);
     }
 
-    /** 退出：停止写线程，最多等 3 秒（T25）。 */
+    /** 若当前登记簿独占管理 {@link PersistenceService}，则一并等待写线程排空并释放单实例锁。 */
     @Override
     public void close() {
-        executor.close(CLOSE_TIMEOUT);
+        if (ownsPersistence) {
+            persistence.close();
+        }
     }
 }

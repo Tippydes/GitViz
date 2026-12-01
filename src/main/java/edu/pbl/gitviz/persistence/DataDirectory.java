@@ -53,9 +53,39 @@ public final class DataDirectory {
         return root.resolve("repositories.json");
     }
 
+    /** 单实例锁文件 {@code app.lock}（§3.2 表 7）。 */
+    public Path lockFile() {
+        return root.resolve("app.lock");
+    }
+
+    /** 运行日志目录 {@code logs/}（§3.2 表 7）。 */
+    public Path logsDirectory() {
+        return root.resolve("logs");
+    }
+
     /** 首次启动时创建目录。 */
     public void createIfMissing() throws IOException {
         Files.createDirectories(root);
+    }
+
+    /**
+     * 写入探测（§3.7 表 18）：确认当前进程可以在数据目录内创建并写入文件。
+     * 探测结束后立即删除临时文件；如果删除意外失败，因后缀为 {@code .tmp} 下次启动仍会清理。
+     */
+    public void probeWritable() throws IOException {
+        if (!Files.isDirectory(root)) {
+            throw new IOException("数据目录不存在或不是文件夹：" + root);
+        }
+        Path probe = Files.createTempFile(root, ".write-probe-", TEMP_SUFFIX);
+        try {
+            Files.write(probe, new byte[] { 0 });
+        } finally {
+            try {
+                Files.deleteIfExists(probe);
+            } catch (IOException ignored) {
+                // 后缀为 .tmp，下次可写启动会清理
+            }
+        }
     }
 
     /**

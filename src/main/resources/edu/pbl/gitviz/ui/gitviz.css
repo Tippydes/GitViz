@@ -218,13 +218,69 @@
     -fx-border-color: -gv-border transparent transparent transparent;
 }
 
-.status-bar .status-warning {
-    -fx-text-fill: #9a6700;
-}
-
 .status-bar .label {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 12px;
+}
+
+.status-bar .status-warning {
+    -fx-text-fill: -gv-warning;
+}
+
+.status-bar .status-info {
+    -fx-text-fill: -gv-accent;
+}
+
+.status-link {
+    -fx-padding: 0;
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-accent;
+}
+
+.status-dismiss {
+    -fx-padding: 0 5;
+    -fx-font-size: 11px;
+    -fx-background-color: transparent;
+    -fx-text-fill: -gv-muted;
+    -fx-cursor: hand;
+}
+
+.status-dismiss:hover {
+    -fx-text-fill: -gv-text;
+}
+
+/* ---------- P1 持久化状态提示条 ---------- */
+
+.notice-banner {
+    -fx-padding: 10 14;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+}
+
+.notice-banner-warning {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+}
+
+.notice-banner-info {
+    -fx-background-color: -gv-info-bg;
+    -fx-border-color: -gv-info-border;
+}
+
+.notice-summary {
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.notice-detail {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.notice-dismiss {
+    -fx-font-size: 12px;
+    -fx-padding: 3 10;
 }
 
 /* ---------- P3 提交历史 ---------- */
