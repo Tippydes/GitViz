@@ -144,13 +144,21 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
      * <p>repoId 不变，所以挂在它下面的书签、筛选方案和缓存目录全部保留；打开次数与时间也不变，
      * 重新定位不是一次新的打开。
      *
+     * <p>提交数要一起换：记录里 {@code lastCommitCount == 0} 与 {@code rootCommitHash != null}
+     * 互相矛盾（#5 的启动校验会因此跳过这条记录）。把空仓库记录指到有提交的仓库（或反过来）时，
+     * 只换根提交不换提交数就会留下这种矛盾。
+     *
      * @param newRoot           新的仓库根目录（已规范化）
-     * @param newRootCommitHash 新位置的根提交哈希；与记录中的值一致时说明是同一个仓库
+     * @param newRootCommitHash 新位置的根提交哈希；空仓库为 null
+     * @param commitCount       新位置的提交数；空仓库为 0
      */
-    public RepositoryRecord relocatedTo(Path newRoot, String newRootCommitHash) {
+    public RepositoryRecord relocatedTo(Path newRoot, String newRootCommitHash, int commitCount) {
         Objects.requireNonNull(newRoot, "newRoot");
+        if (commitCount < 0) {
+            throw new IllegalArgumentException("commitCount 不能为负: " + commitCount);
+        }
         return new RepositoryRecord(repoId, newRoot.toString(), displayName, newRootCommitHash, firstOpenedAt,
-                lastOpenedAt, openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
+                lastOpenedAt, openCount, commitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
     /** 记录中的路径；文件被手工改坏时可能无法解析，由调用方决定如何处理。 */

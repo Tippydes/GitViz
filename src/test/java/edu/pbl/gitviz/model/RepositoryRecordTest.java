@@ -92,7 +92,7 @@ class RepositoryRecordTest {
         RepositoryRecord record = record("我的仓库", true);
         Path newRoot = Path.of("D:\\pbl\\移动后的仓库");
 
-        RepositoryRecord relocated = record.relocatedTo(newRoot, "b".repeat(40));
+        RepositoryRecord relocated = record.relocatedTo(newRoot, "b".repeat(40), 12);
 
         assertEquals(newRoot.toString(), relocated.path());
         assertEquals("b".repeat(40), relocated.rootCommitHash());
@@ -102,6 +102,19 @@ class RepositoryRecordTest {
         assertEquals(record.lastOpenedAt(), relocated.lastOpenedAt());
         assertEquals(record.openCount(), relocated.openCount(), "重新定位不是一次新的打开");
         assertTrue(relocated.pinned());
+    }
+
+    @Test
+    void relocatingToARepositoryWithCommitsUpdatesTheCommitCountToo() {
+        // 空仓库记录（根提交 null、提交数 0）被确认指到有提交的仓库：两个字段必须一起变，
+        // 否则会留下"提交数 0 但有根提交"的矛盾，#5 的启动校验会跳过这条记录
+        RepositoryRecord empty = new RepositoryRecord(REPO_ID, "D:\\pbl\\空仓库", "空仓库", null, FIRST, LAST,
+                3, 0, false, false, ActiveTab.HISTORY, null);
+
+        RepositoryRecord relocated = empty.relocatedTo(Path.of("D:\\pbl\\有提交"), "c".repeat(40), 7);
+
+        assertEquals(7, relocated.lastCommitCount());
+        assertEquals("c".repeat(40), relocated.rootCommitHash());
     }
 
     @Test

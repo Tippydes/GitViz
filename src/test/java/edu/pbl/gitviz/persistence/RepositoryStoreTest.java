@@ -197,12 +197,37 @@ class RepositoryStoreTest {
         RepositoryRecord record = store.prepareOpen(oldPath, "e".repeat(40), 4);
         store.commit(record);
 
-        store.update(record.relocatedTo(newPath, record.rootCommitHash()));
+        store.update(record.relocatedTo(newPath, record.rootCommitHash(), record.lastCommitCount()));
         awaitWrites();
 
         assertTrue(store.findByPath(oldPath).isEmpty(), "旧路径不应再指向这条记录");
         assertEquals(record.repoId(), store.findByPath(newPath).orElseThrow().repoId());
         assertEquals(1, store.records().size(), "重新定位只改这一条记录，不会新增");
+    }
+
+    @Test
+    void updatingACorruptedRecordOnlyChangesTheFieldTheUserAskedFor() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+
+        // 文件被手工改坏：路径里混进 NUL，Path.of 在两个平台都抛 InvalidPathException。
+        // 这样的记录仍在列表里，用户还能置顶或改名（§3.7：坏记录不能让程序崩掉）
+        RepositoryRecord broken = new RepositoryRecord(UUID.randomUUID().toString(), "坏路径\u0000repo", "坏记录",
+                null, OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 0, false, false, ActiveTab.HISTORY, null);
+        store.commit(broken);
+
+        // 置顶与重命名都走 update：这里不能把 InvalidPathException 甩给调用方，
+        // 那会变成 JavaFX 应用线程上的未捕获异常（PR #30 三轮审查 P2）
+        store.update(broken.withPinned(true));
+        store.update(broken.withPinned(true).withDisplayName("改过的名字"));
+        awaitWrites();
+
+        assertEquals(1, store.records().size(), "更新同一条记录，不会新增");
+        assertTrue(store.records().get(0).pinned());
+        assertEquals("改过的名字", store.records().get(0).displayName());
+        assertEquals("坏路径\u0000repo", store.records().get(0).path(), "路径原样保留，等用户重新定位");
     }
 
     @Test
@@ -231,7 +256,8 @@ class RepositoryStoreTest {
         // §3.4.3 的 path 全局唯一由持久化层自己维护：绕过界面直接 update 也要被挡住，
         // 否则 byPathKey 会被后写入的记录顶掉，原记录再也无法按路径命中
         assertThrows(IllegalArgumentException.class,
-                () -> store.update(second.relocatedTo(firstPath, second.rootCommitHash())));
+                () -> store.update(second.relocatedTo(firstPath, second.rootCommitHash(),
+                        second.lastCommitCount())));
 
         assertEquals(second.repoId(), store.findByPath(secondPath).orElseThrow().repoId(),
                 "被拒绝的更新不能改动原记录");

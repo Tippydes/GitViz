@@ -130,13 +130,14 @@ class RepositoryRegistryTest {
             RepositoryLocation after = registry.newLoader(repo.gitService())
                     .inspect(moved, new CancellationToken());
             assertEquals(before.rootCommitHash(), after.rootCommitHash(), "移动文件夹不会改变根提交");
-            registry.relocate(record, after.root(), after.rootCommitHash());
+            registry.relocate(record, after.root(), after.rootCommitHash(), after.commitCount());
 
             assertEquals(1, registry.records().size(), "重新定位只改这一条记录，不会新增");
             RepositoryRecord relocated = registry.records().get(0);
             assertEquals(record.repoId(), relocated.repoId(), "repoId 不变，书签、方案与缓存才能保留");
             assertEquals(moved.toRealPath().toString(), relocated.path());
             assertEquals(rootCommit, relocated.rootCommitHash());
+            assertEquals(before.commitCount(), relocated.lastCommitCount(), "提交数跟着根提交一起换");
             assertEquals(record.openCount(), relocated.openCount(), "重新定位不是一次新的打开");
             // 用 inspect 返回的根目录查：Windows CI 的 %TEMP% 可能是 8.3 短路径，
             // 与 git 报出的长路径不是同一个字符串

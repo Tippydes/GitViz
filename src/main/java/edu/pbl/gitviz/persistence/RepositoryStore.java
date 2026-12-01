@@ -26,8 +26,10 @@ import java.util.UUID;
  * （§3.3.3 第 1 步）。仓库记录只在“打开成功”之后才 {@link #commit 提交}，所以校验失败或用户取消时
  * 不会新增也不会修改任何记录。
  *
- * <p>线程约定：{@link #commit} 与 {@link #records()} 只在 JavaFX 应用线程调用；
- * {@link #findByPath} 允许在后台线程打开仓库时调用（内部同步）。
+ * <p>线程约定：{@link #commit}、{@link #records()} 与 {@link #update} 都加了 {@code synchronized}。
+ * 前两个在 JavaFX 应用线程上调用；{@link #records()} 也会被后台的失效路径检查读取
+ * （{@code RepositoryRegistry.findMissingRepoIds}），所以它不能像普通 List 那样裸读。
+ * {@link #findByPath} 同样允许在后台线程打开仓库时调用。
  */
 public final class RepositoryStore {
 
@@ -99,8 +101,14 @@ public final class RepositoryStore {
         return new RepositoryStore(data, executor, clock, false);
     }
 
-    /** 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。 */
-    public List<RepositoryRecord> records() {
+    /**
+     * 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。
+     *
+     * <p>同步的原因：失效路径检查在后台线程调用它（{@code RepositoryRegistry.findMissingRepoIds}），
+     * 而 {@link #commit} / {@link #update} 在 JavaFX 应用线程上改同一个 {@code ArrayList}。
+     * 只读副本照样要加锁，否则可能读到"改到一半"的列表（#6 三轮审查 P2）。
+     */
+    public synchronized List<RepositoryRecord> records() {
         return List.copyOf(records);
     }
 
@@ -180,7 +188,7 @@ public final class RepositoryStore {
         }
         // §3.4.3 的"path 全局唯一"是持久化层自己的不变量：界面层的重复检查只是为了给出更友好的
         // 文案，服务层或以后的功能直接调用 update 时也必须被挡住，否则 byPathKey 会被另一条记录顶掉
-        String key = pathKeyOrNull(record.repoPath());
+        String key = pathKeyOrNull(record);
         RepositoryRecord occupant = key == null ? null : byPathKey.get(key);
         if (occupant != null && !occupant.repoId().equals(record.repoId())) {
             throw new IllegalArgumentException("这个位置已经是另一条仓库记录：" + record.path());
@@ -232,10 +240,16 @@ public final class RepositoryStore {
         }
     }
 
-    /** 路径比较键；无法解析时返回 null（记录被手工改坏）。 */
-    private static String pathKeyOrNull(Path path) {
+    /**
+     * 路径比较键；无法解析时返回 null（记录被手工改坏）。
+     *
+     * <p>参数收整个记录而不是 {@code Path}：{@code record.repoPath()} 自己就会抛
+     * {@link InvalidPathException}，如果它在进方法前求值，这个 try 就形同虚设——置顶或重命名
+     * 一条坏记录会直接把异常甩到 JavaFX 应用线程上（#6 三轮审查 P2）。
+     */
+    private static String pathKeyOrNull(RepositoryRecord record) {
         try {
-            return pathKey(path);
+            return pathKey(record.repoPath());
         } catch (InvalidPathException e) {
             return null;
         }

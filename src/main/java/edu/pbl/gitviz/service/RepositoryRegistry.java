@@ -177,10 +177,12 @@ public final class RepositoryRegistry implements AutoCloseable {
      * 重新定位到新位置并立即写盘。repoId 不变，书签、方案与缓存随之保留（§2.2.1 ④）。
      *
      * @param newRoot           新的仓库根目录（已规范化）
-     * @param newRootCommitHash 新位置的根提交哈希；与记录中的值不一致时，界面已请用户确认
+     * @param newRootCommitHash 新位置的根提交哈希；空仓库为 null
+     * @param commitCount       新位置的提交数；与根提交一起换，避免两者矛盾
      */
-    public RepositoryRecord relocate(RepositoryRecord record, Path newRoot, String newRootCommitHash) {
-        return save(latest(record).relocatedTo(newRoot, newRootCommitHash));
+    public RepositoryRecord relocate(RepositoryRecord record, Path newRoot, String newRootCommitHash,
+                                      int commitCount) {
+        return save(latest(record).relocatedTo(newRoot, newRootCommitHash, commitCount));
     }
 
     /**

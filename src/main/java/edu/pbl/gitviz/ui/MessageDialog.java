@@ -202,6 +202,8 @@ final class MessageDialog {
         dialog.initOwner(owner);
         dialog.initModality(Modality.APPLICATION_MODAL);
         dialog.setTitle(title);
+        // 与 showError / confirm / promptText 保持一致：文案较长时用户可以拉大窗口
+        dialog.setResizable(true);
 
         DialogPane pane = dialog.getDialogPane();
         pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());

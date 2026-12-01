@@ -51,6 +51,16 @@ class ErrorInfoTest {
     }
 
     @Test
+    void aCorruptedRecentRecordAlsoOffersRelocating() {
+        // 记录被手工改坏时双击同样要给"重新定位…"（§2.2.6 表 3 第一行）：
+        // invalidPath 的类型本来就是 PATH_MISSING，所以这里能补上该操作
+        ErrorInfo info = ErrorInfo.invalidPath("坏路径\u0000repo").withRelocateAction();
+
+        assertEquals(List.of(ErrorAction.RESELECT, ErrorAction.RELOCATE, ErrorAction.CLOSE), info.actions());
+        assertTrue(info.message().contains("重新定位"));
+    }
+
+    @Test
     void missingGitExplainsHowToInstallItAndWhereToChangeIt() {
         ErrorInfo info = ErrorInfo.gitMissing(PATH, null);
 

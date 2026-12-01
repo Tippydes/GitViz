@@ -131,7 +131,7 @@ public final class MainWindow {
         try {
             path = Path.of(stripQuotes(pathText.strip()));
         } catch (InvalidPathException e) {
-            showOpenFailure(null, ErrorInfo.invalidPath(pathText), true);
+            showOpenFailure(null, null, ErrorInfo.invalidPath(pathText), true);
             return;
         }
         welcomeView.setPathText(path.toString());
@@ -145,8 +145,9 @@ public final class MainWindow {
         try {
             path = record.repoPath();
         } catch (InvalidPathException e) {
-            // 记录被手工改坏：走和输入路径一样的 P9，不能把异常抛到 FX 事件处理器里（§3.7）
-            showOpenFailure(null, ErrorInfo.invalidPath(record.path()), true);
+            // 记录被手工改坏：走和输入路径一样的 P9，不能把异常抛到 FX 事件处理器里（§3.7）。
+            // 这条记录还在列表里，所以同样要给出"重新定位…"（§2.2.6 表 3 第一行）
+            showOpenFailure(null, record, ErrorInfo.invalidPath(record.path()).withRelocateAction(), true);
             return;
         }
         load(path, true);
@@ -234,8 +235,17 @@ public final class MainWindow {
         }
     }
 
-    /** 在后台确认新位置是 Git 仓库并取得根提交；读取提交可能耗时，不放在 JavaFX 应用线程上。 */
+    /**
+     * 在后台确认新位置是 Git 仓库并取得根提交。
+     *
+     * <p>{@code inspect} 要读完整提交日志，大仓库下与打开仓库一样慢，所以这里和 {@link #load} 共用同一套
+     * 保护：读取期间显示遮罩挡住重复点击与切换，结果只接受仍是最新的那一次，回首页/关窗时
+     * {@link #cancelLoading()} 会取消 token、结束 git 子进程（§2.1、#6 三轮审查）。
+     */
     private void inspectForRelocation(RepositoryRecord record, Path chosen) {
+        if (inFlight != null) {
+            return;
+        }
         CancellationToken token = new CancellationToken();
         Task<RepositoryLocation> task = new Task<>() {
             @Override
@@ -243,8 +253,23 @@ public final class MainWindow {
                 return context.repositoryLoader().inspect(chosen, token);
             }
         };
-        task.setOnSucceeded(event -> applyRelocation(record, task.getValue()));
-        task.setOnFailed(event -> onRelocationFailed(record, chosen, task.getException()));
+        task.setOnSucceeded(event -> {
+            if (!isCurrent(task)) {
+                return;
+            }
+            finishLoading();
+            applyRelocation(record, task.getValue());
+        });
+        task.setOnFailed(event -> {
+            if (!isCurrent(task)) {
+                return;
+            }
+            finishLoading();
+            onRelocationFailed(record, chosen, task.getException());
+        });
+        inFlight = new LoadAttempt(token, task);
+        busyMessage.setText("正在确认新位置…");
+        busyOverlay.setVisible(true);
         context.runInBackground(task);
     }
 
@@ -262,11 +287,12 @@ public final class MainWindow {
                             + "\n\n同一个位置只能有一条记录。请先在列表中处理原来那条记录，或换一个位置。");
             return;
         }
-        if (!sameRepository(current, location) && !confirmDifferentRoot(current, location)) {
+        if (!location.matchesRecord(current) && !confirmDifferentRoot(current, location)) {
             return;
         }
         try {
-            context.registry().relocate(current, location.root(), location.rootCommitHash());
+            context.registry().relocate(current, location.root(), location.rootCommitHash(),
+                    location.commitCount());
         } catch (IllegalArgumentException e) {
             // 服务层会再挡一次重复路径（§3.4.3）：上面的检查之后、写盘之前仍可能被别处占用
             MessageDialog.inform(stage, "无法重新定位", e.getMessage());
@@ -274,18 +300,6 @@ public final class MainWindow {
         }
         welcomeView.refreshRecent();
         checkRecentPaths();
-    }
-
-    /**
-     * 记录与新位置是否指同一个仓库：两边都有根提交且相同才算确定（§2.2.1 ④）。
-     *
-     * <p>空仓库没有根提交，单凭路径无法判断身份，所以两份都为空时也当作"不确定"，
-     * 让用户确认一次——否则一条空仓库记录可以被指到任意另一个空仓库，书签和方案会跟着搬过去。
-     */
-    private static boolean sameRepository(RepositoryRecord record, RepositoryLocation location) {
-        return record.rootCommitHash() != null
-                && location.hasCommits()
-                && Objects.equals(record.rootCommitHash(), location.rootCommitHash());
     }
 
     /** 根提交不一致：P9 提醒“这可能不是同一个仓库”，默认按钮是“取消”（§2.2.6(c)）。 */
@@ -443,23 +457,26 @@ public final class MainWindow {
             // Git 环境可能刚被改动（用户装了 Git），重新检测以刷新胶囊
             detectGitEnvironment();
         }
-        showOpenFailure(path, info, countsAsOpen);
+        showOpenFailure(path, null, info, countsAsOpen);
     }
 
     /**
      * P9 关闭后按用户的选择继续（T04 / T05）。界面此时保持原样：失败发生在工作区时，工作区仍然显示
      * 原来的会话（§2.3.1 规则 3），用户在选择器里点取消就应该停在原处，而不是被送回首页。
+     *
+     * @param retryPath 可以重试的路径；路径本身就解析不出来时为 null
+     * @param source    这次失败来自哪条最近仓库记录（路径损坏时 {@code retryPath} 反查不到它）
      */
-    private void showOpenFailure(Path retryPath, ErrorInfo info, boolean countsAsOpen) {
+    private void showOpenFailure(Path retryPath, RepositoryRecord source, ErrorInfo info, boolean countsAsOpen) {
         Optional<ErrorAction> chosen = MessageDialog.showError(stage, info);
         switch (chosen.orElse(ErrorAction.CLOSE)) {
             case RESELECT ->
                     // T05：直接弹出目录选择器；选中的目录会在加载成功后替换当前视图或会话
                     chooseFolder();
             case RELOCATE -> {
-                if (retryPath != null) {
-                    context.registry().findByPath(retryPath.toAbsolutePath().normalize())
-                            .ifPresent(this::relocateRecent);
+                RepositoryRecord record = source != null ? source : recordFor(retryPath);
+                if (record != null) {
+                    relocateRecent(record);
                 }
             }
             case RETRY -> {
@@ -470,6 +487,18 @@ public final class MainWindow {
             default -> {
                 // 关闭，以及尚未接上的"打开设置"（#18）：什么都不做
             }
+        }
+    }
+
+    /** 由路径反查最近仓库记录；路径为 null、解析失败或不在列表中时返回 null。 */
+    private RepositoryRecord recordFor(Path path) {
+        if (path == null) {
+            return null;
+        }
+        try {
+            return context.registry().findByPath(path.toAbsolutePath().normalize()).orElse(null);
+        } catch (InvalidPathException e) {
+            return null;
         }
     }
 
@@ -556,12 +585,14 @@ public final class MainWindow {
     }
 
     /** 一次正在进行的打开仓库请求。取消后，它的结果不再影响界面。 */
+    /** 一次后台读取（打开仓库或重新定位时的校验）：取消用的 token 与任务本身。 */
     private static final class LoadAttempt {
 
         private final CancellationToken token;
-        private final Task<RepositorySession> task;
+        /** 打开仓库得到会话，重新定位只得到位置，所以这里不限定返回类型。 */
+        private final Task<?> task;
 
-        LoadAttempt(CancellationToken token, Task<RepositorySession> task) {
+        LoadAttempt(CancellationToken token, Task<?> task) {
             this.token = token;
             this.task = task;
         }
