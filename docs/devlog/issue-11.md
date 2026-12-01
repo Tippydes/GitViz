@@ -47,3 +47,25 @@
   - 全量 / 近 30 天 / 单边自定义 / 多作者 / 关键词的范围说明文案验证；
   - 10,000 条提交（含合并提交与文件变更）统计与折线分桶性能测试。
 - 运行 `.\mvnw.cmd test -Dtest=StatsServiceTest`：10 个用例全部通过（0 失败，编译无警告）。
+
+---
+
+## 小任务 3：P4 贡献统计页面（`StatsView`、`StatsChartFormat` 与样式）
+
+### 完成内容
+1. **图表格式与整数刻度辅助（`StatsChartFormat`）**
+   - 新增 [StatsChartFormat.java](../../src/main/java/edu/pbl/gitviz/ui/StatsChartFormat.java)：提供千分位数字格式化、百分比保留 1 位小数、变更文件与二进制统计文案、带柱顶留白（约 15%）的整数 Y 轴自适应刻度（`niceYAxis`，消除 `0.5` 等小数刻度）、日/周/月 X 轴与悬停文案格式化，以及多桶场景 X 轴标签步长稀释（`tickLabelStride`）。
+2. **P4 贡献统计页面（`StatsView`）**
+   - 新增 [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java)：
+     - **① 统计范围条**：展示一句当前范围说明与“与提交历史页共享筛选条件”提示；
+     - **② 概览卡片**：提交总数（含合并提交时附注合并次数）、参与作者数、时间跨度 / 活跃天数（附起止日期范围）、代码变更行（`+增` / `−删` 与“涉及 N 个变更文件（含 M 个二进制）”）；
+     - **③ 作者提交次数柱状图**：按提交数降序展示前 10 名及合并后的“其他”（灰蓝色区分布局），柱顶显示次数，悬停显示次数、占比（“其他”附带合并人数，消歧标签附完整邮箱）；
+     - **④ 提交时间分布折线图**：支持“日 / 周 / 月”三键切换与筛选日期范围变更/新开仓库时自动恢复默认粒度，使用 `NumberAxis` 整数索引配合自定义标签格式器实现无裁剪、等步长稀疏日期刻度，悬停数据点显示精确时间段与提交数；
+     - **⑦ 口径说明与 `.mailmap` 帮助**：底部展示不代表个人工作量或代码质量及合并提交口径说明，并提供悬停提示与点击弹窗讲解 `.mailmap` 多邮箱合并机制；
+     - **响应式与空状态**：外层 `ScrollPane` 禁用水平滚动条，视口宽度低于阈值时概览卡片转为 2×2、图表网格转为上下堆叠；空仓库或筛选结果为空时保留范围条、全 0 概览卡片与口径说明，图表区展示空状态提示及“重置筛选”链接。
+3. **样式表（`gitviz.css`）**
+   - 在 [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css) 中补充 `.stats-*` 卡片、三段粒度按钮组、柱状图（含 `.stats-bar-other`）与折线图样式，沿用 `.root` 色彩变量。
+
+### 自动化测试（TDD）
+- 新增 [StatsChartFormatTest.java](../../src/test/java/edu/pbl/gitviz/ui/StatsChartFormatTest.java)：4 个用例覆盖数字与文件变更文案、整数 Y 轴留白刻度、日/周/月轴标签与悬停文案、X 轴标签步长稀释。
+- 运行 `.\mvnw.cmd test -Dtest=StatsChartFormatTest`：全部 86 个主类（含 `StatsView`）与 48 个测试类零警告编译通过，4 个用例全部通过。
