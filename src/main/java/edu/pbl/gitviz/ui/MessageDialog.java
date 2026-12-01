@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * P9 消息提示（§2.2.6）的两种形态：
@@ -136,12 +137,14 @@ final class MessageDialog {
     }
 
     /**
-     * 单行文本输入（重命名仓库用，§2.2.1 ④）。内容去掉首尾空格后为空或超过上限时不能确定，
-     * 并在输入框下方说明原因。
+     * 单行文本输入（重命名仓库用，§2.2.1 ④）。规则由调用方传入，对话框只负责显示实时提示与禁用按钮，
+     * 不自己实现一遍长度或空白规则（那样改阈值时两处会悄悄漂移）。
      *
+     * @param validation 输入文字 → 不合格原因；合格时返回 null
      * @return 用户确认后的名称（已去首尾空格）；取消时为 empty
      */
-    static Optional<String> promptText(Window owner, String title, String message, String initial, int maxLength) {
+    static Optional<String> promptText(Window owner, String title, String message, String initial,
+                                       Function<String, String> validation) {
         Dialog<String> dialog = new Dialog<>();
         dialog.initOwner(owner);
         dialog.initModality(Modality.APPLICATION_MODAL);
@@ -174,10 +177,7 @@ final class MessageDialog {
         Button confirmButton = (Button) pane.lookupButton(confirm);
 
         Runnable validate = () -> {
-            String text = field.getText() == null ? "" : field.getText().strip();
-            String error = text.isEmpty() ? "名称不能为空"
-                    : text.length() > maxLength ? "最多 " + maxLength + " 字，当前 " + text.length() + " 字"
-                    : null;
+            String error = validation.apply(field.getText());
             problem.setText(error == null ? "" : error);
             problem.setVisible(error != null);
             problem.setManaged(error != null);

@@ -24,6 +24,7 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -78,6 +79,11 @@ public final class WelcomeView extends BorderPane {
     /** 按当前过滤词刷新右侧列表；回到 P1 或打开仓库成功后调用。 */
     public void refreshRecent() {
         recentRepos.refresh();
+    }
+
+    /** 更新“路径已失效”的记录集合（服务层在后台检查好，界面渲染时只读它）。 */
+    public void setMissingRepos(Set<String> repoIds) {
+        recentRepos.setMissingRepos(repoIds);
     }
 
     /** 状态胶囊：检测中（灰）。 */

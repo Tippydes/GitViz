@@ -18,10 +18,9 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -46,6 +45,8 @@ final class RecentReposView extends VBox {
     private final Label countLabel = new Label();
     private final RecentRepoActions actions;
     private final Function<String, RecentRepos.Listing> listing;
+    /** 路径已失效的 repoId，由服务层在后台检查好；界面只读，不在渲染单元格时碰文件系统。 */
+    private Set<String> missingRepoIds = Set.of();
 
     RecentReposView(RecentRepoActions actions, Function<String, RecentRepos.Listing> listing) {
         this.actions = Objects.requireNonNull(actions, "actions");
@@ -88,6 +89,17 @@ final class RecentReposView extends VBox {
         countLabel.setText(text);
     }
 
+    /**
+     * 更新"路径已失效"的记录集合：由 {@link MainWindow} 在后台检查完成后传入（§2.2.1 ③）。
+     *
+     * <p>不在这里调 {@code Files.isDirectory}：失效记录可能指向断开的网络盘，渲染时同步 stat
+     * 会把整个窗口卡住；而且每次滚动、过滤重排都会重复检查。
+     */
+    void setMissingRepos(Set<String> repoIds) {
+        this.missingRepoIds = Set.copyOf(repoIds);
+        refresh();
+    }
+
     private static Label emptyState() {
         Label label = new Label("还没有打开过仓库，可以把文件夹拖到左侧");
         label.getStyleClass().add("muted");
@@ -97,12 +109,8 @@ final class RecentReposView extends VBox {
     }
 
     /** 路径已不存在的记录：记录被手工改坏时同样按失效处理，避免整页崩掉。 */
-    private static boolean isMissing(RepositoryRecord record) {
-        try {
-            return !Files.isDirectory(record.repoPath());
-        } catch (InvalidPathException | SecurityException e) {
-            return true;
-        }
+    private boolean isMissing(RepositoryRecord record) {
+        return missingRepoIds.contains(record.repoId());
     }
 
     /** 两行显示：名称 + 路径；右侧是最近打开时间与上次的提交数。失效时右侧换成"重新定位…"。 */

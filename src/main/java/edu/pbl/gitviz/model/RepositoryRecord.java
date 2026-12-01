@@ -111,17 +111,31 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
      * @throws IllegalArgumentException 去掉首尾空格后为空或超过 50 字
      */
     public RepositoryRecord withDisplayName(String newDisplayName) {
-        Objects.requireNonNull(newDisplayName, "newDisplayName");
-        String stripped = newDisplayName.strip();
+        String problem = displayNameProblem(newDisplayName);
+        if (problem != null) {
+            throw new IllegalArgumentException(problem);
+        }
+        return new RepositoryRecord(repoId, path, newDisplayName.strip(), rootCommitHash, firstOpenedAt,
+                lastOpenedAt, openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
+    }
+
+    /**
+     * 校验显示名称（§2.2.1 ④）：去掉首尾空格后必须是 1～50 字。
+     *
+     * <p>规则只在这里实现一份：{@link #withDisplayName} 用它兜底，重命名对话框用它做实时提示，
+     * 两处不会因为改动阈值而漂移。
+     *
+     * @return 不合格时的中文说明；合格时返回 null
+     */
+    public static String displayNameProblem(String candidate) {
+        String stripped = candidate == null ? "" : candidate.strip();
         if (stripped.isEmpty()) {
-            throw new IllegalArgumentException("显示名称不能为空");
+            return "显示名称不能为空";
         }
         if (stripped.length() > MAX_DISPLAY_NAME_LENGTH) {
-            throw new IllegalArgumentException("显示名称最多 " + MAX_DISPLAY_NAME_LENGTH + " 字，当前 "
-                    + stripped.length() + " 字");
+            return "显示名称最多 " + MAX_DISPLAY_NAME_LENGTH + " 字，当前 " + stripped.length() + " 字";
         }
-        return new RepositoryRecord(repoId, path, stripped, rootCommitHash, firstOpenedAt, lastOpenedAt,
-                openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
+        return null;
     }
 
     /**

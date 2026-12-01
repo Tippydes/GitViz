@@ -216,6 +216,29 @@ class RepositoryStoreTest {
         assertTrue(store.records().isEmpty());
     }
 
+    @Test
+    void updatingOntoAnotherRecordsPathIsRejected() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        Path firstPath = temp.resolve("一号");
+        Path secondPath = temp.resolve("二号");
+        RepositoryRecord first = store.prepareOpen(firstPath, "a".repeat(40), 1);
+        RepositoryRecord second = store.prepareOpen(secondPath, "b".repeat(40), 1);
+        store.commit(first);
+        store.commit(second);
+
+        // §3.4.3 的 path 全局唯一由持久化层自己维护：绕过界面直接 update 也要被挡住，
+        // 否则 byPathKey 会被后写入的记录顶掉，原记录再也无法按路径命中
+        assertThrows(IllegalArgumentException.class,
+                () -> store.update(second.relocatedTo(firstPath, second.rootCommitHash())));
+
+        assertEquals(second.repoId(), store.findByPath(secondPath).orElseThrow().repoId(),
+                "被拒绝的更新不能改动原记录");
+        assertEquals(first.repoId(), store.findByPath(firstPath).orElseThrow().repoId(),
+                "也不能顶掉另一条记录的路径索引");
+    }
+
     private PersistenceExecutor executor() {
         if (executor == null) {
             executor = new PersistenceExecutor();

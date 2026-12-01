@@ -15,9 +15,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -164,6 +166,34 @@ class RepositoryRegistryTest {
             assertEquals(repoId.toString(), record.repoId());
             assertTrue(record.pinned(), "置顶要立即写进文件");
             assertEquals("新名字", record.displayName());
+        }
+    }
+
+    @Test
+    void missingPathsAreFoundByTheServiceLayer() throws IOException {
+        try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
+            Path alive = Files.createDirectories(temp.resolve("还在"));
+            Path gone = temp.resolve("已经不在了");
+            RepositoryRecord aliveRecord = recordFor(alive);
+            RepositoryRecord goneRecord = recordFor(gone);
+            registry.recordOpened(aliveRecord);
+            registry.recordOpened(goneRecord);
+
+            // 界面渲染时只读这一份结果，不在单元格里调 Files.isDirectory（断开的网络盘会卡住 FX 线程）
+            Set<String> missing = registry.findMissingRepoIds();
+
+            assertEquals(Set.of(goneRecord.repoId()), missing);
+            assertFalse(missing.contains(aliveRecord.repoId()));
+        }
+    }
+
+    @Test
+    void archivedRecordsAreNotPathChecked() throws IOException {
+        try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
+            RepositoryRecord archived = recordFor(temp.resolve("已经归档")).withArchived(true);
+            registry.recordOpened(archived);
+
+            assertTrue(registry.findMissingRepoIds().isEmpty(), "归档记录不显示，不必检查它的路径");
         }
     }
 

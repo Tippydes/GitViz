@@ -76,6 +76,18 @@ class RepositoryRecordTest {
     }
 
     @Test
+    void displayNameProblemIsTheSingleSourceOfTheRenameRules() {
+        // 对话框的实时校验与 withDisplayName 的兜底都调这一个方法，改阈值时不会漂移
+        assertNull(RepositoryRecord.displayNameProblem("  项目 A  "));
+        assertNull(RepositoryRecord.displayNameProblem("仓".repeat(RepositoryRecord.MAX_DISPLAY_NAME_LENGTH)));
+
+        assertTrue(RepositoryRecord.displayNameProblem("   ").contains("不能为空"));
+        assertTrue(RepositoryRecord.displayNameProblem(null).contains("不能为空"));
+        assertTrue(RepositoryRecord.displayNameProblem(
+                "仓".repeat(RepositoryRecord.MAX_DISPLAY_NAME_LENGTH + 1)).contains("50"));
+    }
+
+    @Test
     void relocatingOnlyChangesThePathAndRootHash() {
         RepositoryRecord record = record("我的仓库", true);
         Path newRoot = Path.of("D:\\pbl\\移动后的仓库");

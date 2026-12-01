@@ -31,6 +31,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 主窗口（§2.1）：单窗口应用，根视图在欢迎页（P1）和工作区之间切换。
@@ -71,6 +72,7 @@ public final class MainWindow {
                 this::goHome, this::refresh, this::switchRepository, this::openOther);
         this.busyOverlay = createBusyOverlay();
         welcomeView.refreshRecent();
+        checkRecentPaths();
 
         StackPane root = new StackPane(content, busyOverlay);
         // 读取期间窗口是模态的（§2.1）：鼠标点不到下面的界面，键盘也不行（包括 Tab 切到工具栏按钮后按回车）
@@ -139,7 +141,31 @@ public final class MainWindow {
     /** P1 双击最近仓库（T02）：与输入路径走同一个入口。 */
     void openRecent(RepositoryRecord record) {
         welcomeView.setPathText(record.path());
-        load(record.repoPath(), true);
+        Path path;
+        try {
+            path = record.repoPath();
+        } catch (InvalidPathException e) {
+            // 记录被手工改坏：走和输入路径一样的 P9，不能把异常抛到 FX 事件处理器里（§3.7）
+            showOpenFailure(null, ErrorInfo.invalidPath(record.path()), true);
+            return;
+        }
+        load(path, true);
+    }
+
+    /**
+     * 后台检查最近列表里哪些路径已失效（§2.2.1 ③）：失效记录可能指向断开的网络盘，
+     * 同步 stat 会卡住 JavaFX 应用线程，所以只在后台做，界面拿到结果后只读。
+     */
+    private void checkRecentPaths() {
+        Task<Set<String>> task = new Task<>() {
+            @Override
+            protected Set<String> call() {
+                return context.registry().findMissingRepoIds();
+            }
+        };
+        task.setOnSucceeded(event -> welcomeView.setMissingRepos(task.getValue()));
+        // 失败时保留上一次的结果：失效标记只是提示，不值得为此弹窗
+        context.runInBackground(task);
     }
 
     /** 最近仓库列表上的操作；界面只发指令，窗口与服务层的协作都在这里（§2.2.1 ④）。 */
@@ -180,7 +206,7 @@ public final class MainWindow {
     private void renameRecent(RepositoryRecord record) {
         MessageDialog.promptText(stage, "重命名仓库",
                         "显示名称（1～50 字）。只改变本程序中的显示，不会重命名磁盘上的文件夹。",
-                        record.displayName(), RepositoryRecord.MAX_DISPLAY_NAME_LENGTH)
+                        record.displayName(), RepositoryRecord::displayNameProblem)
                 .ifPresent(name -> {
                     try {
                         context.registry().rename(record, name);
@@ -198,7 +224,7 @@ public final class MainWindow {
     private void relocateRecent(RepositoryRecord record) {
         DirectoryChooser chooser = new DirectoryChooser();
         chooser.setTitle("选择仓库现在的位置");
-        Path initial = existingParent(record.repoPath());
+        Path initial = existingParent(record);
         if (initial != null) {
             chooser.setInitialDirectory(initial.toFile());
         }
@@ -236,12 +262,30 @@ public final class MainWindow {
                             + "\n\n同一个位置只能有一条记录。请先在列表中处理原来那条记录，或换一个位置。");
             return;
         }
-        if (!Objects.equals(current.rootCommitHash(), location.rootCommitHash())
-                && !confirmDifferentRoot(current, location)) {
+        if (!sameRepository(current, location) && !confirmDifferentRoot(current, location)) {
             return;
         }
-        context.registry().relocate(current, location.root(), location.rootCommitHash());
+        try {
+            context.registry().relocate(current, location.root(), location.rootCommitHash());
+        } catch (IllegalArgumentException e) {
+            // 服务层会再挡一次重复路径（§3.4.3）：上面的检查之后、写盘之前仍可能被别处占用
+            MessageDialog.inform(stage, "无法重新定位", e.getMessage());
+            return;
+        }
         welcomeView.refreshRecent();
+        checkRecentPaths();
+    }
+
+    /**
+     * 记录与新位置是否指同一个仓库：两边都有根提交且相同才算确定（§2.2.1 ④）。
+     *
+     * <p>空仓库没有根提交，单凭路径无法判断身份，所以两份都为空时也当作"不确定"，
+     * 让用户确认一次——否则一条空仓库记录可以被指到任意另一个空仓库，书签和方案会跟着搬过去。
+     */
+    private static boolean sameRepository(RepositoryRecord record, RepositoryLocation location) {
+        return record.rootCommitHash() != null
+                && location.hasCommits()
+                && Objects.equals(record.rootCommitHash(), location.rootCommitHash());
     }
 
     /** 根提交不一致：P9 提醒“这可能不是同一个仓库”，默认按钮是“取消”（§2.2.6(c)）。 */
@@ -251,6 +295,7 @@ public final class MainWindow {
                         + "记录中的根提交：" + describeRoot(record.rootCommitHash()) + "\n"
                         + "新位置的根提交：" + describeRoot(location.rootCommitHash()) + "\n\n"
                         + "这可能只是另一个仓库，也可能原仓库的历史被完全改写过。"
+                        + "如果两边都是空仓库（没有根提交），就无法用历史判断是不是同一个位置。\n\n"
                         + "继续使用会把这条记录指到新位置，书签、筛选方案和缓存仍然保留。",
                 "仍然使用这个位置");
     }
@@ -274,10 +319,20 @@ public final class MainWindow {
         }
     }
 
-    /** 目录选择器的初始位置：记录路径的父目录（记录本身可能已被移动）；都不可用时为空。 */
-    private static Path existingParent(Path repoPath) {
-        Path parent = repoPath.getParent();
-        return parent != null && Files.isDirectory(parent) ? parent : null;
+    /**
+     * 目录选择器的初始位置：记录路径的父目录（记录本身可能已被移动，路径甚至可能被改坏）；都不可用时为空。
+     *
+     * <p>这里保留一次 stat：它是用户点击“重新定位…”之后的一次性操作，不在列表渲染路径上；
+     * 真正需要避免的是滚动时反复同步检查（见 {@link #checkRecentPaths()}）。
+     */
+    private static Path existingParent(RepositoryRecord record) {
+        try {
+            Path parent = record.repoPath().getParent();
+            return parent != null && Files.isDirectory(parent) ? parent : null;
+        } catch (InvalidPathException e) {
+            // 路径无法解析：不设初始目录，让用户自己选
+            return null;
+        }
     }
 
     /** "选择文件夹…"或 Ctrl+O：弹出系统目录选择器（初始位置是上次浏览的目录）。 */
@@ -321,6 +376,7 @@ public final class MainWindow {
         session = null;
         workspaceView.clear();
         welcomeView.refreshRecent();
+        checkRecentPaths();
         showWelcome();
     }
 

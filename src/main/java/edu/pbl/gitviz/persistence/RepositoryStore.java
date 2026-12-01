@@ -169,13 +169,21 @@ public final class RepositoryStore {
      * <p>与 {@link #commit} 的区别是语义：commit 处理“打开成功”的结果，允许新增记录；
      * 这里只更新已经存在的记录，repoId 不变，因此书签、方案与缓存目录不受影响。
      *
-     * @throws IllegalArgumentException 记录不存在（例如数据文件被手工删除）
+     * @throws IllegalArgumentException 记录不存在（例如数据文件被手工删除），
+     *                                  或新路径已属于另一条记录（§3.4.3：path 全局唯一）
      */
     public synchronized void update(RepositoryRecord record) {
         Objects.requireNonNull(record, "record");
         RepositoryRecord previous = byRepoId.get(record.repoId());
         if (previous == null) {
             throw new IllegalArgumentException("没有这条仓库记录：" + record.repoId());
+        }
+        // §3.4.3 的"path 全局唯一"是持久化层自己的不变量：界面层的重复检查只是为了给出更友好的
+        // 文案，服务层或以后的功能直接调用 update 时也必须被挡住，否则 byPathKey 会被另一条记录顶掉
+        String key = pathKeyOrNull(record.repoPath());
+        RepositoryRecord occupant = key == null ? null : byPathKey.get(key);
+        if (occupant != null && !occupant.repoId().equals(record.repoId())) {
+            throw new IllegalArgumentException("这个位置已经是另一条仓库记录：" + record.path());
         }
         int index = records.indexOf(previous);
         if (index < 0) {
@@ -221,6 +229,15 @@ public final class RepositoryStore {
             byPathKey.put(pathKey(record.repoPath()), record);
         } catch (InvalidPathException e) {
             // 路径无法解析：记录仍保留在列表中，只是无法通过路径打开
+        }
+    }
+
+    /** 路径比较键；无法解析时返回 null（记录被手工改坏）。 */
+    private static String pathKeyOrNull(Path path) {
+        try {
+            return pathKey(path);
+        } catch (InvalidPathException e) {
+            return null;
         }
     }
 

@@ -8,12 +8,16 @@ import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.GitService;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 仓库登记簿（服务层）：repositories.json 的读写门面与“最近打开的仓库”规则。
@@ -119,6 +123,33 @@ public final class RepositoryRegistry implements AutoCloseable {
     /** 按路径查找记录：用于判断一个路径是不是已经在最近列表中（重新定位时的重复检查）。 */
     public Optional<RepositoryRecord> findByPath(Path path) {
         return store.findByPath(path);
+    }
+
+    /**
+     * 检查每条记录的路径是否还存在（§2.2.1 ③ 的“启动时检查”）。
+     *
+     * <p>失效记录往往指向断开的网络盘或已卸载的卷，{@code Files.isDirectory} 可能阻塞到 SMB 超时，
+     * 所以<b>只能在后台线程调用</b>。界面拿到结果后只读这个集合，绝不在渲染单元格时碰文件系统
+     * （AGENTS.md：文件读写不放在 JavaFX 应用线程）。
+     *
+     * @return 路径已不存在、无法解析或没有权限访问的 repoId；归档的记录不显示，不参与检查
+     */
+    public Set<String> findMissingRepoIds() {
+        Set<String> missing = new HashSet<>();
+        for (RepositoryRecord record : store.records()) {
+            if (record.archived()) {
+                continue;
+            }
+            try {
+                if (!Files.isDirectory(record.repoPath())) {
+                    missing.add(record.repoId());
+                }
+            } catch (InvalidPathException | SecurityException e) {
+                // 记录被手工改坏：同样按失效显示，而不是让整个列表崩掉
+                missing.add(record.repoId());
+            }
+        }
+        return Set.copyOf(missing);
     }
 
     /** 按 repoId 查找当前记录：菜单操作可能排在一次耗时读取之后，执行前用它重新取最新状态。 */
