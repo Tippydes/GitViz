@@ -3,13 +3,17 @@ package edu.pbl.gitviz.service;
 import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.FileChange;
+import edu.pbl.gitviz.model.TimeZoneMode;
 import org.junit.jupiter.api.Test;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static edu.pbl.gitviz.service.TestCommits.authorTime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -213,6 +217,149 @@ class StatsServiceTest {
         assertNull(unknownOnly.spanEnd());
         assertEquals(0, unknownOnly.spanDays());
         assertEquals(0, unknownOnly.activeDays());
+        assertTrue(unknownOnly.timeline(TimeGranularity.DAY).isEmpty());
+    }
+
+    @Test
+    void granularityThresholdsMatch14And180DaysBoundaries() {
+        assertEquals(TimeGranularity.DAY, TimeGranularity.recommendedFor(1));
+        assertEquals(TimeGranularity.DAY, TimeGranularity.recommendedFor(14));
+        assertEquals(TimeGranularity.WEEK, TimeGranularity.recommendedFor(15));
+        assertEquals(TimeGranularity.WEEK, TimeGranularity.recommendedFor(180));
+        assertEquals(TimeGranularity.MONTH, TimeGranularity.recommendedFor(181));
+
+        // 通过真实跨度的起止日期验证阈值边界（14/15 天、180/181 天）
+        CommitRecord dayStart = commit(1, "张同学", "zhang@example.com", "2026-01-01T10:00:00+08:00");
+        CommitRecord day14 = commit(2, "张同学", "zhang@example.com", "2026-01-14T10:00:00+08:00");
+        CommitRecord day15 = commit(3, "张同学", "zhang@example.com", "2026-01-15T10:00:00+08:00");
+        CommitRecord day180 = commit(4, "张同学", "zhang@example.com", "2026-06-29T10:00:00+08:00");
+        CommitRecord day181 = commit(5, "张同学", "zhang@example.com", "2026-06-30T10:00:00+08:00");
+
+        assertEquals(TimeGranularity.DAY,
+                StatsService.summarize(List.of(dayStart, day14), FilterCriteria.all(), DISPLAY).recommendedGranularity());
+        assertEquals(TimeGranularity.WEEK,
+                StatsService.summarize(List.of(dayStart, day15), FilterCriteria.all(), DISPLAY).recommendedGranularity());
+        assertEquals(TimeGranularity.WEEK,
+                StatsService.summarize(List.of(dayStart, day180), FilterCriteria.all(), DISPLAY).recommendedGranularity());
+        assertEquals(TimeGranularity.MONTH,
+                StatsService.summarize(List.of(dayStart, day181), FilterCriteria.all(), DISPLAY).recommendedGranularity());
+    }
+
+    @Test
+    void timelineFillsZeroGapsAlignsWeeksToMondayAndGroupsByMonth() {
+        // 2026-11-01 是周日，2026-11-02 是周一，2026-11-16 是两周后的周一
+        CommitRecord sunday = commit(1, "张同学", "zhang@example.com", "2026-11-01T10:00:00+08:00");
+        CommitRecord monday = commit(2, "张同学", "zhang@example.com", "2026-11-02T10:00:00+08:00");
+        CommitRecord twoWeeksLater = commit(3, "张同学", "zhang@example.com", "2026-11-16T10:00:00+08:00");
+
+        StatsService.Report report = StatsService.summarize(
+                List.of(twoWeeksLater, monday, sunday), FilterCriteria.all(), DISPLAY);
+
+        // 按周：2026-10-26 周(含11-01 周日=1) -> 2026-11-02 周(含11-02 周一=1) -> 2026-11-09 周(补0) -> 2026-11-16 周(1)
+        List<StatsService.TimeBucket> weekly = report.timeline(TimeGranularity.WEEK);
+        assertEquals(List.of(
+                new StatsService.TimeBucket(LocalDate.parse("2026-10-26"), 1),
+                new StatsService.TimeBucket(LocalDate.parse("2026-11-02"), 1),
+                new StatsService.TimeBucket(LocalDate.parse("2026-11-09"), 0),
+                new StatsService.TimeBucket(LocalDate.parse("2026-11-16"), 1)), weekly);
+        assertTrue(weekly.stream().allMatch(b -> b.startDate().getDayOfWeek() == DayOfWeek.MONDAY));
+
+        // 按日：从 2026-11-01 到 2026-11-16 共 16 个连续自然日，空档全部为 0
+        List<StatsService.TimeBucket> daily = report.timeline(TimeGranularity.DAY);
+        assertEquals(16, daily.size());
+        assertEquals(1, daily.get(0).commitCount());
+        assertEquals(1, daily.get(1).commitCount());
+        assertEquals(0, daily.get(2).commitCount());
+        assertEquals(1, daily.get(15).commitCount());
+
+        // 跨年按月：2025-11 与 2026-02 之间应补出 2025-12 与 2026-01 两个 0 月
+        CommitRecord nov = commit(10, "张同学", "zhang@example.com", "2025-11-20T10:00:00+08:00");
+        CommitRecord feb = commit(11, "张同学", "zhang@example.com", "2026-02-05T10:00:00+08:00");
+        StatsService.Report crossYear = StatsService.summarize(List.of(feb, nov), FilterCriteria.all(), DISPLAY);
+        assertEquals(List.of(
+                new StatsService.TimeBucket(LocalDate.parse("2025-11-01"), 1),
+                new StatsService.TimeBucket(LocalDate.parse("2025-12-01"), 0),
+                new StatsService.TimeBucket(LocalDate.parse("2026-01-01"), 0),
+                new StatsService.TimeBucket(LocalDate.parse("2026-02-01"), 1)), crossYear.timeline(TimeGranularity.MONTH));
+    }
+
+    @Test
+    void crossTimezoneCommitsGroupByDisplayTimezone() {
+        // 2026-11-01T23:30:00+02:00（周日），换算到 +08:00 是 2026-11-02T05:30:00+08:00（周一）
+        CommitRecord crossMidnight = commit(1, "张同学", "zhang@example.com", "2026-11-01T23:30:00+02:00");
+
+        StatsService.Report commitZone = StatsService.summarize(
+                List.of(crossMidnight),
+                FilterCriteria.all(),
+                new TimeDisplay(TimeZoneMode.COMMIT, TimeDisplay.DEFAULT_PATTERN, ZoneId.of("Asia/Shanghai")));
+        assertEquals(List.of(new StatsService.TimeBucket(LocalDate.parse("2026-11-01"), 1)),
+                commitZone.timeline(TimeGranularity.DAY));
+        assertEquals(List.of(new StatsService.TimeBucket(LocalDate.parse("2026-10-26"), 1)),
+                commitZone.timeline(TimeGranularity.WEEK));
+
+        StatsService.Report localZone = StatsService.summarize(
+                List.of(crossMidnight),
+                FilterCriteria.all(),
+                new TimeDisplay(TimeZoneMode.LOCAL, TimeDisplay.DEFAULT_PATTERN, ZoneId.of("Asia/Shanghai")));
+        assertEquals(List.of(new StatsService.TimeBucket(LocalDate.parse("2026-11-02"), 1)),
+                localZone.timeline(TimeGranularity.DAY));
+        assertEquals(List.of(new StatsService.TimeBucket(LocalDate.parse("2026-11-02"), 1)),
+                localZone.timeline(TimeGranularity.WEEK));
+    }
+
+    @Test
+    void scopeSummaryDescribesAuthorsDateRangeMergesAndKeyword() {
+        List<Authors.Summary> repoAuthors = List.of(
+                new Authors.Summary("zhang@example.com", "张同学", 15),
+                new Authors.Summary("li@example.com", "李同学", 11));
+
+        assertEquals("全部作者 · 全部时间 · 不含合并提交",
+                StatsService.describeScope(DateRange.ALL, FilterCriteria.all(), repoAuthors));
+
+        FilterCriteria last30 = new FilterCriteria(
+                Set.of(), LocalDate.parse("2026-10-03"), LocalDate.parse("2026-11-02"), false, "");
+        assertEquals("全部作者 · 近 30 天（2026-10-03 ~ 2026-11-02） · 不含合并提交",
+                StatsService.describeScope(DateRange.LAST_30_DAYS, last30, repoAuthors));
+
+        FilterCriteria singleAuthorCustom = new FilterCriteria(
+                Set.of("zhang@example.com"), LocalDate.parse("2026-10-01"), null, true, "修复");
+        assertEquals("作者：张同学 · 自定义（2026-10-01 起） · 含合并提交 · 关键词“修复”",
+                StatsService.describeScope(DateRange.CUSTOM, singleAuthorCustom, repoAuthors));
+
+        FilterCriteria twoAuthorsEndOnly = new FilterCriteria(
+                Set.of("zhang@example.com", "li@example.com"), null, LocalDate.parse("2026-11-02"), false, "");
+        assertEquals("2 位作者 · 自定义（截至 2026-11-02） · 不含合并提交",
+                StatsService.describeScope(DateRange.CUSTOM, twoAuthorsEndOnly, repoAuthors));
+    }
+
+    @Test
+    void summarizingTenThousandCommitsCompletesInTensOfMilliseconds() {
+        LocalDate base = LocalDate.parse("2025-01-01");
+        List<CommitRecord> commits = IntStream.range(0, 10_000)
+                .mapToObj(i -> commitWithChanges(
+                        i + 1,
+                        "作者" + (i % 20),
+                        "author" + (i % 20) + "@example.com",
+                        base.plusDays(i % 400) + "T10:00:00+08:00",
+                        i % 10 == 0 ? 2 : 1,
+                        List.of(new FileChange("src/File" + (i % 10) + ".java", null, ChangeType.M, 5, 2, false))))
+                .toList();
+        FilterCriteria criteria = new FilterCriteria(Set.of(), null, null, true, "");
+
+        // 预热一次，避免把类加载与 JIT 时间计入
+        StatsService.Report warmup = StatsService.summarize(commits, criteria, DISPLAY);
+        warmup.timeline(warmup.recommendedGranularity());
+
+        long startedAt = System.nanoTime();
+        StatsService.Report report = StatsService.summarize(commits, criteria, DISPLAY);
+        List<StatsService.TimeBucket> timeline = report.timeline(report.recommendedGranularity());
+        long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000;
+
+        assertEquals(10_000, report.totalCommits());
+        assertEquals(20, report.authorCount());
+        assertEquals(11, report.authorBars().size());
+        assertFalse(timeline.isEmpty());
+        assertTrue(elapsedMillis < 100, "一万条提交统计应在几十毫秒内完成，实际 " + elapsedMillis + " ms");
     }
 
     private static CommitRecord commit(int seq, String authorName, String email, String isoTime) {

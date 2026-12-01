@@ -28,7 +28,8 @@ import java.util.Set;
  *   <li>作者以小写邮箱识别，显示名取该邮箱最近一次提交使用的名字；</li>
  *   <li>合并提交若在筛选结果中（勾选“包含合并提交”），仅计入提交数与时间分布，不计入增删行与变更文件数；</li>
  *   <li>二进制文件只计入变更文件数，不计入增删行；</li>
- *   <li>作者超过 10 人时只展示前 10 名，其余合并为“其他”，并按合并后的总提交数参与降序排列。</li>
+ *   <li>作者超过 10 人时只展示前 10 名，其余合并为“其他”，并按合并后的总提交数参与降序排列；</li>
+ *   <li>时间跨度优先取筛选起止日期（未限定端取实际提交首尾），天数按含首尾日历日计算。</li>
  * </ul>
  */
 public final class StatsService {
@@ -128,7 +129,61 @@ public final class StatsService {
                 totalFilesChanged,
                 binaryFilesChanged,
                 authorBars,
-                recommended);
+                recommended,
+                countsByDay);
+    }
+
+    /**
+     * 用一句话说明当前统计范围：作者、时间范围、是否包含合并提交及可选关键词（§2.2.3 ①）。
+     */
+    public static String describeScope(DateRange dateRange, FilterCriteria criteria,
+                                       List<Authors.Summary> repoAuthors) {
+        Objects.requireNonNull(dateRange, "dateRange");
+        Objects.requireNonNull(criteria, "criteria");
+        Objects.requireNonNull(repoAuthors, "repoAuthors");
+
+        List<String> parts = new ArrayList<>(4);
+        parts.add(describeAuthors(criteria.authorEmails(), repoAuthors));
+        parts.add(describeDateRange(dateRange, criteria));
+        parts.add(criteria.includeMerges() ? "含合并提交" : "不含合并提交");
+        if (criteria.hasKeyword()) {
+            parts.add("关键词“" + criteria.keyword() + "”");
+        }
+        return String.join(" · ", parts);
+    }
+
+    private static String describeAuthors(Set<String> emails, List<Authors.Summary> repoAuthors) {
+        if (emails.isEmpty()) {
+            return "全部作者";
+        }
+        if (emails.size() == 1) {
+            String target = emails.iterator().next();
+            for (Authors.Summary author : repoAuthors) {
+                if (author.email().equals(target)) {
+                    return "作者：" + author.displayName();
+                }
+            }
+            return "作者：" + target;
+        }
+        return emails.size() + " 位作者";
+    }
+
+    private static String describeDateRange(DateRange dateRange, FilterCriteria criteria) {
+        if (dateRange == DateRange.ALL || !criteria.hasDateRange()) {
+            return "全部时间";
+        }
+        LocalDate from = criteria.from();
+        LocalDate to = criteria.to();
+        if (dateRange.isRelative() && from != null && to != null) {
+            return dateRange.label() + "（" + from + " ~ " + to + "）";
+        }
+        if (from != null && to != null) {
+            return "自定义（" + from + " ~ " + to + "）";
+        }
+        if (from != null) {
+            return "自定义（" + from + " 起）";
+        }
+        return "自定义（截至 " + to + "）";
     }
 
     private static List<AuthorBar> buildAuthorBars(Map<String, AuthorAccumulator> authors, int totalCommits) {
@@ -278,35 +333,132 @@ public final class StatsService {
     }
 
     /**
-     * 统计结果快照，不可变。
+     * 时间分布折线图中的一个连续时间桶，空档的提交数为 0（§2.2.3 ④）。
      *
-     * @param totalCommits        统计范围内的提交总数（若筛选勾选了合并提交则包含合并提交）
-     * @param mergeCommits        其中的合并提交数
-     * @param authorCount         参与作者总数（按小写邮箱去重）
-     * @param spanStart           统计时间跨度的起始日期（无可定界日期时为 null）
-     * @param spanEnd             统计时间跨度的结束日期（无可定界日期时为 null）
-     * @param spanDays            时间跨度天数（含首尾日历日；无可定界日期时为 0）
-     * @param activeDays          有提交的活跃天数
-     * @param totalAdditions      非合并提交的新增行数合计（不含二进制文件）
-     * @param totalDeletions      非合并提交的删除行数合计（不含二进制文件）
-     * @param totalFilesChanged   非合并提交的变更文件次数合计（含二进制文件）
-     * @param binaryFilesChanged  非合并提交中的二进制文件变更次数
-     * @param authorBars          柱状图作者条列表（前 10 名及可能存在的“其他”）
-     * @param recommendedGranularity 根据时间跨度推荐的折线图默认粒度
+     * @param startDate   时间桶的起始日期（按日为当天，按周为周一，按月为当月 1 日）
+     * @param commitCount 该时间段内的提交数
      */
-    public record Report(int totalCommits, int mergeCommits, int authorCount,
-                         LocalDate spanStart, LocalDate spanEnd, long spanDays, int activeDays,
-                         long totalAdditions, long totalDeletions,
-                         long totalFilesChanged, long binaryFilesChanged,
-                         List<AuthorBar> authorBars, TimeGranularity recommendedGranularity) {
+    public record TimeBucket(LocalDate startDate, int commitCount) {
+    }
 
-        public Report {
-            authorBars = List.copyOf(authorBars);
-            Objects.requireNonNull(recommendedGranularity, "recommendedGranularity");
+    /**
+     * 统计结果快照，不可变。折线图序列基于一次遍历收集的按日计数按需生成，避免重复扫描提交列表。
+     */
+    public static final class Report {
+
+        private final int totalCommits;
+        private final int mergeCommits;
+        private final int authorCount;
+        private final LocalDate spanStart;
+        private final LocalDate spanEnd;
+        private final long spanDays;
+        private final int activeDays;
+        private final long totalAdditions;
+        private final long totalDeletions;
+        private final long totalFilesChanged;
+        private final long binaryFilesChanged;
+        private final List<AuthorBar> authorBars;
+        private final TimeGranularity recommendedGranularity;
+        private final Map<LocalDate, Integer> countsByDay;
+
+        private Report(int totalCommits, int mergeCommits, int authorCount,
+                       LocalDate spanStart, LocalDate spanEnd, long spanDays, int activeDays,
+                       long totalAdditions, long totalDeletions,
+                       long totalFilesChanged, long binaryFilesChanged,
+                       List<AuthorBar> authorBars, TimeGranularity recommendedGranularity,
+                       Map<LocalDate, Integer> countsByDay) {
+            this.totalCommits = totalCommits;
+            this.mergeCommits = mergeCommits;
+            this.authorCount = authorCount;
+            this.spanStart = spanStart;
+            this.spanEnd = spanEnd;
+            this.spanDays = spanDays;
+            this.activeDays = activeDays;
+            this.totalAdditions = totalAdditions;
+            this.totalDeletions = totalDeletions;
+            this.totalFilesChanged = totalFilesChanged;
+            this.binaryFilesChanged = binaryFilesChanged;
+            this.authorBars = List.copyOf(authorBars);
+            this.recommendedGranularity = Objects.requireNonNull(recommendedGranularity, "recommendedGranularity");
+            this.countsByDay = Map.copyOf(countsByDay);
+        }
+
+        public int totalCommits() {
+            return totalCommits;
+        }
+
+        public int mergeCommits() {
+            return mergeCommits;
+        }
+
+        public int authorCount() {
+            return authorCount;
+        }
+
+        public LocalDate spanStart() {
+            return spanStart;
+        }
+
+        public LocalDate spanEnd() {
+            return spanEnd;
+        }
+
+        public long spanDays() {
+            return spanDays;
+        }
+
+        public int activeDays() {
+            return activeDays;
+        }
+
+        public long totalAdditions() {
+            return totalAdditions;
+        }
+
+        public long totalDeletions() {
+            return totalDeletions;
+        }
+
+        public long totalFilesChanged() {
+            return totalFilesChanged;
+        }
+
+        public long binaryFilesChanged() {
+            return binaryFilesChanged;
+        }
+
+        public List<AuthorBar> authorBars() {
+            return authorBars;
+        }
+
+        public TimeGranularity recommendedGranularity() {
+            return recommendedGranularity;
         }
 
         public boolean isEmpty() {
             return totalCommits == 0;
+        }
+
+        /**
+         * 生成指定时间粒度的连续时间分布序列（没有提交的时间段补 0）。
+         */
+        public List<TimeBucket> timeline(TimeGranularity granularity) {
+            Objects.requireNonNull(granularity, "granularity");
+            if (spanStart == null || spanEnd == null) {
+                return List.of();
+            }
+            LocalDate firstBucket = granularity.bucketStart(spanStart);
+            LocalDate lastBucket = granularity.bucketStart(spanEnd);
+            Map<LocalDate, Integer> bucketCounts = new HashMap<>();
+            for (Map.Entry<LocalDate, Integer> entry : countsByDay.entrySet()) {
+                LocalDate bucket = granularity.bucketStart(entry.getKey());
+                bucketCounts.merge(bucket, entry.getValue(), Integer::sum);
+            }
+            List<TimeBucket> buckets = new ArrayList<>();
+            for (LocalDate cur = firstBucket; !cur.isAfter(lastBucket); cur = granularity.nextBucket(cur)) {
+                buckets.add(new TimeBucket(cur, bucketCounts.getOrDefault(cur, 0)));
+            }
+            return List.copyOf(buckets);
         }
     }
 }

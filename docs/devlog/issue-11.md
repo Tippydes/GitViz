@@ -24,3 +24,26 @@
 ### 自动化测试（TDD）
 - 新增 [StatsServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/StatsServiceTest.java)：5 个用例覆盖合并提交勾选前后的提交数/增删行/变更文件数与二进制计数、小写邮箱合并与最新显示名及空白名回退、10 人不合并与 15 人“其他”按总数降序排位、同名不同邮箱/同前缀/真实作者名为“其他”的类目消歧、以及全量/有界/单边自定义/未知时间（1970 以前）的日期跨度边界。
 - 运行 `.\mvnw.cmd test -Dtest=StatsServiceTest`：5 个用例全部通过（0 失败，编译无警告）。
+
+---
+
+## 小任务 2：时间分布折线分桶、范围文案格式化与性能验证
+
+### 完成内容
+1. **折线图时间分桶（`StatsService.Report.timeline` / `StatsService.TimeBucket`）**
+   - 更新 [StatsService.java](../../src/main/java/edu/pbl/gitviz/service/StatsService.java)：将 `StatsService.Report` 收口为不可变类并封装按日计数的内部映射 `countsByDay`，实现 `timeline(TimeGranularity)` 按需在 O(D + B) 时间内生成连续时间序列（无需重扫提交列表）：
+     - `DAY`：按自然日连续步进，空档日补 `0`；
+     - `WEEK`：统一对齐到每周一（`previousOrSame(MONDAY)`），跨周空档补 `0`；
+     - `MONTH`：按自然月（每月 1 日）连续步进，跨年空档补 `0`；
+     - 日期归属严格基于 `TimeDisplay.displayDate(commit)`，随提交者时区 / 本机时区自动重算边界。
+2. **统计范围说明格式化（`StatsService.describeScope`）**
+   - 新增 `describeScope(DateRange, FilterCriteria, List<Authors.Summary>)`，统一生成 P4 顶部“统计范围”一句说明（作者、时间范围、是否含合并提交及可选关键词）。
+
+### 自动化测试（TDD）
+- 扩充 [StatsServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/StatsServiceTest.java) 新增 5 个用例（累计 10 个）：
+  - 粒度阈值边界：`1` / `14` 天（按日）、`15` / `180` 天（按周）、`181` 天（按月），涵盖直接阈值与真实起止跨度；
+  - 空档补 0、周一起点与跨年按月连续桶验证；
+  - 跨午夜、跨周边界的 `COMMIT` vs `LOCAL` 时区归日验证；
+  - 全量 / 近 30 天 / 单边自定义 / 多作者 / 关键词的范围说明文案验证；
+  - 10,000 条提交（含合并提交与文件变更）统计与折线分桶性能测试。
+- 运行 `.\mvnw.cmd test -Dtest=StatsServiceTest`：10 个用例全部通过（0 失败，编译无警告）。
