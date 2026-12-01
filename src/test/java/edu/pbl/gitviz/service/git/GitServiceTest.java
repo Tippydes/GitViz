@@ -319,4 +319,39 @@ class GitServiceTest {
         assertEquals(List.of(first), pinned, "按哈希读取，只包含读取那一刻的历史");
         assertEquals(2, latest.size(), "按 HEAD 读取，包含全部提交");
     }
+
+    /**
+     * P2 的分母来自 {@code git rev-list --count}（§2.2.6(a)）。它必须与真正读到的条数一致，
+     * 否则进度条停在 99% 或者提前满格。合并提交两边都只算一条。
+     */
+    @Test
+    void countsExactlyTheCommitsTheLogReads() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("一");
+        repo.branch("feature").checkout("feature").write("b.txt", "1\n").commit("二");
+        repo.checkout("main").write("c.txt", "1\n").commit("三");
+        repo.merge("feature", "合并");
+        GitService git = repo.gitService();
+        String head = repo.head();
+
+        long count = git.countCommits(repo.root(), head);
+        long read = git.readLog(repo.root(), head, commit -> { }, new CancellationToken()).size();
+
+        assertEquals(4, count, "三次普通提交 + 一次合并提交");
+        assertEquals(read, count);
+        // 增量构建用旧head..HEAD：区间里既有新提交，也有合并带进来的那条分支提交，
+        // 分母必须与同一区间读到的条数一致，否则进度条会提前满格或停住
+        String range = head + "~1.." + head;
+        long readInRange = git.readLog(repo.root(), range, commit -> { }, new CancellationToken()).size();
+        assertEquals(2, readInRange, "合并本身 + 合并带进来的那条分支提交");
+        assertEquals(readInRange, git.countCommits(repo.root(), range));
+    }
+
+    @Test
+    void anInvalidRevisionIsRejectedBeforeStartingGit() {
+        TestRepo repo = TestRepo.init(temp);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> repo.gitService().countCommits(repo.root(), "--output=x"));
+    }
 }

@@ -4,6 +4,7 @@ import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.DiffLine;
 import edu.pbl.gitviz.model.DiffLine.Kind;
+import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.model.FileDiff;
 import edu.pbl.gitviz.testutil.TestRepo;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -221,6 +223,74 @@ class GitServiceDiffTest {
     }
 
     @Test
+    void ignoreWhitespaceOptionHidesIndentationOnlyChanges() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("code.txt", "一\n二\n三\n四\n五\n六\n").commit("初始化");
+        String hash = repo.write("code.txt", "一\n二\n三\n    四\n五\n六\n").commit("只改第四行的缩进");
+
+        GitService git = repo.gitService();
+        FileChange change = git.readLog(repo.root()).get(0).fileChanges().get(0);
+
+        FileDiff plain = git.readFileDiff(repo.root(), hash, change, DiffOptions.DEFAULTS, new CancellationToken());
+        assertEquals(1, countOf(plain, Kind.DELETION));
+        assertEquals(1, countOf(plain, Kind.ADDITION));
+
+        FileDiff ignoring = git.readFileDiff(repo.root(), hash, change, new DiffOptions(true, 3),
+                new CancellationToken());
+        assertTrue(ignoring.lines().isEmpty());
+        assertEquals("忽略空白后没有文本内容差异", ignoring.emptyNotice());
+    }
+
+    @Test
+    void contextLinesOptionChangesHowManyUnchangedLinesAreShown() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("code.txt", numberedLines(1, 12)).commit("初始化");
+        String hash = repo.write("code.txt", numberedLines(1, 12).replace("第6行", "改后的第六行"))
+                .commit("只改一行");
+
+        GitService git = repo.gitService();
+        FileChange change = git.readLog(repo.root()).get(0).fileChanges().get(0);
+
+        FileDiff withoutContext = git.readFileDiff(repo.root(), hash, change, new DiffOptions(false, 0),
+                new CancellationToken());
+        assertEquals(0, countOf(withoutContext, Kind.CONTEXT));
+        assertEquals(1, countOf(withoutContext, Kind.DELETION));
+        assertEquals(1, countOf(withoutContext, Kind.ADDITION));
+
+        FileDiff fiveLines = git.readFileDiff(repo.root(), hash, change, new DiffOptions(false, 5),
+                new CancellationToken());
+        assertEquals(10, countOf(fiveLines, Kind.CONTEXT));
+    }
+
+    @Test
+    void flagsFileThatIsNotValidUtf8AndStillShowsItsLines() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("readme.txt", "说明\n").commit("初始化");
+        byte[] gbk = "这是用 GBK 保存的中文说明\n第二行\n".getBytes(Charset.forName("GBK"));
+        String hash = repo.writeBytes("readme.txt", gbk).commit("文件改成 GBK 编码");
+
+        GitService git = repo.gitService();
+        FileDiff diff = git.readFileDiff(repo.root(), hash, git.readLog(repo.root()).get(0).fileChanges().get(0),
+                DiffOptions.DEFAULTS, new CancellationToken());
+
+        assertTrue(diff.nonUtf8());
+        assertFalse(diff.lines().isEmpty());
+    }
+
+    @Test
+    void doesNotFlagValidUtf8ChineseContent() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("readme.txt", "说明\n").commit("初始化");
+        String hash = repo.write("readme.txt", "这是用 UTF-8 保存的中文说明\n").commit("改用 UTF-8");
+
+        GitService git = repo.gitService();
+        FileDiff diff = git.readFileDiff(repo.root(), hash, git.readLog(repo.root()).get(0).fileChanges().get(0),
+                DiffOptions.DEFAULTS, new CancellationToken());
+
+        assertFalse(diff.nonUtf8());
+    }
+
+    @Test
     void readsRenameDiffBetweenAsciiAndNonAsciiPathsInBothDirections() throws GitException {
         TestRepo repo = TestRepo.init(temp);
         repo.write("ascii-old.txt", "第一行\n第二行\n第三行\n").commit("初始化");
@@ -275,5 +345,17 @@ class GitServiceDiffTest {
         assertEquals(0, emptyCommit.additions());
         assertEquals(0, emptyCommit.deletions());
         assertEquals("仅记录里程碑，无文件变更", git.readCommitBody(repo.root(), emptyHash, new CancellationToken()));
+    }
+
+    private static String numberedLines(int from, int to) {
+        StringBuilder text = new StringBuilder();
+        for (int i = from; i <= to; i++) {
+            text.append("第").append(i).append("行\n");
+        }
+        return text.toString();
+    }
+
+    private static long countOf(FileDiff diff, Kind kind) {
+        return diff.lines().stream().filter(line -> line.kind() == kind).count();
     }
 }

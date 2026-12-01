@@ -33,8 +33,12 @@ public record ErrorInfo(
     /**
      * git 在 dubious ownership 的 stderr 里写出的仓库根目录：
      * {@code fatal: detected dubious ownership in repository at '/data/repo'}。
+     *
+     * <p>按行尾匹配，而不是"到第一个单引号为止"：仓库路径本身可能含 {@code '}（如 {@code /data/Bob's repo}），
+     * 那样会截成 {@code /data/Bob}，显示与实际都错（safe.directory 也会写成错的目录）。
      */
-    private static final Pattern REPOSITORY_IN_MESSAGE = Pattern.compile("in repository at '([^']+)'");
+    private static final Pattern REPOSITORY_IN_MESSAGE =
+            Pattern.compile("in repository at '(.+)'\\s*$", Pattern.MULTILINE);
 
     public ErrorInfo {
         if (type == null || title == null || message == null) {

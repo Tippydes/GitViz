@@ -77,13 +77,46 @@ public final class FakeGit {
     }
 
     /**
-     * 把自己看到的 {@code LC_ALL} 打印出来。用来验证 git 的消息语言被固定成英文——
-     * 错误类型靠 stderr 的英文文本判定，系统语言一变判定就失效。
+     * 版本检测正常（回答 2.45.1），其余命令一直往 {@code dir/heartbeatFileName} 里追加内容，直到被杀掉。
+     * 用来验证取消后 git 子进程确实结束了：取消之后心跳文件不再变大。
+     *
+     * <p>只接受文件名而不是绝对路径：脚本内容按 ASCII 写入，绝对路径里的中文目录名会在生成脚本时
+     * 抛出 {@code UnmappableCharacterException}（中文 Windows 的用户名就是中文）。脚本用
+     * {@code %~dp0} / {@code dirname "$0"} 拼出自己所在目录，和 {@link #countingOutput} 一样只写 ASCII。
+     */
+    public static Path versionThenBeats(Path dir, String heartbeatFileName) {
+        return Platform.isWindows()
+                ? script(dir, "fake-git-beat.cmd",
+                        "@echo off\r\n"
+                                + "echo %* | findstr /C:\"--version\" > nul\r\n"
+                                + "if not errorlevel 1 (\r\n"
+                                + "  echo git version 2.45.1\r\n"
+                                + "  exit /b 0\r\n"
+                                + ")\r\n"
+                                + ":beat\r\n"
+                                + "echo .>> \"%~dp0" + heartbeatFileName + "\"\r\n"
+                                + "ping -n 2 127.0.0.1 > nul\r\n"
+                                + "goto beat\r\n")
+                : script(dir, "fake-git-beat.sh",
+                        "#!/bin/sh\n"
+                                + "case \"$*\" in\n"
+                                + "  *--version*) echo 'git version 2.45.1'; exit 0 ;;\n"
+                                + "esac\n"
+                                + "dir=\"$(dirname \"$0\")\"\n"
+                                + "while :; do printf '.' >> \"$dir/" + heartbeatFileName + "\"; sleep 1; done\n");
+    }
+
+    /**
+     * 把看到的语言相关变量打印成一行：{@code LC_ALL=[..] LC_MESSAGES=[..] LANGUAGE=[..]}。
+     * 用来验证 git 的消息语言被固定成英文，同时 {@code LC_ALL} 没有被传下去（否则字符集会被一起降级）。
      */
     public static Path echoingLanguage(Path dir) {
         return Platform.isWindows()
-                ? script(dir, "fake-git-lang.cmd", "@echo off\r\necho %LC_ALL%\r\n")
-                : script(dir, "fake-git-lang.sh", "#!/bin/sh\nprintf '%s\\n' \"$LC_ALL\"\n");
+                ? script(dir, "fake-git-lang.cmd",
+                        "@echo off\r\necho LC_ALL=[%LC_ALL%] LC_MESSAGES=[%LC_MESSAGES%] LANGUAGE=[%LANGUAGE%]\r\n")
+                : script(dir, "fake-git-lang.sh", "#!/bin/sh\n"
+                        + "printf 'LC_ALL=[%s] LC_MESSAGES=[%s] LANGUAGE=[%s]\\n' "
+                        + "\"${LC_ALL-}\" \"${LC_MESSAGES-}\" \"${LANGUAGE-}\"\n");
     }
 
     private static Path script(Path dir, String name, String content) {

@@ -14,7 +14,8 @@ import java.util.Optional;
 /**
  * 一个已打开仓库的会话（§2.3.3）：每打开一次仓库创建一个，所有子页共享同一份数据。
  *
- * <p>不可变：在后台线程构建完成后交给 JavaFX 应用线程使用，不需要同步。
+ * <p>不可变：在后台线程构建完成后交给 JavaFX 应用线程使用，不需要同步。提交列表、哈希索引与
+ * 作者汇总都在 P2 的后台任务里一次算完（§3.3.3 第 8 步），界面只读取，不再各自重算。
  * 后续 ticket 会在这里加入书签、筛选方案和缓存状态。
  */
 public final class RepositorySession {
@@ -24,6 +25,7 @@ public final class RepositorySession {
     private final HeadInfo head;
     private final List<CommitRecord> commits;
     private final Map<String, CommitRecord> commitsByHash;
+    private final List<Authors.Summary> authors;
     private final List<String> warnings;
     private final RepositoryRecord record;
 
@@ -47,6 +49,9 @@ public final class RepositorySession {
             index.put(commit.hash(), commit);
         }
         this.commitsByHash = index;
+        // 和 commits / warnings 一样做防御性复制：Authors.summarize 返回的是可变列表，
+        // 直接交出去的话调用方 clear() 一下就会改掉会话内部状态
+        this.authors = List.copyOf(Authors.summarize(this.commits));
         this.warnings = List.copyOf(warnings);
         this.record = Objects.requireNonNull(record, "record");
     }
@@ -86,6 +91,18 @@ public final class RepositorySession {
     /** 全部提交，作者时间倒序。 */
     public List<CommitRecord> commits() {
         return commits;
+    }
+
+    /**
+     * 作者汇总（§3.3.3 第 8 步）：按提交数从多到少，显示名取该邮箱最近一次提交的名字。
+     * 构建会话时算好，P3 的筛选栏、状态栏与 P4 的统计共用这一份。
+     */
+    public List<Authors.Summary> authors() {
+        return authors;
+    }
+
+    public int authorCount() {
+        return authors.size();
     }
 
     public int commitCount() {

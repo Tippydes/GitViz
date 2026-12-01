@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.service.git.GitException;
+
 import java.nio.file.Path;
 
 /**
@@ -34,5 +36,14 @@ public final class OpenFailure extends Exception {
 
     public ErrorInfo info() {
         return info;
+    }
+
+    /**
+     * 这次"失败"其实是用户点了取消（§2.3.2"取消"）。取消不是错误：不显示 P9，也不写任何记录。
+     *
+     * <p>界面仍然应该先看取消标志：取消与失败可能同时发生，标志更早、更明确。
+     */
+    public boolean isCancellation() {
+        return getCause() instanceof GitException git && git.kind() == GitException.Kind.CANCELLED;
     }
 }

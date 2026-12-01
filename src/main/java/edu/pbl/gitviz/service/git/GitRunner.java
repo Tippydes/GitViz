@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>只接受 {@link GitCommand}，因此只能执行只读白名单内的子命令；</li>
  *   <li>用参数列表调用，仓库路径通过 {@code -C} 作为独立参数传入，从不拼接成命令行字符串；</li>
  *   <li>每条命令都带 {@code -c i18n.logOutputEncoding=UTF-8}，输出一律按 UTF-8 解码；</li>
- *   <li>固定 {@code LC_ALL=C}，git 的消息始终是英文，错误类型判定不随系统语言变化；</li>
+ *   <li>固定 {@code LC_MESSAGES=C} 与 {@code LANGUAGE=C}，git 的消息始终是英文，错误类型判定不随系统语言变化；</li>
  *   <li>单条命令超过超时时间（默认 60 秒）即终止整棵进程树，并以 {@link GitException.Kind#TIMED_OUT} 失败。</li>
  * </ul>
  */
@@ -67,23 +67,30 @@ public final class GitRunner {
             "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE",
             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_EXTERNAL_DIFF",
             // 通过环境变量注入的配置：不移除的话，上面 PINNED_CONFIG 之外的设置仍然会生效
-            "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_ATTR_SOURCE");
+            "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_ATTR_SOURCE",
+            // LC_ALL 会顺带把 LC_CTYPE 也降成 C：Linux/macOS 上 git show 就会把非 ASCII 的路径和文本
+            // 当作非法字节（P5 的差异页读中文文件名时出错）。只固定消息语言那几项即可，不动字符集
+            "LC_ALL");
 
     /**
      * {@code GIT_OPTIONAL_LOCKS=0}：读命令不顺手刷新并写回索引，保证被分析的仓库保持原样；
      * {@code GIT_TERMINAL_PROMPT=0}：任何情况下都不等待终端输入。
      *
-     * <p>{@code LC_ALL=C} 与 {@code LANGUAGE=C}：错误类型靠 stderr 的英文文本判定（§2.2.6 表 3），
-     * 而 git 会按系统语言翻译这些消息（中文 Windows 上 npm 安装的 Git 常带中文翻译），一旦翻译，
-     * "不是 Git 仓库""权限不足"就全部落到"命令失败"，用户看到的是"仓库可能损坏"。两种语言变量都要固定：
-     * gettext 里 {@code LANGUAGE} 的优先级高于 {@code LC_ALL}。顺带让日期等格式不随 locale 变化。
+     * <p>{@code LC_MESSAGES=C}、{@code LC_TIME=C} 与 {@code LANGUAGE=C}：错误类型靠 stderr 的英文文本判定
+     * （§2.2.6 表 3），而 git 会按系统语言翻译这些消息（中文 Windows 上 npm 安装的 Git 常带中文翻译），
+     * 一旦翻译，"不是 Git 仓库""权限不足"就全部落到"命令失败"，用户看到的是"仓库可能损坏"。
+     * gettext 里 {@code LANGUAGE} 的优先级最高，两个都要固定；{@code LC_TIME} 让日期格式也稳定。
+     *
+     * <p>这里刻意不用 {@code LC_ALL}：它会把 {@code LC_CTYPE} 一起降成 C，Linux/macOS 上 git 随后
+     * 会把非 ASCII 路径当成非法字节，影响 P5 读差异。只需固定消息语言时不要用这个大开关。
      */
     private static final Map<String, String> FIXED_ENVIRONMENT = Map.of(
             "GIT_OPTIONAL_LOCKS", "0",
             "GIT_TERMINAL_PROMPT", "0",
             // refs/replace 会让 git log 显示被替换后的提交，不是仓库里实际记录的历史（实测）
             "GIT_NO_REPLACE_OBJECTS", "1",
-            "LC_ALL", "C",
+            "LC_MESSAGES", "C",
+            "LC_TIME", "C",
             "LANGUAGE", "C");
 
     private static final ScheduledThreadPoolExecutor WATCHDOG = createWatchdog();
@@ -131,6 +138,17 @@ public final class GitRunner {
     public GitResult<String> runText(Path workDir, GitCommand command, CancellationToken token)
             throws GitException {
         return run(workDir, command, in -> new String(in.readAllBytes(), StandardCharsets.UTF_8), token);
+    }
+
+    /**
+     * 把标准输出整体读成原始字节，可取消。
+     *
+     * <p>需要判断输出究竟是不是 UTF-8 时用它：{@link #runText} 的 {@code new String(bytes, UTF_8)}
+     * 会把非法字节静默换成 U+FFFD，之后再也分不清"文件是 GBK"和"文件里本来就有 U+FFFD"。
+     */
+    public GitResult<byte[]> runBytes(Path workDir, GitCommand command, CancellationToken token)
+            throws GitException {
+        return run(workDir, command, InputStream::readAllBytes, token);
     }
 
     /** 执行命令，不可取消。 */

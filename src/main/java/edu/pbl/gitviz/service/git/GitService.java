@@ -2,6 +2,7 @@ package edu.pbl.gitviz.service.git;
 
 import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.model.FileDiff;
 import edu.pbl.gitviz.model.HeadInfo;
@@ -54,7 +55,16 @@ public final class GitService {
      *                      {@link GitException.Kind#START_FAILED} / {@link GitException.Kind#OUTPUT_UNREADABLE}
      */
     public GitEnvironment environment() throws GitException {
-        GitResult<String> result = runner.runText(null, GitCommand.of("--version")).requireSuccess();
+        return environment(new CancellationToken());
+    }
+
+    /**
+     * 同 {@link #environment()}，但可以取消：{@code git --version} 在 PATH 上有网络盘或包装脚本时可能卡住，
+     * P2 的"取消"必须能结束它（§2.2.6(a)：任何时刻都可取消）。
+     */
+    public GitEnvironment environment(CancellationToken token) throws GitException {
+        Objects.requireNonNull(token, "token");
+        GitResult<String> result = runner.runText(null, GitCommand.of("--version"), token).requireSuccess();
         GitVersion version;
         try {
             version = GitVersion.parse(result.stdout());
@@ -110,6 +120,33 @@ public final class GitService {
             return false;
         }
         throw GitException.nonZeroExit(result.commandLine(), result.exitCode(), result.stderr());
+    }
+
+    /**
+     * 某一版本范围内的提交数，用于 P2 的"读取提交 1200 / 5800"（§2.2.6(a)）：{@code git rev-list --count}。
+     *
+     * <p>与 {@link #readLog} 用同一个版本范围时，两者数出来的条数一致：合并提交算一条，
+     * 因为 {@code git log --diff-merges=first-parent} 也为每个提交只输出一条记录。
+     *
+     * @param revisions 与 {@link #readLog} 的 {@code revisions} 相同，通常是一个提交哈希；增量构建时为
+     *                  {@code 旧head..HEAD}
+     * @throws GitException 命令失败、被取消，或输出不是数字
+     */
+    public long countCommits(Path repo, String revisions, CancellationToken token) throws GitException {
+        requireRevision(revisions, "revisions");
+        GitResult<String> result = runner.runText(repo,
+                GitCommand.of("rev-list", "--count", revisions, "--"), token).requireSuccess();
+        String text = result.stdout().strip();
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException e) {
+            throw GitException.outputUnreadable(result.commandLine(), e, result.stderr());
+        }
+    }
+
+    /** 同 {@link #countCommits(Path, String, CancellationToken)}，不可取消。 */
+    public long countCommits(Path repo, String revisions) throws GitException {
+        return countCommits(repo, revisions, new CancellationToken());
     }
 
     /** 当前 HEAD 的完整哈希，以及它所在的分支（分离头指针时 ref 为 null）。 */
@@ -200,9 +237,22 @@ public final class GitService {
      */
     public FileDiff readFileDiff(Path repo, String commitHash, FileChange change, CancellationToken token)
             throws GitException {
+        return readFileDiff(repo, commitHash, change, DiffOptions.DEFAULTS, token);
+    }
+
+    /**
+     * 同 {@link #readFileDiff(Path, String, FileChange, CancellationToken)}，并按 {@code options}
+     * 传入 {@code -w}（忽略空白）与 {@code -U<n>}（上下文行数）。
+     *
+     * <p>输出按原始字节读入，再严格判断是否为合法 UTF-8：文件是 GBK 编码时
+     * {@link FileDiff#nonUtf8()} 为 true，界面据此提示，而文本仍按宽松解码尽力显示。
+     */
+    public FileDiff readFileDiff(Path repo, String commitHash, FileChange change, DiffOptions options,
+                                 CancellationToken token) throws GitException {
         Objects.requireNonNull(repo, "repo");
         requireRevision(commitHash, "commitHash");
         Objects.requireNonNull(change, "change");
+        Objects.requireNonNull(options, "options");
         Objects.requireNonNull(token, "token");
         if (change.binary()) {
             if (token.isCancelled()) {
@@ -210,26 +260,40 @@ public final class GitService {
             }
             return FileDiff.binary(change);
         }
-        List<String> args = buildDiffArgs(commitHash, change, true);
-        GitResult<String> result = runner.runText(repo, GitCommand.of("show", args), token).requireSuccess();
-        String stdout = result.stdout();
+        GitTextDecoder.Decoded decoded = readPatch(repo, buildDiffArgs(commitHash, change, options, true), token);
         // Linux JDK 17 在测试（-Dfile.encoding=GBK）下会用默认字符集编码命令行参数，导致含非 ASCII 的路径匹配不到；
         // 当路径含非 ASCII 字符且返回补丁未命中目标分段时（例如 ASCII ↔ 非 ASCII 重命名仅匹配到 ASCII 侧的整文件删/增），
         // 改读该提交完整补丁再按 UTF-8 路径精确匹配。
-        if (hasNonAsciiPath(change) && !GitDiffParser.hasTargetSection(change, stdout)) {
-            List<String> fullArgs = buildDiffArgs(commitHash, change, false);
-            stdout = runner.runText(repo, GitCommand.of("show", fullArgs), token).requireSuccess().stdout();
+        if (hasNonAsciiPath(change) && !GitDiffParser.hasTargetSection(change, decoded.text())) {
+            // 已知限制：这条回退读的是整次提交的补丁，nonUtf8 也就成了"整份补丁里有没有坏字节"。
+            // 若同一次提交还改了另一个 GBK 文件，本身是合法 UTF-8 的目标文件会被连带标成 nonUtf8，
+            // 界面上只是多一条黄色提示，文本显示不受影响。要精确到单文件得按 diff 分段切原始字节，
+            // 而这条路径只在非 ASCII 路径没命中分段时才会走到，暂不为此增加解码复杂度。
+            decoded = readPatch(repo, buildDiffArgs(commitHash, change, options, false), token);
         }
-        return GitDiffParser.parse(change, stdout);
+        return GitDiffParser.parse(change, decoded.text(), options.ignoreWhitespace(), decoded.nonUtf8());
     }
 
-    private static List<String> buildDiffArgs(String commitHash, FileChange change, boolean includePaths) {
-        List<String> args = new ArrayList<>(SHOW_DIFF_OPTIONS.size() + 5);
+    /** 读一次补丁，保留原始字节以判断编码（§2.2.4 ④）。 */
+    private GitTextDecoder.Decoded readPatch(Path repo, List<String> args, CancellationToken token)
+            throws GitException {
+        GitResult<byte[]> result = runner.runBytes(repo, GitCommand.of("show", args), token).requireSuccess();
+        return GitTextDecoder.decodeUtf8(result.stdout());
+    }
+
+    private static List<String> buildDiffArgs(String commitHash, FileChange change, DiffOptions options,
+                                              boolean includePaths) {
+        List<String> args = new ArrayList<>(SHOW_DIFF_OPTIONS.size() + 8);
         args.add(commitHash);
         args.addAll(SHOW_DIFF_OPTIONS);
         if (change.changeType() == ChangeType.C) {
             args.add("-C");
         }
+        if (options.ignoreWhitespace()) {
+            // 写成完整形式，和 -w 等价，但读代码时不必再查文档
+            args.add("--ignore-all-space");
+        }
+        args.add("-U" + options.contextLines());
         args.add("--");
         if (includePaths) {
             if (change.oldPath() != null) {
