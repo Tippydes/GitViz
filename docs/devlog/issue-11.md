@@ -69,3 +69,30 @@
 ### 自动化测试（TDD）
 - 新增 [StatsChartFormatTest.java](../../src/test/java/edu/pbl/gitviz/ui/StatsChartFormatTest.java)：4 个用例覆盖数字与文件变更文案、整数 Y 轴留白刻度、日/周/月轴标签与悬停文案、X 轴标签步长稀释。
 - 运行 `.\mvnw.cmd test -Dtest=StatsChartFormatTest`：全部 86 个主类（含 `StatsView`）与 48 个测试类零警告编译通过，4 个用例全部通过。
+
+---
+
+## 小任务 4：工作区导航集成、快捷键、设计文档同步与全量验证
+
+### 完成内容
+1. **筛选结果共享与重置入口（`HistoryView`）**
+   - 更新 [HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java)：新增不可变快照 `FilterResult(criteria, commits)` 与 `filterResultProperty()`，让 P3 与 P4 共用同一次 `CommitFilter.matching(...)` 的结果而无需重复筛选；暴露 `resetFilters()` 供 P4 空状态里的“重置筛选”链接直接复用。
+2. **工作区外壳集成与 F5 子页停留（`WorkspaceView`、`MainWindow`）**
+   - 更新 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)：
+     - 左侧导航新增“贡献统计”按钮（`Ctrl+2`），在工作区 `contentHost` 中实现 P3 / P4 原地切换而不重读仓库（T07）；
+     - 在内存中跟踪当前活跃子页 `ActiveTab`：打开新仓库（`resetFilters = true`）时回到 P3 并清除旧的手动粒度选择；按 `F5` 刷新（`resetFilters = false`）时停留在当前子页（P4 刷新仍留 P4）并保留手动粒度；
+     - 仅在 P4 可见时刷新图表与计算统计，隐藏期间标记脏状态并在切入 P4 时立即按最新筛选与时区更新；
+     - 状态栏在 P4 下显示“共 X 条提交 · 统计范围内 Y 条 · Z 位作者”与“F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计”，并在 P4 下屏蔽 `Ctrl+F`（仅 P3 聚焦筛选框）。
+   - 更新 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java)：注册 `Ctrl+2` 全局快捷键切换到贡献统计页。
+3. **设计文档同步（`system-design.md`）**
+   - 更新 [system-design.md](../design/system-design.md) §2.2.3 与 §2.3.1 表 4 T22，补齐已确认的时间跨度口径（优先筛选起止、含首尾日历日）、“其他”按总数参与降序及同名消歧、粒度切换自动恢复规则、合并提交排除文件变更、空状态表现与 `F5` 子页停留规则。
+
+### 全量测试与验证
+- 运行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`）：86 个主类与 48 个测试类零警告编译通过，**342 个测试全部通过（0 失败，0 错误，0 跳过）**。
+- 需要人工走查（JavaFX 界面按项目约定不写无头测试）：
+  1. 打开仓库后点击左侧“贡献统计”或按 `Ctrl+2` 进入 P4（再按 `Ctrl+1` 返回 P3），确认不重新读取仓库；
+  2. 在 P3 修改作者、时间范围、关键词或勾选“包含合并提交”，切到 P4 核对①统计范围、②概览卡片数字与“涉及 N 个变更文件”和 P3 一致；
+  3. 在 P4 验证③柱状图按提交数降序、悬停显示次数和占比；打开超 10 位作者的仓库确认合并为“其他”并按合计提交数排位；检查重名不同邮箱的标签消歧；
+  4. 在 P4 验证④折线图自动粒度（14 天内按日、180 天内按周、更长按月）、手动切换“日 / 周 / 月”生效、空档补 0，以及修改筛选日期范围后自动恢复默认粒度；
+  5. 在 P4 按 `F5` 刷新确认仍停留在 P4 且手动粒度保留；把窗口缩小到最小尺寸（960×640）确认概览卡片与图表网格转为上下排列、无水平滚动条；
+  6. 确认空仓库与筛选为空时保留范围条、全 0 卡片与口径说明，图表区显示空状态提示及“重置筛选”链接；悬停或点击“作者口径说明 (?)”检查 `.mailmap` 说明。

@@ -58,6 +58,8 @@ public final class HistoryView extends VBox {
     private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
+    private final ReadOnlyObjectWrapper<FilterResult> filterResult =
+            new ReadOnlyObjectWrapper<>(new FilterResult(FilterCriteria.all(), List.of()));
     /** 每显示一次会话就 +1，让 {@link #criteria} 失效：跨天后按 F5，相对范围要按新的"今天"重算。 */
     private final ReadOnlyIntegerWrapper sessionGeneration = new ReadOnlyIntegerWrapper();
 
@@ -154,6 +156,16 @@ public final class HistoryView extends VBox {
         return visibleCount.getReadOnlyProperty();
     }
 
+    /** 最近一次筛选生效后的不可变结果快照，供工作区与 P4 统计页共享。 */
+    public javafx.beans.property.ReadOnlyObjectProperty<FilterResult> filterResultProperty() {
+        return filterResult.getReadOnlyProperty();
+    }
+
+    /** 恢复全部筛选条件（供 P4 空状态里的"重置筛选"调用）。 */
+    public void resetFilters() {
+        filterBar.resetFilters();
+    }
+
     /** Ctrl+F：把光标移到筛选栏的关键词框（§2.2.2 ③）。 */
     public void focusKeyword() {
         filterBar.focusKeyword();
@@ -189,11 +201,13 @@ public final class HistoryView extends VBox {
     }
 
     private void applyFilter() {
-        List<CommitRecord> visible = CommitFilter.matching(allCommits, criteria.get(), timeDisplay.getValue());
+        FilterCriteria activeCriteria = criteria.get();
+        List<CommitRecord> visible = CommitFilter.matching(allCommits, activeCriteria, timeDisplay.getValue());
         table.setItems(FXCollections.observableArrayList(visible));
         visibleCount.set(visible.size());
         summaryLabel.setText("显示 " + visible.size() + " / " + allCommits.size() + " 条");
         updatePlaceholder(visible);
+        filterResult.set(new FilterResult(activeCriteria, visible));
     }
 
     /** 三种空状态：整个仓库没有提交、当前条件筛不出结果、其余情况（理论上不会出现）。 */
@@ -352,6 +366,14 @@ public final class HistoryView extends VBox {
                 deletions.setText("−" + commit.deletions());
                 setGraphic(box);
             }
+        }
+    }
+
+    /** 一次筛选生效后的条件与提交快照，供 P3 与 P4 共享同一份数据。 */
+    public record FilterResult(FilterCriteria criteria, List<CommitRecord> commits) {
+        public FilterResult {
+            Objects.requireNonNull(criteria, "criteria");
+            commits = List.copyOf(commits);
         }
     }
 }
