@@ -1,14 +1,17 @@
 package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.persistence.CacheStore;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.GitService;
 
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 仓库登记簿（服务层）：repositories.json 的读写门面与“最近打开的仓库”规则。
@@ -24,23 +27,55 @@ public final class RepositoryRegistry implements AutoCloseable {
     private final PersistenceService persistence;
     private final boolean ownsPersistence;
     private final RepositoryStore store;
+    private final CacheStore cache;
 
-    private RepositoryRegistry(PersistenceService persistence, boolean ownsPersistence, RepositoryStore store) {
+    private RepositoryRegistry(PersistenceService persistence, boolean ownsPersistence, RepositoryStore store,
+                               CacheStore cache) {
         this.persistence = Objects.requireNonNull(persistence, "persistence");
         this.ownsPersistence = ownsPersistence;
         this.store = Objects.requireNonNull(store, "store");
+        this.cache = Objects.requireNonNull(cache, "cache");
     }
 
-    /** 在共享的 {@link PersistenceService} 上打开仓库登记簿；关闭登记簿时不会关闭共享的生命周期。 */
+    /**
+     * 在共享的 {@link PersistenceService} 上打开仓库登记簿；关闭登记簿时不会关闭共享的生命周期。
+     *
+     * <p>顺带清理没有对应仓库记录的缓存目录（§3.6①）：只列目录名，不读缓存内容，
+     * 所以启动时间不随仓库数量增长。
+     */
     public static RepositoryRegistry open(PersistenceService persistence) {
         Objects.requireNonNull(persistence, "persistence");
-        return new RepositoryRegistry(persistence, false, RepositoryStore.load(persistence.runtime()));
+        return open(persistence, false, RepositoryStore.load(persistence.runtime()));
     }
 
     /** 独立打开（供单测使用）：内部创建并管理自己的 {@link PersistenceService}，关闭时一并释放锁与写线程。 */
     public static RepositoryRegistry open(Path dataRoot, Clock clock) throws AppAlreadyRunningException {
         PersistenceService persistence = PersistenceService.open(dataRoot, clock);
-        return new RepositoryRegistry(persistence, true, RepositoryStore.load(persistence.runtime()));
+        return open(persistence, true, RepositoryStore.load(persistence.runtime()));
+    }
+
+    private static RepositoryRegistry open(PersistenceService persistence, boolean ownsPersistence,
+                                           RepositoryStore store) {
+        CacheStore cache = persistence.runtime().newCacheStore();
+        RepositoryRegistry registry = new RepositoryRegistry(persistence, ownsPersistence, store, cache);
+        registry.deleteOrphanedCaches();
+        return registry;
+    }
+
+    /**
+     * 启动时清理残留的缓存目录（§3.6①）：写缓存和写 repositories.json 之间崩溃、或仓库记录被手工删掉时，
+     * 会留下没有记录指向的 {@code cache/{repoId}}。
+     */
+    private void deleteOrphanedCaches() {
+        if (persistence.isReadOnly()) {
+            // 只读模式不写盘，也就不删任何东西
+            return;
+        }
+        Set<String> liveRepoIds = new HashSet<>();
+        for (RepositoryRecord record : store.records()) {
+            liveRepoIds.add(record.repoId());
+        }
+        cache.deleteOrphanedCaches(liveRepoIds);
     }
 
     /** 数据目录位置，用于 P1 底部显示（§2.2.1 ⑤）。 */
@@ -48,9 +83,14 @@ public final class RepositoryRegistry implements AutoCloseable {
         return persistence.dataDirectory();
     }
 
-    /** 组装"打开仓库"流程；只有服务层同时知道存储与 git，界面层不必接触持久化层。 */
+    /** 组装"打开仓库"流程；只有服务层同时知道存储、缓存与 git，界面层不必接触持久化层。 */
     public RepositoryLoader newLoader(GitService git) {
-        return new RepositoryLoader(git, store);
+        return new RepositoryLoader(git, store, cache);
+    }
+
+    /** 分析缓存；只有服务层与持久化层内部使用（#19 的缓存开关与占用统计从这里接）。 */
+    CacheStore cache() {
+        return cache;
     }
 
     /** 全部记录（含已归档的）。测试与同包内的规则计算使用。 */

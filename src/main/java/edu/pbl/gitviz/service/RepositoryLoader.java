@@ -4,6 +4,8 @@ import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.persistence.CacheCorruptedException;
+import edu.pbl.gitviz.persistence.CacheStore;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
@@ -24,12 +26,13 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * "打开仓库"流程（§2.3.2）：校验路径 → 校验 Git 环境 → 定位并规范化根目录 → 判断有没有提交 →
- * 数出提交总数 → 读全部提交并排序 → 准备仓库记录与会话。缓存由 #13 加入。
+ * 检查缓存 → 读取提交（命中时读缓存，否则读 git log）→ 写缓存 → 准备仓库记录与会话。
  *
  * <p>每一步的开始和每条提交的读取都通过 {@link LoadListener} 报给界面（P2 的步骤清单，§2.2.6(a)）；
- * 取消通过 {@link CancellationToken} 传给每一条 git 命令，正在运行的子进程会被终止。
+ * 取消通过 {@link CancellationToken} 传给每一条 git 命令与缓存写入，正在运行的子进程会被终止，
+ * 写了一半的缓存文件会被删除。
  *
- * <p>直接依赖持久化层的 {@link RepositoryStore}（同属下层，符合 §1.3 单向依赖），
+ * <p>直接依赖持久化层的 {@link RepositoryStore} 与 {@link CacheStore}（同属下层，符合 §1.3 单向依赖），
  * 由 {@link RepositoryRegistry#newLoader} 组装；记录只由界面层在校验成功后提交
  * （{@link RepositoryRegistry#recordOpened}），所以失败或取消不会留下任何记录。本类在后台线程调用，不接触任何界面对象。
  */
@@ -37,7 +40,7 @@ public final class RepositoryLoader {
 
     /**
      * 作者时间倒序。时间未知的提交排在最后。时间相同（或都未知）时返回 0，由 {@link List#sort} 的稳定排序
-     * 保持 git log 的原有顺序。
+     * 保持 git log 的原有顺序。缓存路径与 git log 路径都用它，两条路径的结果因此完全一致。
      */
     public static final Comparator<CommitRecord> NEWEST_FIRST = (a, b) -> {
         Optional<AuthorTime> ta = a.authorTime();
@@ -56,10 +59,12 @@ public final class RepositoryLoader {
 
     private final GitService git;
     private final RepositoryStore store;
+    private final CacheStore cache;
 
-    RepositoryLoader(GitService git, RepositoryStore store) {
+    RepositoryLoader(GitService git, RepositoryStore store, CacheStore cache) {
         this.git = Objects.requireNonNull(git, "git");
         this.store = Objects.requireNonNull(store, "store");
+        this.cache = cache;
     }
 
     /** {@link #load(Path, CancellationToken)} 的不可取消版本。 */
@@ -109,38 +114,124 @@ public final class RepositoryLoader {
         Path path = repoPath.toAbsolutePath().normalize();
 
         listener.onProgress(LoadProgress.starting(LoadStep.VALIDATE));
-        validatePathAndGit(path, token);
+        GitEnvironment environment = validatePathAndGit(path, token);
 
         listener.onProgress(LoadProgress.starting(LoadStep.LOCATE_ROOT));
         Path root = locateRoot(path, token);
 
-        listener.onProgress(LoadProgress.starting(LoadStep.READ_COMMITS));
         try {
             if (!git.hasCommits(root, token)) {
-                // 新建的空仓库不是错误：进入 P3 并显示空状态（§2.2.2 空状态、§2.3.2①）
+                // 新建的空仓库不是错误：进入 P3 并显示空状态（§2.2.2 空状态、§2.3.2①）。
+                // 空仓库没有 HEAD，也就没有缓存目录（§3.4.6：commitCount ≥ 1）
+                listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK, "空仓库不建缓存"));
+                listener.onProgress(LoadProgress.conclusion(LoadStep.READ_COMMITS, "还没有任何提交"));
                 RepositoryRecord record = prepareRecord(root, null, 0, countsAsOpen);
                 return RepositorySession.empty(root, record);
             }
             // 读取 HEAD，再按 HEAD 的哈希读取提交。两次读取锁定在同一个提交上：读取期间即使有人提交或切换分支，
             // 会话里的 HEAD 与提交列表也一致。
             HeadInfo head = git.readHead(root, token);
-            // 总数事先数出来，进度才有分母（§2.2.6(a)）。这里用同一个哈希，保证分母与下面读到的条数一致。
-            long total = git.countCommits(root, head.hash(), token);
-            listener.onProgress(LoadProgress.counting(LoadStep.READ_COMMITS, total));
 
-            AtomicLong read = new AtomicLong();
-            GitService.LogResult log = git.readLogWithWarnings(root, head.hash(),
-                    commit -> listener.onProgress(
-                            new LoadProgress(LoadStep.READ_COMMITS, read.incrementAndGet(), total)),
-                    token);
-            List<CommitRecord> commits = new ArrayList<>(log.commits());
-            commits.sort(NEWEST_FIRST);
+            listener.onProgress(LoadProgress.starting(LoadStep.CACHE_CHECK));
+            CacheStore.Lookup lookup = inspectCache(root, head);
+            // 结论即时写进 P2 的步骤行：用户要知道这次为什么快或慢（§2.2.6(a)）
+            listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK, lookup.conclusion()));
+
+            List<CommitRecord> commits = null;
+            List<String> warnings = List.of();
+            boolean corrupt = false;
+            if (lookup.isHit()) {
+                try {
+                    commits = cache.read(lookup.meta().repoId());
+                    listener.onProgress(new LoadProgress(LoadStep.READ_COMMITS, commits.size(), commits.size(),
+                            "来自缓存"));
+                } catch (CacheCorruptedException e) {
+                    // 行数不符、孤儿行、内容被改坏：缓存可以从 Git 重建，直接丢弃（§3.7 表 18）
+                    corrupt = true;
+                    listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK, "缓存损坏，重新读取"));
+                }
+            }
+            if (commits == null) {
+                listener.onProgress(LoadProgress.starting(LoadStep.READ_COMMITS));
+                // 总数事先数出来，进度才有分母（§2.2.6(a)）。这里用同一个哈希，保证分母与下面读到的条数一致。
+                long total = git.countCommits(root, head.hash(), token);
+                listener.onProgress(LoadProgress.counting(LoadStep.READ_COMMITS, total));
+
+                AtomicLong read = new AtomicLong();
+                GitService.LogResult log = git.readLogWithWarnings(root, head.hash(),
+                        commit -> listener.onProgress(
+                                new LoadProgress(LoadStep.READ_COMMITS, read.incrementAndGet(), total)),
+                        token);
+                commits = new ArrayList<>(log.commits());
+                warnings = log.warnings();
+            }
+            // 缓存读出来的行按文件顺序（新到旧）排列，git log 也是；统一排一次，两条路径的结果才严格一致
+            commits = sortedByAuthorTime(commits);
+
             String rootHash = rootCommitHash(commits);
             RepositoryRecord record = prepareRecord(root, rootHash, commits.size(), countsAsOpen);
-            return new RepositorySession(root, head, commits, log.warnings(), record);
+
+            listener.onProgress(LoadProgress.starting(LoadStep.WRITE_CACHE));
+            CacheStatus status = updateCache(record, head, environment, commits, lookup, corrupt, token);
+            return new RepositorySession(root, head, commits, warnings, record, status);
         } catch (GitException e) {
             throw OpenFailure.from(e, root);
         }
+    }
+
+    /**
+     * 缓存判定（§2.3.2②）。缓存目录以 repoId 命名，而记录要等读完提交（提交数是记录的一部分）才算得出来；
+     * 不过两者反过来是确定的：第一次打开时还没有记录，也就不可能有缓存目录，所以先按路径查记录，
+     * 查不到就直接全量构建。
+     */
+    private CacheStore.Lookup inspectCache(Path root, HeadInfo head) {
+        if (cache == null) {
+            return CacheStore.Lookup.notAvailable();
+        }
+        return store.findByPath(root)
+                .map(record -> cache.inspect(record.repoId(), head.hash()))
+                .orElseGet(CacheStore.Lookup::notAvailable);
+    }
+
+    /**
+     * 写缓存（§2.3.2②）。命中时不重写；读取失败重建后写入；写失败不影响本次打开，只在状态栏提示
+     * （§3.7 表 18）。写缓存期间取消同样不是错误：删掉 {@code .tmp}、不写 {@code meta.json}，
+     * 也不写 repositories.json。
+     */
+    private CacheStatus updateCache(RepositoryRecord record, HeadInfo head, GitEnvironment environment,
+                                    List<CommitRecord> commits, CacheStore.Lookup lookup, boolean corrupt,
+                                    CancellationToken token) throws OpenFailure {
+        if (cache == null || !cache.isEnabled()) {
+            return CacheStatus.disabled();
+        }
+        // 命中但读取报损坏（行数不符、孤儿行……）：这次的数据是重新解析 git log 得来的，
+        // 缓存也必须就地重建成一份好的，否则每次打开都要重复失败
+        if (lookup.isHit() && !corrupt) {
+            return CacheStatus.hit(lookup.meta().builtAt());
+        }
+        CacheStore.WriteOutcome outcome = cache.write(
+                new CacheStore.BuildRequest(record.repoId(), head.ref(), head.hash(),
+                        environment.version().toString(), commits),
+                token::isCancelled);
+        return switch (outcome) {
+            case WRITTEN -> corrupt ? CacheStatus.rebuilt() : CacheStatus.built();
+            case CANCELLED -> throw cancelled(record.repoPath());
+            case FAILED -> CacheStatus.writeFailed();
+            case SKIPPED -> CacheStatus.skipped();
+        };
+    }
+
+    /** 写缓存期间被取消：不是错误，界面据此回到发起页面、不弹 P9（§2.3.2"取消"）。 */
+    private static OpenFailure cancelled(Path root) {
+        LoadCancelled cause = new LoadCancelled();
+        return OpenFailure.of(ErrorInfo.from(cause, root), cause);
+    }
+
+    /** 统一排序。缓存读出的列表不可变，先复制一份再排。 */
+    private static List<CommitRecord> sortedByAuthorTime(List<CommitRecord> commits) {
+        List<CommitRecord> sorted = new ArrayList<>(commits);
+        sorted.sort(NEWEST_FIRST);
+        return sorted;
     }
 
     private RepositoryRecord prepareRecord(Path root, String rootCommitHash, int commitCount, boolean countsAsOpen) {
@@ -149,11 +240,11 @@ public final class RepositoryLoader {
                 : store.prepareRefresh(root, rootCommitHash, commitCount);
     }
 
-    /** 校验链的前两步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31。 */
-    private void validatePathAndGit(Path path, CancellationToken token) throws OpenFailure {
+    /** 校验链的前两步：路径存在且是文件夹；Git 可执行且版本 ≥ 2.31。返回的环境写入缓存 meta.json。 */
+    private GitEnvironment validatePathAndGit(Path path, CancellationToken token) throws OpenFailure {
         requireDirectory(path);
         // 版本检测不需要仓库路径，但照样要能取消：PATH 上是网络盘或包装脚本时，--version 也可能卡住
-        requireSupportedGit(path, token);
+        return requireSupportedGit(path, token);
     }
 
     /** 校验链的第三步：定位并规范化仓库根目录（T02 允许用户选仓库中的任意子目录）。 */
@@ -186,7 +277,7 @@ public final class RepositoryLoader {
         }
     }
 
-    private void requireSupportedGit(Path path, CancellationToken token) throws OpenFailure {
+    private GitEnvironment requireSupportedGit(Path path, CancellationToken token) throws OpenFailure {
         GitEnvironment environment;
         try {
             environment = git.environment(token);
@@ -202,6 +293,7 @@ public final class RepositoryLoader {
         if (!environment.isSupported()) {
             throw OpenFailure.of(ErrorInfo.gitTooOld(environment.version(), path));
         }
+        return environment;
     }
 
     /**

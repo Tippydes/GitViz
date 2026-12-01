@@ -39,6 +39,8 @@ final class LoadingDialog {
     private final Runnable onCancel;
     private final List<Label> markers = new ArrayList<>();
     private final List<Label> texts = new ArrayList<>();
+    /** 每一步完成时的文字（含"检查缓存"的结论），打勾后继续显示。 */
+    private final String[] concluded = new String[LoadStep.values().length];
     /** 已经因为结束或取消而关闭：此后用户再操作（按 Esc、点 X）都不再重复处理。 */
     private boolean closing;
 
@@ -138,7 +140,7 @@ final class LoadingDialog {
         return box;
     }
 
-    /** 画步骤清单：这一步之前的都已完成，当前这一步用 Task 的说明文字（含实时数字）。 */
+    /** 画步骤清单：这一步之前的都已完成，当前这一步用 Task 的说明文字（含实时数字与结论）。 */
     private void render(LoadProgress progress) {
         for (LoadStep step : LoadStep.values()) {
             int index = step.ordinal();
@@ -153,7 +155,13 @@ final class LoadingDialog {
 
             if (active) {
                 String message = task.getMessage();
-                text.setText(message == null || message.isBlank() ? LoadTask.describe(progress) : message);
+                String shown = message == null || message.isBlank() ? LoadTask.describe(progress) : message;
+                text.setText(shown);
+                // 记住完成时的文字：检查缓存的结论（命中 / 需要重建）要留在这行里，
+                // 否则这一步打勾之后文字又变回"检查缓存"，用户就看不到结论了（§2.2.6(a)）
+                concluded[index] = shown;
+            } else if (done && concluded[index] != null) {
+                text.setText(concluded[index]);
             } else {
                 text.setText(LoadTask.label(step));
             }

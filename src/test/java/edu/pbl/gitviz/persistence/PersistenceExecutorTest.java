@@ -5,12 +5,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PersistenceExecutorTest {
@@ -95,5 +99,42 @@ class PersistenceExecutorTest {
         executor = null;
 
         assertEquals("退出前排队的内容", Files.readString(target, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aJobRunsOnTheWriteThreadAndItsFutureCompletesAfterwards() throws Exception {
+        executor = new PersistenceExecutor();
+        Path target = temp.resolve("cache/commits.csv");
+
+        CompletableFuture<Void> done = executor.submitJob(() -> {
+            try {
+                Files.createDirectories(target.getParent());
+                Files.writeString(target, "hash\n", StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        done.join();
+
+        // 缓存的 CSV 由写线程流式写出（§3.6），调用方等 future 完成就能保证"缓存写完才写仓库记录"
+        assertEquals("hash\n", Files.readString(target, StandardCharsets.UTF_8));
+        assertTrue(executor.isIdle());
+    }
+
+    @Test
+    void aFailingJobIsReportedToItsCallerAndDoesNotStopLaterWrites() throws Exception {
+        executor = new PersistenceExecutor();
+        Path target = temp.resolve("repositories.json");
+
+        CompletableFuture<Void> failed = executor.submitJob(() -> {
+            throw new IllegalStateException("写缓存失败");
+        });
+
+        ExecutionException error = assertThrows(ExecutionException.class, failed::get);
+        assertEquals("写缓存失败", error.getCause().getMessage());
+
+        executor.submit(target, "后面的写入仍然要成功");
+        assertTrue(executor.awaitIdle(TIMEOUT));
+        assertEquals("后面的写入仍然要成功", Files.readString(target, StandardCharsets.UTF_8));
     }
 }

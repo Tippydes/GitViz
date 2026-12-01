@@ -28,19 +28,21 @@ public final class RepositorySession {
     private final List<Authors.Summary> authors;
     private final List<String> warnings;
     private final RepositoryRecord record;
+    private final CacheStatus cacheStatus;
 
     /**
-     * @param commits  已按显示顺序（作者时间倒序）排好的提交
-     * @param warnings 读取过程中 git 给出的提示，面向用户（例如重命名检测被跳过）
-     * @param record   这次打开对应的仓库记录（打开次数已经递增，但尚未写入 repositories.json）
+     * @param commits     已按显示顺序（作者时间倒序）排好的提交
+     * @param warnings    读取过程中 git 给出的提示，面向用户（例如重命名检测被跳过）
+     * @param record      这次打开对应的仓库记录（打开次数已经递增，但尚未写入 repositories.json）
+     * @param cacheStatus 数据是从缓存读的还是重新读取的，以及缓存写入是否成功（§2.2.2⑦）
      */
     public RepositorySession(Path repoRoot, HeadInfo head, List<CommitRecord> commits, List<String> warnings,
-                             RepositoryRecord record) {
-        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record);
+                             RepositoryRecord record, CacheStatus cacheStatus) {
+        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus);
     }
 
     private RepositorySession(Path repoRoot, Optional<HeadInfo> head, List<CommitRecord> commits,
-                              List<String> warnings, RepositoryRecord record) {
+                              List<String> warnings, RepositoryRecord record, CacheStatus cacheStatus) {
         this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot");
         this.head = head.orElse(null);
         this.commits = List.copyOf(commits);
@@ -54,6 +56,7 @@ public final class RepositorySession {
         this.authors = List.copyOf(Authors.summarize(this.commits));
         this.warnings = List.copyOf(warnings);
         this.record = Objects.requireNonNull(record, "record");
+        this.cacheStatus = Objects.requireNonNull(cacheStatus, "cacheStatus");
     }
 
     /** 这次打开对应的仓库记录；界面层在校验成功后把它交给 {@link RepositoryRegistry} 写盘。 */
@@ -63,10 +66,15 @@ public final class RepositorySession {
 
     /**
      * 还没有任何提交的仓库（§2.3.2①）：新建的仓库没有 HEAD，许多 git 命令都会失败，
-     * 所以不读取提交，直接构建一个空会话，由 P3 显示空状态。
+     * 所以不读取提交，直接构建一个空会话，由 P3 显示空状态。空仓库不建缓存（§3.4.6）。
      */
     public static RepositorySession empty(Path repoRoot, RepositoryRecord record) {
-        return new RepositorySession(repoRoot, Optional.empty(), List.of(), List.of(), record);
+        return new RepositorySession(repoRoot, Optional.empty(), List.of(), List.of(), record, CacheStatus.none());
+    }
+
+    /** 这次打开的数据是从缓存读的还是重新读取的，以及缓存是否写成功（§2.2.2⑦ 状态栏）。 */
+    public CacheStatus cacheStatus() {
+        return cacheStatus;
     }
 
     /** 读取过程中的提示，没有时为空列表。 */

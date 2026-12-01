@@ -2,7 +2,7 @@
 
 帮助 Git 初学者看懂本地仓库的提交历史：提交列表与时间线、贡献统计图表、提交差异。第 9 组 PBL 课程项目，Java + JavaFX + Maven。程序只读取仓库，不会修改仓库内容。
 
-> 开发中。目前可以输入仓库路径或从"最近打开的仓库"列表打开仓库，读取全部提交并在提交历史页按作者、时间与关键词筛选；打开过的仓库记录保存在 `~/.gitviz/repositories.json`，重启后仍可双击打开，工作区工具栏的仓库下拉框也能直接切换。进度见 [Issues](https://github.com/Tippydes/GitViz/issues)。
+> 开发中。目前可以输入仓库路径或从"最近打开的仓库"列表打开仓库，读取全部提交并在提交历史页按作者、时间与关键词筛选；提交元数据在首次打开时写入 `~/.gitviz/cache/{repoId}/` 下的 CSV 缓存，再次打开同一仓库直接读缓存，状态栏显示这次是全量构建、缓存命中还是"缓存损坏，已重新构建"。打开过的仓库记录保存在 `~/.gitviz/repositories.json`，重启后仍可双击打开，工作区工具栏的仓库下拉框也能直接切换。缓存可以随时删除（`~/.gitviz/cache/`），Git 仓库始终是唯一的数据来源。进度见 [Issues](https://github.com/Tippydes/GitViz/issues)。
 
 ![提交历史页](docs/screenshots/p3-history.png)
 
@@ -41,10 +41,10 @@ macOS、Linux 或 Git Bash：
 src/main/java/edu/pbl/gitviz/
 ├── common/       与层无关的小工具（Platform：运行平台判断）
 ├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo、RepositoryRecord）
-├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、TimeDisplay、RecentRepos、FilterState）
+├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、CacheStatus、TimeDisplay、RecentRepos、FilterState）
 │   ├── 筛选      CommitFilter 按条件逐条判断、Authors 汇总作者、DateRange 时间范围
 │   └── git/      只读调用 git：GitCommand 白名单、GitRunner 进程管理、GitLogParser、GitService
-├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore）
+├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore、CacheStore、CacheMeta）
 └── ui/           界面层（MainWindow、WelcomeView = P1、WorkspaceView、HistoryView = P3、FilterBar 筛选栏）
 src/test/java/edu/pbl/gitviz/testutil/   临时目录里的测试仓库（TestRepo）与数据目录（TestDataDirectory）
 ```

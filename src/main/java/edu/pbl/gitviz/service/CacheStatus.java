@@ -1,0 +1,86 @@
+package edu.pbl.gitviz.service;
+
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.Objects;
+
+/**
+ * 这次打开的数据是从哪来的（§2.2.2⑦ 状态栏、§2.2.6(a) P2 的"检查缓存"）。
+ *
+ * <p>界面只负责把它显示出来，判断都在服务层完成：状态栏不必知道"命中""重建""写失败"分别怎么来的。
+ *
+ * @param kind    结论
+ * @param builtAt 命中时缓存当初的构建时间，用于"已从本地缓存加载（构建于 …）"；其余情况为 null
+ */
+public record CacheStatus(Kind kind, OffsetDateTime builtAt) {
+
+    /** 状态栏的写法与含义。 */
+    public enum Kind {
+        /** 空仓库：不建缓存，状态栏不显示缓存信息。 */
+        NONE,
+        /** 缓存被关闭（开关由 #19 接入）。 */
+        DISABLED,
+        /** 命中：直接读了本地缓存，没有解析 git log。 */
+        HIT,
+        /** 没有可用的缓存，本次读取了全部提交并写入了缓存。 */
+        FULL_BUILD,
+        /** 缓存校验不通过（行数不符、孤儿行等），已丢弃并重新构建。 */
+        REBUILT_CORRUPT,
+        /** 读取正常，但缓存没写成功；数据已在内存中，本次打开不受影响（§3.7 表 18）。 */
+        WRITE_FAILED,
+        /** 没有写缓存：处于只读模式，或程序正在退出。数据已在内存中。 */
+        SKIPPED
+    }
+
+    private static final DateTimeFormatter BUILT_AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT);
+
+    public CacheStatus {
+        Objects.requireNonNull(kind, "kind");
+        if (kind == Kind.HIT && builtAt == null) {
+            throw new IllegalArgumentException("缓存命中时要带上构建时间");
+        }
+    }
+
+    /** 空仓库：没有缓存，状态栏不显示缓存信息。 */
+    public static CacheStatus none() {
+        return new CacheStatus(Kind.NONE, null);
+    }
+
+    public static CacheStatus disabled() {
+        return new CacheStatus(Kind.DISABLED, null);
+    }
+
+    public static CacheStatus built() {
+        return new CacheStatus(Kind.FULL_BUILD, null);
+    }
+
+    public static CacheStatus rebuilt() {
+        return new CacheStatus(Kind.REBUILT_CORRUPT, null);
+    }
+
+    public static CacheStatus writeFailed() {
+        return new CacheStatus(Kind.WRITE_FAILED, null);
+    }
+
+    public static CacheStatus skipped() {
+        return new CacheStatus(Kind.SKIPPED, null);
+    }
+
+    public static CacheStatus hit(OffsetDateTime builtAt) {
+        return new CacheStatus(Kind.HIT, builtAt);
+    }
+
+    /** 状态栏文字；{@link Kind#NONE} 时为空串，界面据此不显示这一段。 */
+    public String describe() {
+        return switch (kind) {
+            case NONE -> "";
+            case DISABLED -> "未启用缓存";
+            case HIT -> "已从本地缓存加载（构建于 " + builtAt.format(BUILT_AT) + "）";
+            case FULL_BUILD -> "已读取全部提交并写入缓存";
+            case REBUILT_CORRUPT -> "缓存损坏，已重新构建";
+            case WRITE_FAILED -> "未能写入缓存";
+            case SKIPPED -> "未写入缓存";
+        };
+    }
+}

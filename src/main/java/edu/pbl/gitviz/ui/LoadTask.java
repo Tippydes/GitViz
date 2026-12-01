@@ -89,15 +89,21 @@ final class LoadTask extends Task<RepositorySession> {
         return switch (step) {
             case VALIDATE -> "校验路径与 Git 环境";
             case LOCATE_ROOT -> "确认 Git 仓库并定位根目录";
+            case CACHE_CHECK -> "检查缓存";
             case READ_COMMITS -> "读取提交";
+            case WRITE_CACHE -> "写入缓存与仓库记录";
         };
     }
 
-    /** 进行中步骤的文字：读取提交时带上"已读 / 总数"（§2.2.6(a)）。 */
+    /**
+     * 进行中（或刚完成）的步骤那一行：读取提交时带上"已读 / 总数"，有结论的步骤（检查缓存）把结论
+     * 写在括号里——用户要能看出这次为什么快或慢（§2.2.6(a)）。
+     */
     static String describe(LoadProgress progress) {
-        if (progress.step() != LoadStep.READ_COMMITS || !progress.hasTotal()) {
-            return label(progress.step());
+        String text = label(progress.step());
+        if (progress.step() == LoadStep.READ_COMMITS && progress.hasTotal()) {
+            text += " " + progress.done() + " / " + progress.total();
         }
-        return label(progress.step()) + " " + progress.done() + " / " + progress.total();
+        return progress.detail().isEmpty() ? text : text + "（" + progress.detail() + "）";
     }
 }

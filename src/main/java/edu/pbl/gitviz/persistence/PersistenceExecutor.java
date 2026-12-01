@@ -3,10 +3,13 @@ package edu.pbl.gitviz.persistence;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +36,8 @@ public final class PersistenceExecutor implements AutoCloseable {
 
     /** 待写入的快照，按提交顺序保存；同一个文件的旧快照会被新快照替换。 */
     private final Map<Path, String> pending = new LinkedHashMap<>();
+    /** 待执行的任务，按提交顺序执行（例如流式写缓存 CSV，见 {@link #submitJob}）。 */
+    private final Deque<Job> jobs = new ArrayDeque<>();
     private final Object lock = new Object();
 
     private boolean draining;
@@ -74,6 +79,32 @@ public final class PersistenceExecutor implements AutoCloseable {
                 worker.execute(this::drain);
             }
         }
+    }
+
+    /**
+     * 排队执行一个任务，并在写线程上按提交顺序运行。
+     *
+     * <p>用于数据量大、不适合先在内存里拼成整份字符串再交给写线程的写入——分析缓存的两个 CSV
+     * 由写线程流式遍历不可变的提交列表写出（§3.6）。调用方可以等返回的 future 完成，
+     * 以此保证"缓存写完才写 repositories.json"的顺序（§2.3.2②）。
+     *
+     * @return 任务执行完成后完成；任务抛出异常时以该异常异常完成
+     * @throws IllegalStateException 已经 {@link #close}
+     */
+    public CompletableFuture<Void> submitJob(Runnable job) {
+        Objects.requireNonNull(job, "job");
+        CompletableFuture<Void> completion = new CompletableFuture<>();
+        synchronized (lock) {
+            if (closed) {
+                throw new IllegalStateException("持久化线程已关闭，不能再写入");
+            }
+            jobs.addLast(new Job(job, completion));
+            if (!draining) {
+                draining = true;
+                worker.execute(this::drain);
+            }
+        }
+        return completion;
     }
 
     /** 是否还有排队的或正在进行的写入。 */
@@ -147,30 +178,55 @@ public final class PersistenceExecutor implements AutoCloseable {
 
     private void drain() {
         while (true) {
-            Map.Entry<Path, String> next = takeNext();
+            Object next = takeNext();
             if (next == null) {
                 return;
             }
-            try {
-                writer.write(next.getKey(), next.getValue());
-            } catch (IOException e) {
-                onFailure.accept(e);
+            if (next instanceof PendingSnapshot snapshot) {
+                try {
+                    writer.write(snapshot.target(), snapshot.content());
+                } catch (IOException e) {
+                    onFailure.accept(e);
+                }
+            } else {
+                Job job = (Job) next;
+                try {
+                    job.body().run();
+                    job.completion().complete(null);
+                } catch (RuntimeException | Error e) {
+                    // 任务自己的失败只报告给等待它的调用方，写线程继续处理后面的任务
+                    job.completion().completeExceptionally(e);
+                }
             }
         }
     }
 
-    /** 取出下一个快照；没有时把线程状态标记为空闲并唤醒等待者。 */
-    private Map.Entry<Path, String> takeNext() {
+    /**
+     * 取出下一个待办：字符串快照优先（它们都很小，排队等大文件不合适），任务按提交顺序执行；
+     * 两者都空时把线程状态标记为空闲并唤醒等待者。
+     */
+    private Object takeNext() {
         synchronized (lock) {
             Iterator<Map.Entry<Path, String>> iterator = pending.entrySet().iterator();
-            if (!iterator.hasNext()) {
+            if (iterator.hasNext()) {
+                Map.Entry<Path, String> next = iterator.next();
+                iterator.remove();
+                return new PendingSnapshot(next.getKey(), next.getValue());
+            }
+            Job job = jobs.pollFirst();
+            if (job == null) {
                 draining = false;
                 lock.notifyAll();
-                return null;
             }
-            Map.Entry<Path, String> next = iterator.next();
-            iterator.remove();
-            return next;
+            return job;
         }
+    }
+
+    /** 一次排队的整文件写入。 */
+    private record PendingSnapshot(Path target, String content) {
+    }
+
+    /** 一次排队的任务，以及等待它完成的调用方。 */
+    private record Job(Runnable body, CompletableFuture<Void> completion) {
     }
 }
