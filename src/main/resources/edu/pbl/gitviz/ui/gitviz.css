@@ -595,3 +595,28 @@
     -fx-background-color: -gv-row-bg;
     -fx-border-color: -gv-accent transparent -gv-accent transparent;
 }
+
+/* ---------- P3 筛选栏（§2.2.2 ③） ---------- */
+
+.filter-bar {
+    -fx-background-color: -gv-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+}
+
+.filter-bar .combo-box,
+.filter-bar .date-picker,
+.filter-bar .menu-button,
+.filter-bar .check-box,
+.filter-bar .text-field,
+.filter-bar .button {
+    -fx-font-size: 12px;
+}
+
+/* 手输的日期无法解析时标红：保留原值，不悄悄清空范围（FilterBar.DateConverter） */
+.filter-bar .date-picker.date-invalid {
+    -fx-border-color: -gv-deletion;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+}

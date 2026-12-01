@@ -64,8 +64,8 @@
 
 | 层次 | 主要组件 | 职责 |
 | --- | --- | --- |
-| 界面层 <br>（JavaFX） | MainWindow、WelcomeView、WorkspaceView、HistoryView、StatsView、CommitDetailView、BookmarksView 及各对话框 | 页面布局、接收用户输入、绘制图表；只在 JavaFX 应用线程中运行，不直接访问文件和 Git |
-| 服务层 | GitService、RepositoryLoader、RepositoryRegistry、StatsService、DiffService、RepositorySession、FilterState | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；按筛选条件计算统计；按需读取差异；保存当前会话状态；对界面只暴露 `RepositoryRegistry` 来读写仓库记录，界面不直接使用持久化层的类 |
+| 界面层 <br>（JavaFX） | MainWindow、WelcomeView、WorkspaceView、HistoryView、FilterBar、StatsView、CommitDetailView、BookmarksView 及各对话框 | 页面布局、接收用户输入、绘制图表；只在 JavaFX 应用线程中运行，不直接访问文件和 Git |
+| 服务层 | GitService、RepositoryLoader、RepositoryRegistry、StatsService、DiffService、RepositorySession、FilterState、CommitFilter、Authors | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；按筛选条件计算统计；按需读取差异；保存当前会话状态；对界面只暴露 `RepositoryRegistry` 来读写仓库记录，界面不直接使用持久化层的类 |
 | 持久化层 | SettingsStore、RepositoryStore、PresetStore、BookmarkStore、AnalysisCache、PersistenceExecutor | 读写 ~/.gitviz 下的 JSON 与 CSV 文件；加载时校验与修复；备份与原子写入；由单线程执行器排队写盘 |
 | 外部依赖 | Git 命令行（≥ 2.31）、本地文件系统 | 提供提交数据；保存程序数据 |
 
@@ -139,7 +139,8 @@
 **③ 筛选栏**：包括作者（多选下拉框，每位作者后显示其提交数）、时间范围（全部 / 近 7 天 / 近 30 天 / 近 90 天 / 自定义）、起止日期（只在选择“自定义”时可编辑，其余情况只读地显示换算后的日期，例如图中“近 30 天”显示为 2026-10-03 ~ 2026-11-02）、“包含合并提交”复选框、关键词、“重置”，以及筛选方案下拉框和“保存方案…”按钮。筛选规则如下：
 
 - 不同条件之间是“且”的关系，作者多选时作者之间是“或”的关系；作者列表为空表示全部作者。
-- 日期按显示时区换算，起止日期都包含在内，即从起始日 00:00:00 到结束日 23:59:59。“近 30 天”等相对范围在应用时以当天为基准重新计算。
+- 日期按显示时区换算，起止日期都包含在内，即从起始日 00:00:00 到结束日 23:59:59。“近 30 天”等相对范围在应用时以当天为基准重新计算，所以窗口开着跨过午夜后按 F5，范围会跟着后移。
+- 起止日期互相约束：结束日不早于起始日。用户把某一端改到另一端之外时，另一端自动跟过去，界面显示的日期与实际筛选的范围始终一致。
 - 关键词不区分大小写，匹配提交说明，或在输入 4 位以上十六进制字符时匹配哈希前缀。
 - 关键词输入后延迟 300 毫秒生效，避免每输入一个字都重新筛选；其余条件修改后立即生效。
 - 筛选完全在内存中进行，不调用 Git：数据已在打开仓库时全部载入，预计对上万条提交逐条判断也只需数毫秒。
