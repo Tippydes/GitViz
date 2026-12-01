@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Objects;
+import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -63,6 +64,24 @@ public final class JsonFieldReader {
             return OptionalInt.of(new BigDecimal(primitive.getAsString()).intValueExact());
         } catch (ArithmeticException | NumberFormatException e) {
             return OptionalInt.empty();
+        }
+    }
+
+    /** 读取严格有限浮点数（必须是 JSON 数字且非 NaN/Infinity）；不满足时返回空。 */
+    public static OptionalDouble readStrictDouble(JsonObject obj, String key) {
+        JsonElement el = obj.get(key);
+        if (el == null || !el.isJsonPrimitive()) {
+            return OptionalDouble.empty();
+        }
+        JsonPrimitive primitive = el.getAsJsonPrimitive();
+        if (!primitive.isNumber()) {
+            return OptionalDouble.empty();
+        }
+        try {
+            double value = Double.parseDouble(primitive.getAsString());
+            return Double.isFinite(value) ? OptionalDouble.of(value) : OptionalDouble.empty();
+        } catch (NumberFormatException e) {
+            return OptionalDouble.empty();
         }
     }
 
@@ -161,28 +180,28 @@ public final class JsonFieldReader {
         if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
             throw new IllegalArgumentException(key + " 必须是字符串枚举值");
         }
-        String raw = el.getAsString();
-        try {
-            return Enum.valueOf(enumType, raw);
-        } catch (IllegalArgumentException e) {
-            onFallback.accept("未知取值 " + raw + "，回退为 " + fallback.name());
-            return fallback;
-        }
+        return parseEnumOrFallback(el.getAsString(), enumType, fallback, onFallback);
     }
 
     /** 设置类文件专用：缺失、类型错误或未知枚举均回退默认值，并回调通知修复计数。 */
     public static <E extends Enum<E>> E enumWithFallback(JsonObject obj, String key, Class<E> enumType,
                                                          E fallback, Consumer<String> onRepair) {
+        Objects.requireNonNull(enumType, "enumType");
+        Objects.requireNonNull(fallback, "fallback");
         JsonElement el = obj.get(key);
         if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
             onRepair.accept("缺失或非字符串，回退为 " + fallback.name());
             return fallback;
         }
-        String raw = el.getAsString();
+        return parseEnumOrFallback(el.getAsString(), enumType, fallback, onRepair);
+    }
+
+    private static <E extends Enum<E>> E parseEnumOrFallback(String raw, Class<E> enumType, E fallback,
+                                                             Consumer<String> onFallback) {
         try {
             return Enum.valueOf(enumType, raw);
         } catch (IllegalArgumentException e) {
-            onRepair.accept("未知取值 " + raw + "，回退为 " + fallback.name());
+            onFallback.accept("未知取值 " + raw + "，回退为 " + fallback.name());
             return fallback;
         }
     }
@@ -203,12 +222,61 @@ public final class JsonFieldReader {
         return value;
     }
 
+    /** 设置类文件专用：非有限浮点数或越界时回退默认值（§3.4.2 表 10 比例字段）。 */
+    public static double doubleInRangeWithFallback(JsonObject obj, String key, double min, double max,
+                                                   double fallback, Consumer<String> onRepair) {
+        OptionalDouble parsed = readStrictDouble(obj, key);
+        if (parsed.isEmpty()) {
+            onRepair.accept("缺失或非有效数字，回退为 " + fallback);
+            return fallback;
+        }
+        double value = parsed.getAsDouble();
+        if (value < min || value > max) {
+            onRepair.accept("超出范围 [" + min + ", " + max + "]（实际 " + value + "），回退为 " + fallback);
+            return fallback;
+        }
+        return value;
+    }
+
+    /** 设置类文件专用：可选浮点数；缺失或 null 原样返回 null，非有效数字回退为 null（§3.4.2 表 10 坐标）。 */
+    public static Double optionalDoubleWithFallback(JsonObject obj, String key, Consumer<String> onRepair) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return null;
+        }
+        OptionalDouble parsed = readStrictDouble(obj, key);
+        if (parsed.isEmpty()) {
+            onRepair.accept("非有效数字，回退为 null");
+            return null;
+        }
+        return parsed.getAsDouble();
+    }
+
     /** 设置类文件专用：非字符串或长度不合法时回退默认值。 */
     public static String stringWithFallback(JsonObject obj, String key, int minLen, int maxLen,
                                             String fallback, Consumer<String> onRepair) {
         JsonElement el = obj.get(key);
         if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
             onRepair.accept("缺失或非字符串，回退默认值");
+            return fallback;
+        }
+        String value = el.getAsString();
+        if (value.length() < minLen || value.length() > maxLen) {
+            onRepair.accept("长度超出范围 [" + minLen + ", " + maxLen + "]，回退默认值");
+            return fallback;
+        }
+        return value;
+    }
+
+    /** 设置类文件专用：可选字符串；缺失或 null 原样返回 null，非字符串或长度超界时回退默认值（§3.4.2 表 9）。 */
+    public static String optionalStringWithFallback(JsonObject obj, String key, int minLen, int maxLen,
+                                                    String fallback, Consumer<String> onRepair) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return null;
+        }
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+            onRepair.accept("非字符串，回退默认值");
             return fallback;
         }
         String value = el.getAsString();

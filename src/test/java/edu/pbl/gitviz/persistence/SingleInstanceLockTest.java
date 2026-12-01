@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -38,7 +39,7 @@ class SingleInstanceLockTest {
 
     @Test
     void throwsIoExceptionInsteadOfContentionWhenLockPathCannotBeOpened() throws IOException {
-        Path fileAsParent = Files.writeString(temp.resolve("not-a-dir"), "x");
+        Path fileAsParent = Files.writeString(temp.resolve("not-a-dir"), "x", StandardCharsets.UTF_8);
         Path impossibleLock = fileAsParent.resolve("app.lock");
 
         assertThrows(IOException.class, () -> SingleInstanceLock.tryAcquire(impossibleLock),
@@ -47,7 +48,7 @@ class SingleInstanceLockTest {
 
     @Test
     void clearsStrayBytesFromLockFileOnAcquire() throws IOException {
-        Path lockFile = Files.writeString(temp.resolve("app.lock"), "stray");
+        Path lockFile = Files.writeString(temp.resolve("app.lock"), "stray", StandardCharsets.UTF_8);
 
         try (SingleInstanceLock acquired = SingleInstanceLock.tryAcquire(lockFile).orElseThrow()) {
             assertTrue(acquired.isHeld());

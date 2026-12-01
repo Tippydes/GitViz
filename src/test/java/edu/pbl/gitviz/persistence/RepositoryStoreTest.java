@@ -222,7 +222,7 @@ class RepositoryStoreTest {
                       "repoId": "%s",
                       "path": "%s",
                       "displayName": "正常仓库",
-                      "rootCommitHash": null,
+                      "rootCommitHash": "%s",
                       "firstOpenedAt": "2026-10-08T19:20:11+08:00",
                       "lastOpenedAt": "2026-11-01T21:52:18+08:00",
                       "openCount": 2,
@@ -262,7 +262,7 @@ class RepositoryStoreTest {
                     }
                   ]
                 }
-                """.formatted(secondId, secondPath, validId, validPath,
+                """.formatted(secondId, secondPath, validId, validPath, "a".repeat(40),
                 validId, temp.resolve("另一个路径").toString().replace("\\", "\\\\"),
                 UUID.randomUUID().toString(), temp.resolve("倒挂路径").toString().replace("\\", "\\\\"));
         Path file = new DataDirectory(dataRoot).repositoriesFile();
@@ -282,6 +282,10 @@ class RepositoryStoreTest {
             assertEquals(raw, Files.readString(corruptCopies.get(0), StandardCharsets.UTF_8));
             assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, runtime.notices().get(0).kind());
         }
+
+        String logText = Files.readString(dataRoot.resolve("logs").resolve("gitviz-2026-11-30.log"),
+                StandardCharsets.UTF_8);
+        assertTrue(logText.contains("字段已恢复默认"), "列表模式下修复 lastActiveTab / defaultPresetId 也应记录日志");
     }
 
     @Test
@@ -341,6 +345,93 @@ class RepositoryStoreTest {
             assertEquals(v2Disk, Files.readString(file, StandardCharsets.UTF_8), "高版本文件本次运行不能写回");
             assertEquals(PersistenceNotice.Kind.HIGHER_SCHEMA_VERSION, runtime.notices().get(0).kind());
             assertTrue(runtime.notices().get(0).persistent());
+        }
+    }
+
+    @Test
+    void skipsUnnormalizedPathAndRootCommitMismatchAfterCopyingCorruptSnapshot() throws Exception {
+        Path dataRoot = temp.resolve("data-table11");
+        Files.createDirectories(dataRoot);
+        Path file = new DataDirectory(dataRoot).repositoriesFile();
+        String unnormalizedPath = temp.resolve("sub").resolve("..").resolve("未规范化")
+                .toAbsolutePath().toString().replace("\\", "\\\\");
+        String validEmptyPath = temp.resolve("空仓库").toAbsolutePath().normalize().toString().replace("\\", "\\\\");
+        String json = """
+                {
+                  "schemaVersion": 1,
+                  "repositories": [
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "路径未规范化应跳过",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "有提交缺根哈希应跳过",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 3,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "空仓库带哈希应跳过",
+                      "rootCommitHash": "%s",
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    },
+                    {
+                      "repoId": "%s",
+                      "path": "%s",
+                      "displayName": "合法空仓库",
+                      "rootCommitHash": null,
+                      "firstOpenedAt": "2026-10-08T19:20:11+08:00",
+                      "lastOpenedAt": "2026-11-01T21:52:18+08:00",
+                      "openCount": 1,
+                      "lastCommitCount": 0,
+                      "pinned": false,
+                      "archived": false,
+                      "lastActiveTab": "HISTORY",
+                      "defaultPresetId": null
+                    }
+                  ]
+                }
+                """.formatted(
+                UUID.randomUUID(), unnormalizedPath,
+                UUID.randomUUID(), temp.resolve("缺根哈希").toAbsolutePath().normalize().toString().replace("\\", "\\\\"),
+                UUID.randomUUID(), temp.resolve("空仓多余哈希").toAbsolutePath().normalize().toString().replace("\\", "\\\\"),
+                "c".repeat(40),
+                UUID.randomUUID(), validEmptyPath);
+        Files.writeString(file, json, StandardCharsets.UTF_8);
+
+        try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
+            RepositoryStore store = RepositoryStore.load(runtime);
+
+            assertEquals(1, store.records().size(), "仅保留符合表 11 全部约束的合法记录");
+            assertEquals("合法空仓库", store.records().get(0).displayName());
+            assertEquals(1, findCorruptCopies(dataRoot).size());
         }
     }
 

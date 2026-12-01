@@ -13,12 +13,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JsonDocumentLoaderTest {
@@ -256,6 +259,87 @@ class JsonDocumentLoaderTest {
             assertEquals("备份", outcome.value().label());
             assertEquals(1, findFilesMatching(dataRoot, "settings.json.corrupt-").size());
         }
+    }
+
+    @Test
+    void disablesPersistenceWhenCorruptBackupCopyFailsBeforeSkippingInvalidListRecords() throws Exception {
+        Path dataRoot = temp.resolve("data-copy-fail");
+        Path file = dataRoot.resolve("repositories.json");
+        Files.createDirectories(dataRoot);
+        String original = """
+                {
+                  "schemaVersion": 1,
+                  "items": ["valid", 123]
+                }
+                """;
+        Files.writeString(file, original, StandardCharsets.UTF_8);
+
+        JsonDocumentLoader.JsonDocumentSpec<List<String>> listSpec = new JsonDocumentLoader.JsonDocumentSpec<>(
+                file, "仓库列表", "空列表", 2,
+                Map.of(1, doc -> doc),
+                (root, ctx) -> {
+                    List<String> valid = new ArrayList<>();
+                    for (var el : root.getAsJsonArray("items")) {
+                        if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+                            valid.add(el.getAsString());
+                        } else {
+                            ctx.markRecordSkipped("非法元素");
+                        }
+                    }
+                    return List.copyOf(valid);
+                },
+                List::of,
+                items -> "{\"schemaVersion\":2,\"items\":[]}",
+                JsonDocumentLoader.ValidationMode.LIST
+        );
+
+        AtomicBoolean writeAttempted = new AtomicBoolean(false);
+        List<PersistenceNotice> notices = new ArrayList<>();
+        JsonDocumentLoader.LoadOutcome<List<String>> outcome = JsonDocumentLoader.load(
+                CLOCK, AppLog.disabled(), false,
+                (target, content) -> writeAttempted.set(true),
+                notices::add,
+                (src, dst, move) -> { throw new IOException("模拟复制 .corrupt 失败"); },
+                listSpec);
+
+        assertEquals(List.of("valid"), outcome.value(), "有效记录仍可加载到内存使用");
+        assertFalse(outcome.persistent(), "跳过前复制 .corrupt 失败时，必须禁止本次写回，防止覆盖坏记录原文");
+        assertFalse(writeAttempted.get(), "复制 .corrupt 失败时，迁移结果也不得覆盖写回原文件");
+        assertEquals(original, Files.readString(file, StandardCharsets.UTF_8));
+        assertEquals(1, notices.size());
+    }
+
+    @Test
+    void fieldsWithFallbackCoverDoubleAndOptionalStringForSettingsFiles() {
+        JsonObject root = JsonFieldReader.parseStrictObject("""
+                {
+                  "gitExecutable": "C:\\\\Program Files\\\\Git\\\\bin\\\\git.exe",
+                  "nullBrowseDir": null,
+                  "blankExecutable": "",
+                  "windowX": 120.5,
+                  "windowY": null,
+                  "badWindowY": "120",
+                  "historySplit": 0.7,
+                  "badSplit": 0.95,
+                  "nanSplit": "NaN"
+                }
+                """);
+        List<String> repairs = new ArrayList<>();
+
+        assertEquals("C:\\Program Files\\Git\\bin\\git.exe",
+                JsonFieldReader.optionalStringWithFallback(root, "gitExecutable", 1, 1024, null, repairs::add));
+        assertNull(JsonFieldReader.optionalStringWithFallback(root, "nullBrowseDir", 1, 1024, null, repairs::add));
+        assertNull(JsonFieldReader.optionalStringWithFallback(root, "missingKey", 1, 1024, null, repairs::add));
+        assertEquals(0, repairs.size(), "缺失或 null 的可选字段不应算作修复");
+
+        assertNull(JsonFieldReader.optionalStringWithFallback(root, "blankExecutable", 1, 1024, null, repairs::add));
+        assertEquals(120.5, JsonFieldReader.optionalDoubleWithFallback(root, "windowX", repairs::add));
+        assertNull(JsonFieldReader.optionalDoubleWithFallback(root, "windowY", repairs::add));
+        assertNull(JsonFieldReader.optionalDoubleWithFallback(root, "badWindowY", repairs::add));
+        assertEquals(0.7, JsonFieldReader.doubleInRangeWithFallback(root, "historySplit", 0.3, 0.8, 0.65, repairs::add));
+        assertEquals(0.65, JsonFieldReader.doubleInRangeWithFallback(root, "badSplit", 0.3, 0.8, 0.65, repairs::add));
+        assertEquals(0.65, JsonFieldReader.doubleInRangeWithFallback(root, "nanSplit", 0.3, 0.8, 0.65, repairs::add));
+        assertEquals(4, repairs.size(), "空字符串、非数字坐标与超界比例均应记为修复");
     }
 
     private static JsonDocumentLoader.JsonDocumentSpec<SampleSettings> settingsSpec(

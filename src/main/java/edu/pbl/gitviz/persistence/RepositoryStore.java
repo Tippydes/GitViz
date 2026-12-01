@@ -162,8 +162,8 @@ public final class RepositoryStore {
             throw new IllegalArgumentException("path 不能为空白");
         }
         Path parsedPath = Path.of(path);
-        if (!parsedPath.isAbsolute()) {
-            throw new IllegalArgumentException("path 必须是绝对路径：" + path);
+        if (!parsedPath.isAbsolute() || !parsedPath.equals(parsedPath.normalize())) {
+            throw new IllegalArgumentException("path 必须是规范化的绝对路径：" + path);
         }
         String displayName = JsonFieldReader.requireString(
                 obj, "displayName", 1, RepositoryRecord.MAX_DISPLAY_NAME_LENGTH);
@@ -172,6 +172,12 @@ public final class RepositoryStore {
         OffsetDateTime lastOpenedAt = JsonFieldReader.requireOffsetDateTime(obj, "lastOpenedAt");
         int openCount = JsonFieldReader.requireInt(obj, "openCount", 1, Integer.MAX_VALUE);
         int lastCommitCount = JsonFieldReader.requireInt(obj, "lastCommitCount", 0, Integer.MAX_VALUE);
+        if (lastCommitCount > 0 && rootCommitHash == null) {
+            throw new IllegalArgumentException("仓库有提交时 rootCommitHash 不能为空");
+        }
+        if (lastCommitCount == 0 && rootCommitHash != null) {
+            throw new IllegalArgumentException("空仓库的 rootCommitHash 必须为 null");
+        }
         boolean pinned = JsonFieldReader.requireBoolean(obj, "pinned");
         boolean archived = JsonFieldReader.requireBoolean(obj, "archived");
         ActiveTab lastActiveTab = JsonFieldReader.requireEnumWithFallback(

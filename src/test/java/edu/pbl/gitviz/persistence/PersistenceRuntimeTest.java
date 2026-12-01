@@ -85,13 +85,13 @@ class PersistenceRuntimeTest {
                 StandardCharsets.UTF_8);
 
         try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK,
-                data -> { throw new IOException("目录被写保护"); }, new AtomicFileWriter())) {
+                data -> { throw new IOException("目录被写保护"); })) {
             assertTrue(runtime.isReadOnly());
             assertEquals(PersistenceNotice.Kind.READ_ONLY_MODE, runtime.notices().get(0).kind());
 
             // 探测失败进入只读模式后已释放锁，另一个只读实例不会被误拦
             try (PersistenceRuntime secondReadOnly = PersistenceRuntime.open(dataRoot, CLOCK,
-                    data -> { throw new IOException("目录被写保护"); }, new AtomicFileWriter())) {
+                    data -> { throw new IOException("目录被写保护"); })) {
                 assertTrue(secondReadOnly.isReadOnly());
             }
 

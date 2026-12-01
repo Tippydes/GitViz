@@ -2,7 +2,6 @@ package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.RepositoryRecord;
-import edu.pbl.gitviz.persistence.AtomicFileWriter;
 import edu.pbl.gitviz.persistence.DataDirectory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -56,7 +55,7 @@ class PersistenceServiceTest {
         try (PersistenceService first = PersistenceService.open(dataRoot, CLOCK);
              RepositoryRegistry registry = RepositoryRegistry.open(first)) {
             RepositoryRecord record = RepositoryRecord.firstOpened(
-                    UUID.randomUUID(), existingRepo, null, 3, OffsetDateTime.now(CLOCK));
+                    UUID.randomUUID(), existingRepo, "a".repeat(40), 3, OffsetDateTime.now(CLOCK));
             registry.recordOpened(record);
             assertTrue(first.awaitWrites(Duration.ofSeconds(10)));
         }
@@ -66,7 +65,7 @@ class PersistenceServiceTest {
 
         // 下次启动时写入探测失败 → 进入只读模式，但已有数据仍可用，本次修改只在内存中有效
         try (PersistenceService readOnly = PersistenceService.open(dataRoot, CLOCK,
-                data -> { throw new IOException("只读磁盘"); }, new AtomicFileWriter());
+                data -> { throw new IOException("只读磁盘"); });
              RepositoryRegistry registry = RepositoryRegistry.open(readOnly)) {
             assertTrue(readOnly.isReadOnly());
             assertEquals(PersistenceNotice.Kind.READ_ONLY_MODE, readOnly.notices().get(0).kind());
@@ -74,7 +73,7 @@ class PersistenceServiceTest {
             assertEquals("已有仓库", registry.recentRepositories().get(0).displayName());
 
             RepositoryRecord extra = RepositoryRecord.firstOpened(
-                    UUID.randomUUID(), newRepo, null, 1, OffsetDateTime.now(CLOCK));
+                    UUID.randomUUID(), newRepo, "b".repeat(40), 1, OffsetDateTime.now(CLOCK));
             registry.recordOpened(extra);
             assertEquals(2, registry.recentRepositories().size(), "本次运行中的修改应在内存中生效");
             assertTrue(readOnly.awaitWrites(Duration.ofSeconds(10)));

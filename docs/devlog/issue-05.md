@@ -122,4 +122,30 @@
   2. **损坏恢复提示与打开数据目录**：在 `~/.gitviz/repositories.json` 写入截断 JSON（保留完好的 `.bak`）后启动程序，确认 P1 顶部显示“仓库列表文件已损坏，已从备份恢复”，点击“打开数据目录”可在资源管理器中看到 `.corrupt-<时间戳>` 文件，打开仓库进入工作区后状态栏同步保留提示，点击“知道了”或 `×` 可关闭。
   3. **只读模式 / 高版本只读持续警告**：将 `~/.gitviz/repositories.json` 的 `schemaVersion` 改为 `99` 后启动，确认 P1 提示条与工作区状态栏均持续显示只读提醒（无关闭按钮），切换或刷新仓库后提示不被清除，退出后原文件 `schemaVersion: 99` 与新版字段不被覆写。
 
+---
+
+## PR #32 双轴审查问题修复留档
+
+针对合入最新 `main`（`6ef658a`）创建 PR #32 后在 PR 上执行的 `/code-review` 双轴审查结论，补充完成以下修复与规范同步：
+
+1. **文档与注释规范同步（Spec + Standards 硬规范）**
+   - 同步更新 [system-design.md](../design/system-design.md) §3.6 ①：将旧的“不写回该文件 / 后续实现恢复与状态栏提示”描述更新为与 `PersistenceRuntime` + `JsonDocumentLoader` 一致的单实例锁、只读模式、高版本只读、`.corrupt` 隔离、`.bak` 恢复写回与 P1/状态栏联动说明（并明确启动清理孤立缓存目录由 `#13` 接入）。
+   - 更新 [GitVizJson.java](../../src/main/java/edu/pbl/gitviz/persistence/GitVizJson.java) `SCHEMA_VERSION` 注释，移除残留的“由 #5 实现”字样。
+   - 在 [SingleInstanceLockTest.java](../../src/test/java/edu/pbl/gitviz/persistence/SingleInstanceLockTest.java) 与 [RepositoryRegistryTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryRegistryTest.java) 的测试文件写入调用中显式指定 `StandardCharsets.UTF_8`。
+
+2. **列表记录 `.corrupt` 备份失败保护与日志统一（Spec + Standards）**
+   - 修复 [JsonDocumentLoader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonDocumentLoader.java)：当 `ValidationMode.LIST` 在可写主文件上跳过无效记录、但跳过前的 `.corrupt-<时间戳>` 副本复制失败（返回 `null`）时，本次运行同时禁用自动迁移写回与后续 `save()`（`persistent = false`），防止下次保存覆盖未备份的坏记录原文。
+   - 统一记录 `ctx.repairedReasons()` 到 `AppLog`（覆盖列表模式下 `lastActiveTab` / `defaultPresetId` 的自动修复）；同时将 `ValidationMode` 的 `shouldBackupBeforeSkip()` 与 `emitNotice()` 收敛为枚举多态方法，消除两处重复的模式分支判断。
+
+3. **表 11 约束补全与设置类回退辅助完善（Spec）**
+   - 更新 [RepositoryStore.java](../../src/main/java/edu/pbl/gitviz/persistence/RepositoryStore.java) `decodeRecord`：按 §3.4.3 表 11 补充校验 `path` 必须已规范化（`parsedPath.equals(parsedPath.normalize())`），并校验 `rootCommitHash` 条件约束（`lastCommitCount > 0` 时必填，`lastCommitCount == 0` 时必须为 `null`）；同步校准 [RepositoryStoreTest.java](../../src/test/java/edu/pbl/gitviz/persistence/RepositoryStoreTest.java)、[RepositoryRegistryTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryRegistryTest.java) 与 [PersistenceServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/PersistenceServiceTest.java) 中用于持久化加载测试的样本记录。
+   - 更新 [JsonFieldReader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonFieldReader.java)：抽取 `parseEnumOrFallback` 消除枚举解析重复分支；补全 §3.4.2 表 9 / 表 10 所需的 `readStrictDouble`、`doubleInRangeWithFallback`、`optionalDoubleWithFallback` 与 `optionalStringWithFallback`。
+
+4. **运行时测试注入简化（Standards 坏味道清理）**
+   - 移除 [PersistenceRuntime.java](../../src/main/java/edu/pbl/gitviz/persistence/PersistenceRuntime.java) 与 [PersistenceService.java](../../src/main/java/edu/pbl/gitviz/service/PersistenceService.java) 测试注入重载中冗余的无状态 `AtomicFileWriter` 参数（同步更新 [PersistenceRuntimeTest.java](../../src/test/java/edu/pbl/gitviz/persistence/PersistenceRuntimeTest.java)）。
+
+### 复验结果
+- 在 [JsonDocumentLoaderTest.java](../../src/test/java/edu/pbl/gitviz/persistence/JsonDocumentLoaderTest.java) 新增 2 个用例（列表 `.corrupt` 复制失败禁止写回保护、`double` / 可选字符串回退辅助验证，共 9 个用例）；在 [RepositoryStoreTest.java](../../src/test/java/edu/pbl/gitviz/persistence/RepositoryStoreTest.java) 新增 1 个用例并补充修复日志断言（未规范化路径与 `rootCommitHash` 条件失配跳过，共 11 个用例）。
+- 整改后全量执行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`）：65 个主类与 33 个测试类编译 **0 警告**，**242 个测试全部通过（0 失败，0 错误，0 跳过）**。
+
 

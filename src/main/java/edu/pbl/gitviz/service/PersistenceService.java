@@ -1,7 +1,6 @@
 package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.PersistenceNotice;
-import edu.pbl.gitviz.persistence.AtomicFileWriter;
 import edu.pbl.gitviz.persistence.DataDirectory;
 import edu.pbl.gitviz.persistence.InstanceAlreadyRunningException;
 import edu.pbl.gitviz.persistence.PersistenceRuntime;
@@ -36,10 +35,10 @@ public final class PersistenceService implements AutoCloseable {
         return openRuntime(dataRoot, () -> PersistenceRuntime.open(dataRoot, clock));
     }
 
-    /** 仅同包测试使用：注入写入探测与原子写入器，模拟只读目录或运行期写盘失败。 */
-    static PersistenceService open(Path dataRoot, Clock clock, PersistenceRuntime.WriteProbe probe,
-                                   AtomicFileWriter writer) throws AppAlreadyRunningException {
-        return openRuntime(dataRoot, () -> PersistenceRuntime.open(dataRoot, clock, probe, writer));
+    /** 仅同包测试使用：注入写入探测，模拟只读目录降级场景。 */
+    static PersistenceService open(Path dataRoot, Clock clock, PersistenceRuntime.WriteProbe probe)
+            throws AppAlreadyRunningException {
+        return openRuntime(dataRoot, () -> PersistenceRuntime.open(dataRoot, clock, probe));
     }
 
     private static PersistenceService openRuntime(Path dataRoot, RuntimeOpener opener)

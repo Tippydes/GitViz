@@ -27,7 +27,7 @@ import java.time.OffsetDateTime;
  */
 public final class GitVizJson {
 
-    /** 当前的文件格式版本（§3.4.1）。升级规则见 §3.5，由 #5 实现。 */
+    /** 当前的文件格式版本（§3.4.1）。升级与降级规则见 §3.5 与 {@link JsonDocumentLoader}。 */
     public static final int SCHEMA_VERSION = 1;
 
     private static final char BOM = '\uFEFF';

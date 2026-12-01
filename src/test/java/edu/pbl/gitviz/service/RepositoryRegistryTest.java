@@ -153,7 +153,7 @@ class RepositoryRegistryTest {
 
     @Test
     void unwritableDataRootStillStartsInMemoryWithoutCrashing() throws Exception {
-        Path fileAsDir = Files.writeString(temp.resolve("not-a-dir"), "x");
+        Path fileAsDir = Files.writeString(temp.resolve("not-a-dir"), "x", StandardCharsets.UTF_8);
         try (RepositoryRegistry registry = RepositoryRegistry.open(fileAsDir, CLOCK)) {
             registry.recordOpened(recordFor(Files.createDirectories(temp.resolve("仓库D"))));
             assertEquals(1, registry.recentRepositories().size());
@@ -170,6 +170,6 @@ class RepositoryRegistryTest {
     }
 
     private static RepositoryRecord recordFor(Path path) {
-        return RepositoryRecord.firstOpened(UUID.randomUUID(), path, null, 1, OffsetDateTime.now(CLOCK));
+        return RepositoryRecord.firstOpened(UUID.randomUUID(), path, "a".repeat(40), 1, OffsetDateTime.now(CLOCK));
     }
 }

@@ -33,8 +33,45 @@ public final class JsonDocumentLoader {
 
     /** 校验模式：决定部分失效时按设置字段恢复默认，还是按列表记录复制 .corrupt 并跳过坏记录。 */
     public enum ValidationMode {
-        SETTINGS,
-        LIST
+        SETTINGS {
+            @Override
+            boolean shouldBackupBeforeSkip() {
+                return false;
+            }
+
+            @Override
+            void emitNotice(String displayName, DecodeContext ctx, String skippedBackupName,
+                            Consumer<PersistenceNotice> noticeSink) {
+                if (ctx.repairedCount() > 0) {
+                    noticeSink.accept(PersistenceNotice.settingsRepaired(displayName, ctx.repairedCount()));
+                }
+            }
+        },
+        LIST {
+            @Override
+            boolean shouldBackupBeforeSkip() {
+                return true;
+            }
+
+            @Override
+            void emitNotice(String displayName, DecodeContext ctx, String skippedBackupName,
+                            Consumer<PersistenceNotice> noticeSink) {
+                if (ctx.skippedCount() > 0) {
+                    noticeSink.accept(PersistenceNotice.partialRecordsSkipped(
+                            displayName, ctx.skippedCount(), skippedBackupName));
+                }
+            }
+        };
+
+        abstract boolean shouldBackupBeforeSkip();
+
+        abstract void emitNotice(String displayName, DecodeContext ctx, String skippedBackupName,
+                                 Consumer<PersistenceNotice> noticeSink);
+    }
+
+    @FunctionalInterface
+    interface CorruptTransfer {
+        void transfer(Path source, Path target, boolean move) throws IOException;
     }
 
     @FunctionalInterface
@@ -119,7 +156,8 @@ public final class JsonDocumentLoader {
             AppLog log,
             boolean readOnly,
             BiConsumer<Path, String> writeSink,
-            Consumer<PersistenceNotice> noticeSink) {
+            Consumer<PersistenceNotice> noticeSink,
+            CorruptTransfer corruptTransfer) {
     }
 
     private JsonDocumentLoader() {
@@ -135,7 +173,13 @@ public final class JsonDocumentLoader {
     static <T> LoadOutcome<T> load(Clock clock, AppLog log, boolean readOnly,
                                    BiConsumer<Path, String> writeSink, Consumer<PersistenceNotice> noticeSink,
                                    JsonDocumentSpec<T> spec) {
-        LoadEnvironment env = new LoadEnvironment(clock, log, readOnly, writeSink, noticeSink);
+        return load(clock, log, readOnly, writeSink, noticeSink, JsonDocumentLoader::transferCorruptFile, spec);
+    }
+
+    static <T> LoadOutcome<T> load(Clock clock, AppLog log, boolean readOnly,
+                                   BiConsumer<Path, String> writeSink, Consumer<PersistenceNotice> noticeSink,
+                                   CorruptTransfer corruptTransfer, JsonDocumentSpec<T> spec) {
+        LoadEnvironment env = new LoadEnvironment(clock, log, readOnly, writeSink, noticeSink, corruptTransfer);
         Path file = spec.file();
         if (!Files.exists(file)) {
             return new LoadOutcome<>(spec.defaultSupplier().get(), !readOnly, spec.currentVersion());
@@ -148,12 +192,13 @@ public final class JsonDocumentLoader {
                         spec.displayName(), file.getFileName().toString(),
                         primary.fileSchemaVersion(), spec.currentVersion()));
             } else {
-                emitValidationNotices(spec, primary, env.noticeSink());
+                spec.validationMode().emitNotice(
+                        spec.displayName(), primary.ctx(), primary.skippedBackupName(), env.noticeSink());
             }
             return new LoadOutcome<>(primary.value(), primary.persistent(), primary.effectiveSchemaVersion());
         } catch (Exception primaryFailure) {
             env.log().warn("加载 " + file + " 失败，尝试隔离并从备份恢复", primaryFailure);
-            String corruptName = saveCorruptCopy(file, env.clock(), env.log(), !env.readOnly(), true);
+            String corruptName = saveCorruptCopy(file, env, !env.readOnly(), true);
             Path backup = AtomicFileWriter.backupFileFor(file);
             if (!Files.exists(backup)) {
                 return fallbackToDefault(spec, env, corruptName, false);
@@ -171,7 +216,8 @@ public final class JsonDocumentLoader {
                             recovered.fileSchemaVersion(), spec.currentVersion()));
                 } else {
                     env.noticeSink().accept(PersistenceNotice.recoveredFromBackup(spec.displayName(), corruptName));
-                    emitValidationNotices(spec, recovered, env.noticeSink());
+                    spec.validationMode().emitNotice(
+                            spec.displayName(), recovered.ctx(), recovered.skippedBackupName(), env.noticeSink());
                 }
                 return new LoadOutcome<>(recovered.value(), canPersist, recovered.effectiveSchemaVersion());
             } catch (Exception backupFailure) {
@@ -234,26 +280,28 @@ public final class JsonDocumentLoader {
         DecodeContext ctx = new DecodeContext(spec.currentVersion());
         T value = spec.decoder().decode(root, ctx);
 
+        for (String reason : ctx.repairedReasons()) {
+            env.log().warn(spec.displayName() + " 字段已恢复默认：" + reason);
+        }
+
         String skippedBackupName = null;
-        if (spec.validationMode() == ValidationMode.LIST && ctx.skippedCount() > 0) {
+        boolean skippedWithoutBackup = false;
+        if (spec.validationMode().shouldBackupBeforeSkip() && ctx.skippedCount() > 0) {
             for (String reason : ctx.skippedReasons()) {
                 env.log().warn(spec.displayName() + " 跳过无效记录：" + reason);
             }
             if (!env.readOnly() && !sourceIsBackup) {
-                skippedBackupName = saveCorruptCopy(sourceFile, env.clock(), env.log(), true, false);
-            }
-        }
-        if (spec.validationMode() == ValidationMode.SETTINGS && ctx.repairedCount() > 0) {
-            for (String reason : ctx.repairedReasons()) {
-                env.log().warn(spec.displayName() + " 字段已恢复默认：" + reason);
+                skippedBackupName = saveCorruptCopy(sourceFile, env, true, false);
+                skippedWithoutBackup = skippedBackupName == null;
             }
         }
 
-        if (migrated && !env.readOnly() && !sourceIsBackup) {
+        if (migrated && !env.readOnly() && !sourceIsBackup && !skippedWithoutBackup) {
             env.writeSink().accept(spec.file(), spec.serializer().apply(value));
         }
 
-        return new DecodedFile<>(value, !env.readOnly(), false, fileVersion, spec.currentVersion(), ctx, skippedBackupName);
+        boolean persistent = !env.readOnly() && !skippedWithoutBackup;
+        return new DecodedFile<>(value, persistent, false, fileVersion, spec.currentVersion(), ctx, skippedBackupName);
     }
 
     private static JsonObject applyMigrations(JsonObject root, int fromVersion, int targetVersion,
@@ -271,40 +319,32 @@ public final class JsonDocumentLoader {
         return current;
     }
 
-    private static <T> void emitValidationNotices(JsonDocumentSpec<T> spec, DecodedFile<T> decoded,
-                                                  Consumer<PersistenceNotice> noticeSink) {
-        if (spec.validationMode() == ValidationMode.LIST && decoded.ctx().skippedCount() > 0) {
-            noticeSink.accept(PersistenceNotice.partialRecordsSkipped(
-                    spec.displayName(), decoded.ctx().skippedCount(), decoded.skippedBackupName()));
-        } else if (spec.validationMode() == ValidationMode.SETTINGS && decoded.ctx().repairedCount() > 0) {
-            noticeSink.accept(PersistenceNotice.settingsRepaired(
-                    spec.displayName(), decoded.ctx().repairedCount()));
-        }
-    }
-
     private static void copyVersionBackup(Path file, int oldVersion, AppLog log) throws IOException {
         Path versionBackup = file.resolveSibling(file.getFileName() + ".v" + oldVersion + ".bak");
         Files.copy(file, versionBackup, StandardCopyOption.REPLACE_EXISTING);
         log.info("迁移前已保存旧版本备份：" + versionBackup.getFileName());
     }
 
-    private static String saveCorruptCopy(Path file, Clock clock, AppLog log, boolean allowed, boolean move) {
+    private static String saveCorruptCopy(Path file, LoadEnvironment env, boolean allowed, boolean move) {
         if (!allowed || !Files.isRegularFile(file)) {
             return null;
         }
-        Path target = uniqueCorruptPath(file, clock);
+        Path target = uniqueCorruptPath(file, env.clock());
         try {
-            if (move) {
-                Files.move(file, target);
-                log.warn("已隔离损坏文件：" + target.getFileName());
-            } else {
-                Files.copy(file, target);
-                log.warn("跳过无效记录前已备份原文件：" + target.getFileName());
-            }
+            env.corruptTransfer().transfer(file, target, move);
+            env.log().warn((move ? "已隔离损坏文件：" : "跳过无效记录前已备份原文件：") + target.getFileName());
             return target.getFileName().toString();
         } catch (IOException e) {
-            log.error((move ? "隔离损坏文件失败：" : "备份含无效记录的文件失败：") + file, e);
+            env.log().error((move ? "隔离损坏文件失败：" : "备份含无效记录的文件失败：") + file, e);
             return null;
+        }
+    }
+
+    private static void transferCorruptFile(Path source, Path target, boolean move) throws IOException {
+        if (move) {
+            Files.move(source, target);
+        } else {
+            Files.copy(source, target);
         }
     }
 

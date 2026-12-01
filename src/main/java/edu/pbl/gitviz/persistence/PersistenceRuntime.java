@@ -39,8 +39,7 @@ public final class PersistenceRuntime implements AutoCloseable {
     private final CopyOnWriteArrayList<Consumer<PersistenceNotice>> noticeListeners = new CopyOnWriteArrayList<>();
 
     private PersistenceRuntime(DataDirectory dataDirectory, Clock clock, SingleInstanceLock instanceLock,
-                               AppLog log, AtomicFileWriter writer, boolean readOnly,
-                               PersistenceNotice initialNotice) {
+                               AppLog log, boolean readOnly, PersistenceNotice initialNotice) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.instanceLock = instanceLock;
@@ -49,21 +48,20 @@ public final class PersistenceRuntime implements AutoCloseable {
         if (initialNotice != null) {
             this.notices.add(initialNotice);
         }
-        this.executor = readOnly ? null : new PersistenceExecutor(writer, this::onWriteFailure);
+        this.executor = readOnly ? null : new PersistenceExecutor(new AtomicFileWriter(), this::onWriteFailure);
     }
 
-    /** 使用默认目录探测与原子写入器启动持久化运行时。 */
+    /** 使用默认目录探测启动持久化运行时。 */
     public static PersistenceRuntime open(Path dataRoot, Clock clock) throws InstanceAlreadyRunningException {
-        return open(dataRoot, clock, DataDirectory::probeWritable, new AtomicFileWriter());
+        return open(dataRoot, clock, DataDirectory::probeWritable);
     }
 
-    /** 可注入探测与写入器，便于服务层或测试模拟只读降级与写盘失败路径。 */
-    public static PersistenceRuntime open(Path dataRoot, Clock clock, WriteProbe writeProbe, AtomicFileWriter writer)
+    /** 可注入写入探测，便于服务层或测试模拟只读降级路径。 */
+    public static PersistenceRuntime open(Path dataRoot, Clock clock, WriteProbe writeProbe)
             throws InstanceAlreadyRunningException {
         Objects.requireNonNull(dataRoot, "dataRoot");
         Objects.requireNonNull(clock, "clock");
         Objects.requireNonNull(writeProbe, "writeProbe");
-        Objects.requireNonNull(writer, "writer");
 
         DataDirectory data = new DataDirectory(dataRoot);
         try {
@@ -97,7 +95,7 @@ public final class PersistenceRuntime implements AutoCloseable {
         if (cleaned > 0) {
             log.info("启动时清理残留临时文件 " + cleaned + " 个");
         }
-        return new PersistenceRuntime(data, clock, instanceLock, log, writer, false, null);
+        return new PersistenceRuntime(data, clock, instanceLock, log, false, null);
     }
 
     private static PersistenceRuntime openReadOnly(DataDirectory data, Clock clock,
@@ -107,8 +105,7 @@ public final class PersistenceRuntime implements AutoCloseable {
         }
         PersistenceNotice notice = PersistenceNotice.readOnlyMode(data.path(), cause);
         System.err.println(notice.summary() + "：" + cause.getMessage());
-        return new PersistenceRuntime(data, clock, null, AppLog.disabled(),
-                new AtomicFileWriter(), true, notice);
+        return new PersistenceRuntime(data, clock, null, AppLog.disabled(), true, notice);
     }
 
     private static int cleanStaleTempQuietly(DataDirectory data) {
