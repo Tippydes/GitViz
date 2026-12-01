@@ -39,6 +39,32 @@ public final class TimelineGroups {
         }
     }
 
+    /** 时间线的一个可见行：日期标题或一条提交。界面用 ListView 虚拟化渲染这些行。 */
+    public sealed interface Row permits DateRow, CommitRow {
+    }
+
+    /** 日期分组标题行。 */
+    public record DateRow(LocalDate date, String title) implements Row {
+    }
+
+    /** 提交行；{@code first} / {@code last} 标记在本组内的位置，供界面画竖线的起止。 */
+    public record CommitRow(CommitRecord commit, boolean first, boolean last) implements Row {
+    }
+
+    /** 把分组摊平成线性行序列，供 ListView 直接渲染。 */
+    public static List<Row> rows(List<Group> groups) {
+        Objects.requireNonNull(groups, "groups");
+        List<Row> rows = new ArrayList<>();
+        for (Group group : groups) {
+            rows.add(new DateRow(group.date(), group.title()));
+            List<CommitRecord> commits = group.commits();
+            for (int i = 0; i < commits.size(); i++) {
+                rows.add(new CommitRow(commits.get(i), i == 0, i == commits.size() - 1));
+            }
+        }
+        return List.copyOf(rows);
+    }
+
     /**
      * 按显示时区把提交分到各日期组。
      *

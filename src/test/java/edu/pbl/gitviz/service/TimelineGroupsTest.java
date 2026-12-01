@@ -91,6 +91,30 @@ class TimelineGroupsTest {
         assertTrue(TimelineGroups.group(List.of(), COMMIT_ZONE).isEmpty());
     }
 
+    @Test
+    void rowsAlternateDateHeadersAndCommitsWithBoundaryFlags() {
+        CommitRecord first = TestCommits.commit(
+                hex(1), "张同学", "z@example.com", "第一条", "2026-11-01T10:00:00+08:00");
+        CommitRecord second = TestCommits.commit(
+                hex(2), "李同学", "l@example.com", "第二条", "2026-11-01T09:00:00+08:00");
+        CommitRecord third = TestCommits.commit(
+                hex(3), "王同学", "w@example.com", "第二天", "2026-10-31T10:00:00+08:00");
+
+        List<TimelineGroups.Row> rows = TimelineGroups.rows(
+                TimelineGroups.group(List.of(first, second, third), COMMIT_ZONE));
+
+        assertEquals(5, rows.size());
+        assertEquals("2026-11-01", ((TimelineGroups.DateRow) rows.get(0)).title());
+        TimelineGroups.CommitRow r1 = (TimelineGroups.CommitRow) rows.get(1);
+        TimelineGroups.CommitRow r2 = (TimelineGroups.CommitRow) rows.get(2);
+        assertTrue(r1.first());
+        assertFalse(r1.last());
+        assertFalse(r2.first());
+        assertTrue(r2.last());
+        assertEquals("2026-10-31", ((TimelineGroups.DateRow) rows.get(3)).title());
+        assertTrue(((TimelineGroups.CommitRow) rows.get(4)).last());
+    }
+
     private static String hex(int n) {
         return String.format("%040x", n);
     }
