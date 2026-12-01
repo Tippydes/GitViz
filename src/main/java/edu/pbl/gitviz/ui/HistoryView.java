@@ -58,8 +58,6 @@ public final class HistoryView extends VBox {
     private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
-    /** 每显示一次会话就 +1，让 {@link #criteria} 失效：跨天后按 F5，相对范围要按新的"今天"重算。 */
-    private final ReadOnlyIntegerWrapper sessionGeneration = new ReadOnlyIntegerWrapper();
 
     private List<CommitRecord> allCommits = List.of();
     private boolean emptyRepository;
@@ -74,8 +72,7 @@ public final class HistoryView extends VBox {
         this.filterState = Objects.requireNonNull(filterState, "filterState");
         this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
         this.filterBar = new FilterBar(filterState, LocalDate::now);
-        // 换会话也会让绑定失效：跨过午夜后按 F5，相对范围要按新的"今天"重算
-        this.criteria = filterState.criteriaBinding(LocalDate::now, sessionGeneration);
+        this.criteria = filterState.criteriaBinding(LocalDate::now);
         getStyleClass().add("history-view");
 
         Label title = new Label("提交列表");
@@ -127,11 +124,12 @@ public final class HistoryView extends VBox {
                 filterBar.discardPendingKeyword();
                 filterState.reset();
             }
+            // 会话换了就让条件重新求值：跨过午夜再按 F5 时，"今天"已经变了。放在保护块内，
+            // 免得监听器先筛一遍、下面再筛一遍（#35）
+            criteria.invalidate();
         } finally {
             applyingSession = false;
         }
-        // 会话换了就重算一次：跨过午夜再按 F5 时，"今天"已经变了
-        sessionGeneration.set(sessionGeneration.get() + 1);
         filterBar.refreshDates();
         applyFilter();
         if (!allCommits.isEmpty()) {
