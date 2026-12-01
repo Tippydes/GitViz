@@ -31,7 +31,6 @@ import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.Tooltip;
 import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
@@ -88,8 +87,6 @@ public final class HistoryView extends VBox {
     private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
-    /** 每显示一次会话就 +1，让 {@link #criteria} 失效：跨天后按 F5，相对范围要按新的"今天"重算。 */
-    private final ReadOnlyIntegerWrapper sessionGeneration = new ReadOnlyIntegerWrapper();
 
     private List<CommitRecord> allCommits = List.of();
     private List<CommitRecord> visibleCommits = List.of();
@@ -111,11 +108,11 @@ public final class HistoryView extends VBox {
         this.filterState = Objects.requireNonNull(filterState, "filterState");
         this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
         this.filterBar = new FilterBar(filterState, LocalDate::now);
-        // 换会话也会让绑定失效：跨过午夜后按 F5，相对范围要按新的"今天"重算
-        this.criteria = filterState.criteriaBinding(LocalDate::now, sessionGeneration);
+        this.criteria = filterState.criteriaBinding(LocalDate::now);
         this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail);
         this.summaryView = new CommitSummaryView(diffService, backgroundExecutor, timeDisplay,
                 hash -> selectByHash(hash, true), this::openDetailByHash, statusHint);
+
 
         getStyleClass().add("history-view");
 
@@ -171,8 +168,8 @@ public final class HistoryView extends VBox {
         listToggle.setSelected(true);
         listToggle.getStyleClass().add("view-toggle");
         timelineToggle.getStyleClass().add("view-toggle");
-        listToggle.setTooltip(new Tooltip("按时间倒序列出提交，信息密度更高"));
-        timelineToggle.setTooltip(new Tooltip("按日期分组，用竖线与圆点看什么时候集中提交"));
+        listToggle.setTooltip(UiSupport.tooltip("按时间倒序列出提交，信息密度更高"));
+        timelineToggle.setTooltip(UiSupport.tooltip("按日期分组，用竖线与圆点看什么时候集中提交"));
         group.selectedToggleProperty().addListener((obs, prev, curr) -> {
             if (curr == null && prev != null) {
                 ((ToggleButton) prev).setSelected(true);
@@ -245,11 +242,12 @@ public final class HistoryView extends VBox {
                 filterBar.discardPendingKeyword();
                 filterState.reset();
             }
+            // 会话换了就让条件重新求值：跨过午夜再按 F5 时，"今天"已经变了。放在保护块内，
+            // 免得监听器先筛一遍、下面再筛一遍（#35）
+            criteria.invalidate();
         } finally {
             applyingSession = false;
         }
-        // 会话换了就重算一次：跨过午夜再按 F5 时，"今天"已经变了
-        sessionGeneration.set(sessionGeneration.get() + 1);
         filterBar.refreshDates();
         applyFilter();
         if (!allCommits.isEmpty()) {

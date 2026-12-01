@@ -41,8 +41,8 @@ macOS、Linux 或 Git Bash：
 src/main/java/edu/pbl/gitviz/
 ├── common/       与层无关的小工具（Platform：运行平台判断）
 ├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo、RepositoryRecord）
-├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、RepositoryLocation、TimeDisplay、RecentRepos、FilterState）
-│   ├── 筛选      CommitFilter 按条件逐条判断、Authors 汇总作者、DateRange 时间范围
+├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、RepositoryLocation、TimeDisplay、RecentRepos；
+│                 筛选用的 FilterState、FilterCriteria、CommitFilter、Authors、DateRange 也直接在本包）
 │   └── git/      只读调用 git：GitCommand 白名单、GitRunner 进程管理、GitLogParser、GitService
 ├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore）
 └── ui/           界面层（MainWindow、WelcomeView = P1、RecentReposView = 最近仓库与右键菜单、WorkspaceView、HistoryView = P3、FilterBar 筛选栏）
