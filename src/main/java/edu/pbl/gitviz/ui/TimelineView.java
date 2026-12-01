@@ -10,7 +10,6 @@ import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
-import javafx.scene.control.Tooltip;
 import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
@@ -26,7 +25,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalDouble;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 /**
  * P3 时间线视图（§2.2.2 ④）：按显示时区把提交分到日期组，用竖线与圆点串联；
@@ -59,16 +57,22 @@ public final class TimelineView extends VBox {
         getStyleClass().add("timeline-view");
         list.getStyleClass().add("timeline-list");
         placeholderNode.getStyleClass().add("muted");
-        list.setCellFactory(view -> new TimelineCell(timeDisplay, UiSupport::tooltip));
+        list.setCellFactory(view -> new TimelineCell(timeDisplay));
         list.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
             if (updatingSelection || curr == null) {
                 return;
             }
             if (!(curr instanceof TimelineGroups.CommitRow row)) {
-                // 日期标题不是提交，点击不应选中或改变摘要（§2.2.2 ④）
+                // 日期标题不是提交，不应改变摘要或清掉列表高亮（二轮复审收口）：
+                // 恢复到先前提交的选中行，保证 Enter 仍能进 P5；没有选中项时才清空。
+                TimelineGroups.CommitRow restore = selectedHash == null ? null : rowsByHash.get(selectedHash);
                 updatingSelection = true;
                 try {
-                    list.getSelectionModel().clearSelection();
+                    if (restore == null) {
+                        list.getSelectionModel().clearSelection();
+                    } else {
+                        list.getSelectionModel().select(restore);
+                    }
                 } finally {
                     updatingSelection = false;
                 }
@@ -140,10 +144,6 @@ public final class TimelineView extends VBox {
         }
     }
 
-    public void selectByHash(String hash) {
-        selectByHash(hash, false);
-    }
-
     /** 时间线当前滚动位置：进入 P5 前由外层保存（T09）。 */
     public OptionalDouble scrollPosition() {
         if (list.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
@@ -204,14 +204,11 @@ public final class TimelineView extends VBox {
         private final Label subjectLabel = new Label();
         private final Label authorLabel = new Label();
         private final Label statsLabel = new Label();
-        private final HBox row = new HBox(2, rail, hashLabel, subjectLabel, authorLabel, statsLabel);
+        private final HBox row = new HBox(6, rail, hashLabel, subjectLabel, authorLabel, statsLabel);
         private final ObservableValue<TimeDisplay> timeDisplay;
-        private final Function<String, Tooltip> tooltipFactory;
 
-        TimelineCell(ObservableValue<TimeDisplay> timeDisplay,
-                     Function<String, Tooltip> tooltipFactory) {
+        TimelineCell(ObservableValue<TimeDisplay> timeDisplay) {
             this.timeDisplay = timeDisplay;
-            this.tooltipFactory = tooltipFactory;
             dateLabel.getStyleClass().add("timeline-date");
             dot.getStyleClass().add("timeline-dot");
             dot.setMinSize(12, 12);
@@ -265,7 +262,8 @@ public final class TimelineView extends VBox {
             upperLine.getStyleClass().setAll(commitRow.first() ? "timeline-spacer" : "timeline-line");
             lowerLine.getStyleClass().setAll(commitRow.last() ? "timeline-spacer" : "timeline-line");
 
-            setTooltip(tooltipFactory.apply(timeDisplay.getValue().formatWithOffset(commit) + "\n" + commit.hash()));
+            setTooltip(UiSupport.tooltip(
+                    timeDisplay.getValue().formatWithOffset(commit) + "\n" + commit.hash()));
             setGraphic(row);
             getStyleClass().add("timeline-commit-cell");
         }

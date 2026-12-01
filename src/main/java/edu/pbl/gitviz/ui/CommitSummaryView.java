@@ -56,6 +56,7 @@ public final class CommitSummaryView extends VBox {
     private final FlowPane metaPane = new FlowPane(6, 4);
     private final HBox hashRow = new HBox(8);
     private final Label hashLabel = new Label();
+    private final Button copyButton = new Button("复制");
     private final VBox bodyBox = new VBox(4);
     private final HBox actionBar = new HBox(8);
 
@@ -81,12 +82,8 @@ public final class CommitSummaryView extends VBox {
         setAlignment(Pos.TOP_LEFT);
         configure();
         clear();
-        // 设置页切换时区/格式后，摘要里的带时区时间也要跟着变（§2.2.2 ⑥）
-        timeDisplay.addListener((observable, previous, currentDisplay) -> {
-            if (current != null) {
-                show(repoRoot, visibleHashes, current);
-            }
-        });
+        // 时区/格式变化统一由 HistoryView.applyFilter() 刷新摘要（它也会重算筛选结果）。
+        // 不在这里单独监听，否则会和 applyFilter 各调一次 show()，造成多余调度与加载闪烁（二轮复审收口）。
     }
 
     private void configure() {
@@ -107,16 +104,15 @@ public final class CommitSummaryView extends VBox {
         bodyBox.getStyleClass().add("summary-body-box");
         VBox.setVgrow(bodyBox, Priority.ALWAYS);
 
-        Button copy = new Button("复制");
-        copy.getStyleClass().add("copy-hash-button");
-        copy.setTooltip(UiSupport.tooltip("复制完整哈希到剪贴板"));
-        copy.setOnAction(event -> {
+        copyButton.getStyleClass().add("copy-hash-button");
+        copyButton.setTooltip(UiSupport.tooltip("复制完整哈希到剪贴板"));
+        copyButton.setOnAction(event -> {
             if (current == null) {
                 return;
             }
-            UiSupport.copyWithFeedback(current.hash(), copy, copyFeedbackTimer);
+            UiSupport.copyWithFeedback(current.hash(), copyButton, copyFeedbackTimer);
         });
-        hashRow.getChildren().addAll(hashLabel, copy);
+        hashRow.getChildren().addAll(hashLabel, copyButton);
 
         Button viewDiff = new Button("查看差异");
         viewDiff.getStyleClass().add("summary-view-diff");
@@ -148,7 +144,7 @@ public final class CommitSummaryView extends VBox {
             return;
         }
         bodyLoadSlot.cancel();
-        copyFeedbackTimer.stop();
+        resetCopyFeedback();
         this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot");
         this.current = commit;
         this.visibleHashes = Set.copyOf(visibleHashes);
@@ -183,7 +179,7 @@ public final class CommitSummaryView extends VBox {
     /** 离开 P3 或换仓库时取消后台读取并释放引用。 */
     public void clear() {
         bodyLoadSlot.cancel();
-        copyFeedbackTimer.stop();
+        resetCopyFeedback();
         repoRoot = null;
         current = null;
         visibleHashes = Set.of();
@@ -193,6 +189,12 @@ public final class CommitSummaryView extends VBox {
         bodyBox.getChildren().clear();
         setBodyShown(false);
         showContent(false);
+    }
+
+    /** 切换提交或离开时停掉计时器并复位按钮，避免文案卡在"已复制"（二轮复审收口）。 */
+    private void resetCopyFeedback() {
+        copyFeedbackTimer.stop();
+        copyButton.setText("复制");
     }
 
     private void loadBodyAsync(Path root, CommitRecord commit) {

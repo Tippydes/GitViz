@@ -80,9 +80,24 @@ Tippydes 的 `CHANGES_REQUESTED` 复审（review `6132396880`）列出 6 项必�
 同时完成非阻塞清理：抽取 `UiSupport`（提示气泡、作者文字、短哈希、剪贴板、错误节点）供 P3/P5 复用，清理未用 import/字段/方法，共享选中态改为 `ViewSelection`。
 
 ### 复审后测试与验证
-- `mvnw test` 全量 280 例通过（0 失败、0 错误、0 跳过）。
+- `mvnw test` 全量通过（0 失败、0 错误、0 跳过）。合并最新 main（PR #35/#36）后为 346 例。
 - 新增 `TimelineGroupsTest`（7 例）、`ViewSelectionTest`（3 例，覆盖切换视图保持选中）、`TimelineViewTest`（2 例，覆盖合并提交空心节点的样式类与 CSS 契约）、`CommitSummaryViewTest`（3 例）。
 - 手工补充走查：最小窗口下上下排列与无水平滚动条；单击不滚动且双击仍能进 P5；时间线模式 Esc 返回保持滚动与焦点；空仓库/筛空在时间线模式显示正确空状态；时区切换后摘要时间更新；父提交灰字提示 4 秒后状态栏恢复统计。
+
+---
+
+## PR #37 二轮复审修复
+
+Tippydes 的二轮复审（review `6133421262`）确认首轮 6 项必改与 2 项缺测已全部落实、无硬违规，唯一阻塞合入项是最新 main（PR #36）的合并冲突；另列 3 项建议顺手收口，全部处理：
+
+1. **合并冲突**：最新 main 的 PR #36 从 `FilterState.criteriaBinding` 移除了 `extraDependencies` 参数、移除了 `HistoryView.sessionGeneration`。按该方案移除字段、改用单参数 `criteriaBinding(LocalDate::now)`，并在 `applyingSession` 保护块内调用 `criteria.invalidate()`，让换会话/跨午夜 F5 仍能重算相对日期范围。合并后 `mvnw clean test` 全量 346 例通过，CI 4 组合全绿。
+2. **copy 按钮文案**：`copy` 提为成员字段 `copyButton`，`show()`/`clear()` 停计时器时一并复位为"复制"，避免 1.5s 内切提交后卡在"已复制"。
+3. **日期标题点击失步**：`TimelineView` 选中监听遇到 `DateRow` 时恢复到先前选中行（`rowsByHash.get(selectedHash)`）而非清空选中，保证高亮与 Enter 进 P5 一致。
+4. **时区切换双次 show**：移除 `CommitSummaryView` 内的 `timeDisplay` 监听，统一由 `HistoryView.applyFilter()` 刷新摘要，避免先 `show()` 再取消的重复调度与加载闪烁；同步修正 PR 正文与本留档的测试数。
+
+同时采纳 review 明确点名的代码卫生：删除无调用方的 `TimelineView.selectByHash(String)` 重载、去掉 `TimelineCell` 的 `tooltipFactory` 注入（直接调用 `UiSupport.tooltip`）、视图切换提示统一走 `UiSupport.tooltip`、时间线行间距 2px → 6px。
+
+> 未采纳的判断建议及理由：`TimelineView.selectedHash` 与外层 `ViewSelection` 不是冗余双份状态——前者是视图内部渲染所需的选中态（`setCommits` 后据此恢复行），后者是跨视图共享的单一真相源，职责不同；`.virtual-flow` 滚动读写按各自控件封装在 `HistoryView`/`TimelineView`，抽到 `UiSupport` 会让纯工具方法反向依赖具体控件；父提交帮助与正文兜底文案语义不同，留在各自视图更内聚；测试辅助各自构造提交（一个需 `parentCount` 生成合并提交），跨包复用 `TestCommits`（当前为 package-private）收益不抵可见性扩大。
 
 ---
 
