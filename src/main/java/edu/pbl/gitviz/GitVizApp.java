@@ -1,8 +1,10 @@
 package edu.pbl.gitviz;
 
+import edu.pbl.gitviz.service.AppAlreadyRunningException;
 import edu.pbl.gitviz.ui.AppContext;
 import edu.pbl.gitviz.ui.MainWindow;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.stage.Stage;
 
 /**
@@ -14,7 +16,13 @@ public final class GitVizApp extends Application {
 
     @Override
     public void start(Stage stage) {
-        context = AppContext.createDefault();
+        try {
+            context = AppContext.createDefault();
+        } catch (AppAlreadyRunningException e) {
+            MainWindow.showAlreadyRunning(e.dataDirectory());
+            Platform.exit();
+            return;
+        }
         new MainWindow(stage, context).show();
     }
 

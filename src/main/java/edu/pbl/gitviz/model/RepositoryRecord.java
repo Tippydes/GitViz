@@ -98,6 +98,69 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
                 openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
+    /** 置顶 / 取消置顶（§2.2.1 ④）。置顶的记录排在列表最前，且不计入最近仓库数上限。 */
+    public RepositoryRecord withPinned(boolean pinned) {
+        return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
+                openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
+    }
+
+    /**
+     * 重命名：只改显示名称，磁盘上的文件夹不受影响（§2.2.1 ④）。
+     *
+     * @param newDisplayName 首尾空格会被去掉；去掉后必须是 1～50 字
+     * @throws IllegalArgumentException 去掉首尾空格后为空或超过 50 字
+     */
+    public RepositoryRecord withDisplayName(String newDisplayName) {
+        String problem = displayNameProblem(newDisplayName);
+        if (problem != null) {
+            throw new IllegalArgumentException(problem);
+        }
+        return new RepositoryRecord(repoId, path, newDisplayName.strip(), rootCommitHash, firstOpenedAt,
+                lastOpenedAt, openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
+    }
+
+    /**
+     * 校验显示名称（§2.2.1 ④）：去掉首尾空格后必须是 1～50 字。
+     *
+     * <p>规则只在这里实现一份：{@link #withDisplayName} 用它兜底，重命名对话框用它做实时提示，
+     * 两处不会因为改动阈值而漂移。
+     *
+     * @return 不合格时的中文说明；合格时返回 null
+     */
+    public static String displayNameProblem(String candidate) {
+        String stripped = candidate == null ? "" : candidate.strip();
+        if (stripped.isEmpty()) {
+            return "显示名称不能为空";
+        }
+        if (stripped.length() > MAX_DISPLAY_NAME_LENGTH) {
+            return "显示名称最多 " + MAX_DISPLAY_NAME_LENGTH + " 字，当前 " + stripped.length() + " 字";
+        }
+        return null;
+    }
+
+    /**
+     * 重新定位：仓库文件夹被移动后把记录指到新位置（§2.2.1 ④）。
+     *
+     * <p>repoId 不变，所以挂在它下面的书签、筛选方案和缓存目录全部保留；打开次数与时间也不变，
+     * 重新定位不是一次新的打开。
+     *
+     * <p>提交数要一起换：记录里 {@code lastCommitCount == 0} 与 {@code rootCommitHash != null}
+     * 互相矛盾（#5 的启动校验会因此跳过这条记录）。把空仓库记录指到有提交的仓库（或反过来）时，
+     * 只换根提交不换提交数就会留下这种矛盾。
+     *
+     * @param newRoot           新的仓库根目录（已规范化）
+     * @param newRootCommitHash 新位置的根提交哈希；空仓库为 null
+     * @param commitCount       新位置的提交数；空仓库为 0
+     */
+    public RepositoryRecord relocatedTo(Path newRoot, String newRootCommitHash, int commitCount) {
+        Objects.requireNonNull(newRoot, "newRoot");
+        if (commitCount < 0) {
+            throw new IllegalArgumentException("commitCount 不能为负: " + commitCount);
+        }
+        return new RepositoryRecord(repoId, newRoot.toString(), displayName, newRootCommitHash, firstOpenedAt,
+                lastOpenedAt, openCount, commitCount, pinned, archived, lastActiveTab, defaultPresetId);
+    }
+
     /** 记录中的路径；文件被手工改坏时可能无法解析，由调用方决定如何处理。 */
     public Path repoPath() {
         return Path.of(path);

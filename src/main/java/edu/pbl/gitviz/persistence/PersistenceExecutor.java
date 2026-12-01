@@ -24,7 +24,8 @@ import java.util.function.Consumer;
  */
 public final class PersistenceExecutor implements AutoCloseable {
 
-    private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(3);
+    /** 退出时等待排队写入完成的默认超时时间（T25）。 */
+    public static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(3);
 
     private final AtomicFileWriter writer;
     private final Consumer<IOException> onFailure;

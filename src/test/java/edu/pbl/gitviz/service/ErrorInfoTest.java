@@ -51,6 +51,16 @@ class ErrorInfoTest {
     }
 
     @Test
+    void aCorruptedRecentRecordAlsoOffersRelocating() {
+        // 记录被手工改坏时双击同样要给"重新定位…"（§2.2.6 表 3 第一行）：
+        // invalidPath 的类型本来就是 PATH_MISSING，所以这里能补上该操作
+        ErrorInfo info = ErrorInfo.invalidPath("坏路径\u0000repo").withRelocateAction();
+
+        assertEquals(List.of(ErrorAction.RESELECT, ErrorAction.RELOCATE, ErrorAction.CLOSE), info.actions());
+        assertTrue(info.message().contains("重新定位"));
+    }
+
+    @Test
     void missingGitExplainsHowToInstallItAndWhereToChangeIt() {
         ErrorInfo info = ErrorInfo.gitMissing(PATH, null);
 
@@ -137,6 +147,22 @@ class ErrorInfoTest {
         assertEquals("git config --global --add safe.directory \"/data/repo\"", info.copyCommandText());
         assertEquals(Path.of("/data/repo").toString(), info.pathText(), "路径一栏显示命令实际指向的目录");
         assertTrue(info.message().contains(info.copyCommandText()), "说明里的命令与复制的内容要一致");
+    }
+
+    @Test
+    void aRepositoryPathContainingASingleQuoteIsKeptWhole() {
+        // 路径里的 ' 不能把路径截断：显示和 safe.directory 命令都必须指向完整目录
+        ErrorInfo info = ErrorInfo.from(failedGit("""
+                fatal: detected dubious ownership in repository at '/data/Bob's repo'
+                To add an exception for this directory, call:
+
+                \tgit config --global --add safe.directory '/data/Bob's repo'
+                """), Path.of("/data/Bob's repo/src/main"));
+
+        assertEquals(ErrorType.DUBIOUS_OWNERSHIP, info.type());
+        assertEquals(Path.of("/data/Bob's repo").toString(), info.pathText());
+        // 命令用双引号包路径，路径里的单引号不需要转义
+        assertEquals(ErrorInfo.safeDirectoryCommand(Path.of("/data/Bob's repo")), info.copyCommandText());
     }
 
     @Test

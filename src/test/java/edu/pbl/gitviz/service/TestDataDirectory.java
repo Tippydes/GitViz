@@ -1,7 +1,5 @@
 package edu.pbl.gitviz.service;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -35,8 +33,8 @@ final class TestDataDirectory implements AutoCloseable {
         Path dataRoot = tempDir.resolve("data");
         try {
             return new TestDataDirectory(dataRoot, RepositoryRegistry.open(dataRoot, clock));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (AppAlreadyRunningException e) {
+            throw new IllegalStateException(e);
         }
     }
 

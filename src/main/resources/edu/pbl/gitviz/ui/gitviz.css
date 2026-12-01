@@ -22,7 +22,6 @@
     -gv-warning: #9a6700;
     -gv-warning-bg: #fff8c5;
     -gv-warning-border: #d4a72c;
-    -gv-overlay: rgba(255, 255, 255, 0.75);
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -219,13 +218,69 @@
     -fx-border-color: -gv-border transparent transparent transparent;
 }
 
-.status-bar .status-warning {
-    -fx-text-fill: #9a6700;
-}
-
 .status-bar .label {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 12px;
+}
+
+.status-bar .status-warning {
+    -fx-text-fill: -gv-warning;
+}
+
+.status-bar .status-info {
+    -fx-text-fill: -gv-accent;
+}
+
+.status-link {
+    -fx-padding: 0;
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-accent;
+}
+
+.status-dismiss {
+    -fx-padding: 0 5;
+    -fx-font-size: 11px;
+    -fx-background-color: transparent;
+    -fx-text-fill: -gv-muted;
+    -fx-cursor: hand;
+}
+
+.status-dismiss:hover {
+    -fx-text-fill: -gv-text;
+}
+
+/* ---------- P1 持久化状态提示条 ---------- */
+
+.notice-banner {
+    -fx-padding: 10 14;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+}
+
+.notice-banner-warning {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+}
+
+.notice-banner-info {
+    -fx-background-color: -gv-info-bg;
+    -fx-border-color: -gv-info-border;
+}
+
+.notice-summary {
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.notice-detail {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.notice-dismiss {
+    -fx-font-size: 12px;
+    -fx-padding: 3 10;
 }
 
 /* ---------- P3 提交历史 ---------- */
@@ -258,10 +313,54 @@
     -fx-text-fill: white;
 }
 
-/* ---------- 读取中遮罩、P9 消息提示 ---------- */
+/* ---------- P2 加载进度、P9 消息提示 ---------- */
 
-.busy-overlay {
-    -fx-background-color: -gv-overlay;
+.loading-dialog {
+    -fx-padding: 12;
+}
+
+.loading-body {
+    -fx-padding: 4 4 0 4;
+}
+
+.loading-path {
+    -fx-font-family: "Monospaced";
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+/* 标记列固定宽度，"✓ ▶ ○"三种符号才能对齐成一列 */
+.loading-step-marker {
+    -fx-min-width: 16;
+    -fx-alignment: center;
+    -fx-font-size: 13px;
+}
+
+/* 已完成 / 进行中 / 未开始：只换颜色，步骤行不会跟着跳动 */
+.step-done {
+    -fx-text-fill: -gv-addition;
+}
+
+.step-active {
+    -fx-text-fill: -gv-accent;
+}
+
+.step-pending {
+    -fx-text-fill: -gv-muted;
+}
+
+.loading-step-text {
+    -fx-text-fill: -gv-text;
+}
+
+.loading-step-active {
+    -fx-font-weight: bold;
+}
+
+.loading-percent {
+    -fx-min-width: 40;
+    -fx-alignment: center-right;
+    -fx-text-fill: -gv-muted;
 }
 
 .technical-details {
@@ -619,4 +718,27 @@
     -fx-border-color: -gv-deletion;
     -fx-border-radius: 4;
     -fx-border-width: 1;
+}
+
+/* ---------- P1 最近仓库：失效路径与右键菜单（§2.2.1 ③④） ---------- */
+
+.recent-list .list-cell.recent-missing .recent-name,
+.recent-list .list-cell.recent-missing .recent-path {
+    -fx-text-fill: -gv-muted;
+}
+
+.recent-warning {
+    -fx-text-fill: -gv-warning;
+    -fx-font-size: 14px;
+}
+
+.recent-relocate {
+    -fx-font-size: 11px;
+    -fx-padding: 2 8;
+}
+
+/* 重命名输入框下方的校验说明 */
+.dialog-error {
+    -fx-text-fill: -gv-deletion;
+    -fx-font-size: 12px;
 }
