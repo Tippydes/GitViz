@@ -221,6 +221,23 @@ class DiffServiceTest {
         assertEquals(1, callCount(counterFile));
     }
 
+    @Test
+    void binaryReadHonoursCancellationLikeGitService() throws GitException {
+        GitService unreachableGit = new GitService(
+                new GitRunner(temp.resolve("no-such-git").toString(), Duration.ofSeconds(5), Map.of()));
+        DiffService service = new DiffService(unreachableGit);
+        FileChange binary = new FileChange("assets/logo.png", null, ChangeType.A, 0, 0, true);
+        CancellationToken token = new CancellationToken();
+        token.cancel();
+
+        // 与 GitService.readFileDiff 的二进制分支保持一致：已取消的请求抛 CANCELLED，
+        // 而不是返回一个不会被使用的结果（LoadSlot 会忽略 CANCELLED，界面上仍是静默丢弃）。
+        GitException error = assertThrows(GitException.class,
+                () -> service.readFileDiff(temp, "9".repeat(40), binary, token));
+
+        assertEquals(GitException.Kind.CANCELLED, error.kind());
+    }
+
     private static List<FileChange> manyChanges(int count) {
         List<FileChange> changes = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
