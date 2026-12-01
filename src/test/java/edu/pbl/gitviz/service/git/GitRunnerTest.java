@@ -50,15 +50,19 @@ class GitRunnerTest {
     }
 
     @Test
-    void fixesTheLanguageSoGitMessagesStayEnglish() throws GitException {
+    void fixesTheMessageLanguageWithoutDowngradingTheCharset() throws GitException {
         // 错误类型按 stderr 的英文文本判定（§2.2.6 表 3）。中文 Windows 上 git 可能带中文翻译，
-        // 一旦翻译，"not a git repository" 就变成"不是仓库"，判定会全部落到"命令失败"
+        // 一旦翻译，"not a git repository" 就变成"不是仓库"，判定会全部落到"命令失败"。
+        // 但 LC_ALL 会连 LC_CTYPE 一起降成 C，Linux/macOS 上 git 就把非 ASCII 路径当成非法字节，
+        // 所以只固定消息语言相关的变量。
         GitRunner runner = new GitRunner(FakeGit.echoingLanguage(temp).toString(),
                 Duration.ofSeconds(10), Map.of());
 
-        GitResult<String> result = runner.runText(null, GitCommand.of("--version"));
+        String line = runner.runText(null, GitCommand.of("--version")).stdout().strip();
 
-        assertEquals("C", result.stdout().strip());
+        assertTrue(line.contains("LC_ALL=[]"), "LC_ALL 不能被传下去，否则字符集跟着降级：" + line);
+        assertTrue(line.contains("LC_MESSAGES=[C]"), "消息语言要固定成英文：" + line);
+        assertTrue(line.contains("LANGUAGE=[C]"), "gettext 里 LANGUAGE 优先级最高，也要固定：" + line);
     }
 
     @Test
