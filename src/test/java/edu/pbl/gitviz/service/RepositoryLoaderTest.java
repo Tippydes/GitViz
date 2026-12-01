@@ -427,18 +427,42 @@ class RepositoryLoaderTest {
         assertFailure(ErrorType.NOT_A_REPOSITORY, failure);
     }
 
+    @Test
+    void aFailedRefreshLeavesTheExistingRecordUntouched() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("初始化");
+        GitService git = repo.gitService();
+        RepositorySession opened = loader(git).load(repo.root());
+        data.registry().recordOpened(opened.record());
+        RepositoryRecord before = data.registry().records().get(0);
+
+        // 仓库被整个移走（或删掉）：工作区里的 F5 会失败，但原会话与已有记录必须原样保留
+        // （§2.3.1 规则 3：失败不留下半成品，也不改写已有数据）
+        Path original = repo.root();
+        Files.move(original, temp.resolve("moved-away"));
+
+        assertThrows(OpenFailure.class, () -> loader(git).loadForRefresh(original, new CancellationToken()));
+
+        assertEquals(List.of(before), data.registry().records());
+        assertEquals(before.openCount(), data.registry().records().get(0).openCount(),
+                "失败的刷新不是一次新的打开");
+    }
+
     private static List<String> hashes(List<CommitRecord> commits) {
         return commits.stream().map(CommitRecord::hash).toList();
     }
 
-    /** 相对路径 → 大小、修改时间、内容摘要，覆盖 .git 在内的全部文件。 */
+    /** 相对路径 → 大小、修改时间、内容摘要，覆盖 .git 在内的全部文件；运行中的 app.lock 在 Windows 上持有强制锁，只校验元数据。 */
     private static Map<String, String> snapshot(Path root) {
         Map<String, String> files = new TreeMap<>();
         try (Stream<Path> paths = Files.walk(root)) {
             paths.filter(Files::isRegularFile).forEach(file -> {
                 try {
-                    files.put(root.relativize(file).toString(), Files.size(file) + " "
-                            + Files.getLastModifiedTime(file).toMillis() + " " + sha256(Files.readAllBytes(file)));
+                    String metadata = Files.size(file) + " " + Files.getLastModifiedTime(file).toMillis();
+                    String digest = file.getFileName().toString().equals("app.lock")
+                            ? "<locked>"
+                            : sha256(Files.readAllBytes(file));
+                    files.put(root.relativize(file).toString(), metadata + " " + digest);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }

@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.ChangeType;
+import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.model.FileDiff;
 import edu.pbl.gitviz.service.git.CancellationToken;
@@ -14,34 +16,31 @@ import java.util.Objects;
 /**
  * 提交说明正文与文件差异的按需读取服务（§1.3 表 1、§2.2.4 ② ④）。
  *
- * <p>提交说明正文缓存在内存中的小型 LRU 缓存（默认最多 100 条），不写盘；
- * 差异文本按文件即时调用 {@link GitService#readFileDiff} 读取，二进制文件直接跳过 git 调用。
- * 本类线程安全，可在后台线程中并发调用。
+ * <p>提交说明正文缓存在内存中的小型 LRU 缓存（默认最多 100 条）；差异按"提交 + 文件 + 选项"
+ * 缓存在另一个 LRU 里（默认约 20 份，§2.2.4 ⑤），来回切换文件时不必重复调用 git。
+ * 两者都只在内存中，差异文本从不写盘（§3.1 表 6）。本类线程安全，可在后台线程中并发调用。
  */
 public final class DiffService {
 
     public static final int DEFAULT_BODY_CACHE_CAPACITY = 100;
+    public static final int DEFAULT_DIFF_CACHE_CAPACITY = 20;
 
     private final GitService git;
     private final Map<BodyKey, String> bodyCache;
+    private final Map<DiffKey, FileDiff> diffCache;
 
     public DiffService(GitService git) {
-        this(git, DEFAULT_BODY_CACHE_CAPACITY);
+        this(git, DEFAULT_BODY_CACHE_CAPACITY, DEFAULT_DIFF_CACHE_CAPACITY);
     }
 
     public DiffService(GitService git, int bodyCacheCapacity) {
-        this.git = Objects.requireNonNull(git, "git");
-        if (bodyCacheCapacity <= 0) {
-            throw new IllegalArgumentException("缓存容量必须为正: " + bodyCacheCapacity);
-        }
-        this.bodyCache = new LinkedHashMap<>(16, 0.75f, true) {
-            private static final long serialVersionUID = 1L;
+        this(git, bodyCacheCapacity, DEFAULT_DIFF_CACHE_CAPACITY);
+    }
 
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<BodyKey, String> eldest) {
-                return size() > bodyCacheCapacity;
-            }
-        };
+    public DiffService(GitService git, int bodyCacheCapacity, int diffCacheCapacity) {
+        this.git = Objects.requireNonNull(git, "git");
+        this.bodyCache = lruCache(requirePositive(bodyCacheCapacity, "正文缓存容量"));
+        this.diffCache = lruCache(requirePositive(diffCacheCapacity, "差异缓存容量"));
     }
 
     /**
@@ -72,16 +71,69 @@ public final class DiffService {
      */
     public FileDiff readFileDiff(Path repoRoot, String commitHash, FileChange change, CancellationToken token)
             throws GitException {
+        return readFileDiff(repoRoot, commitHash, change, DiffOptions.DEFAULTS, token);
+    }
+
+    /**
+     * 同 {@link #readFileDiff(Path, String, FileChange, CancellationToken)}，但带差异选项。
+     * 缓存键包含仓库、提交、文件（含旧路径与变更类型）和两个选项，所以换选项会读到另一份结果，
+     * 换回来时又能命中先前那份。
+     *
+     * <p>同一个键被两个线程同时请求时，可能各启动一次 git；结果相同，只是多读一次，不做额外同步。
+     */
+    public FileDiff readFileDiff(Path repoRoot, String commitHash, FileChange change, DiffOptions options,
+                                 CancellationToken token) throws GitException {
         Objects.requireNonNull(repoRoot, "repoRoot");
         Objects.requireNonNull(commitHash, "commitHash");
         Objects.requireNonNull(change, "change");
+        Objects.requireNonNull(options, "options");
         Objects.requireNonNull(token, "token");
+
+        // 二进制不产生 git 调用，结果也不值得占 20 份文本差异的缓存槽位（否则连看几个图片就会把
+        // 之前读过的文本差异挤出去）。直接返回标记，查询缓存前短路。
         if (change.binary()) {
             return FileDiff.binary(change);
         }
-        return git.readFileDiff(repoRoot.toAbsolutePath().normalize(), commitHash, change, token);
+
+        DiffKey key = new DiffKey(repoRoot.toAbsolutePath().normalize(), commitHash,
+                change.path(), change.oldPath(), change.changeType(), options);
+        synchronized (diffCache) {
+            FileDiff cached = diffCache.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+
+        FileDiff diff = git.readFileDiff(key.repoRoot(), commitHash, change, options, token);
+        synchronized (diffCache) {
+            diffCache.put(key, diff);
+        }
+        return diff;
+    }
+
+    private static int requirePositive(int capacity, String name) {
+        if (capacity <= 0) {
+            throw new IllegalArgumentException(name + "必须为正: " + capacity);
+        }
+        return capacity;
+    }
+
+    /** 按访问顺序淘汰的 LRU：{@code accessOrder=true} 让 {@code get} 也刷新顺序。 */
+    private static <K, V> Map<K, V> lruCache(int capacity) {
+        return new LinkedHashMap<>(16, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > capacity;
+            }
+        };
     }
 
     private record BodyKey(Path repoRoot, String commitHash) {
+    }
+
+    private record DiffKey(Path repoRoot, String commitHash, String path, String oldPath,
+                           ChangeType changeType, DiffOptions options) {
     }
 }

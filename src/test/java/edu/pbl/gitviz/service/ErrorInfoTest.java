@@ -150,6 +150,22 @@ class ErrorInfoTest {
     }
 
     @Test
+    void aRepositoryPathContainingASingleQuoteIsKeptWhole() {
+        // 路径里的 ' 不能把路径截断：显示和 safe.directory 命令都必须指向完整目录
+        ErrorInfo info = ErrorInfo.from(failedGit("""
+                fatal: detected dubious ownership in repository at '/data/Bob's repo'
+                To add an exception for this directory, call:
+
+                \tgit config --global --add safe.directory '/data/Bob's repo'
+                """), Path.of("/data/Bob's repo/src/main"));
+
+        assertEquals(ErrorType.DUBIOUS_OWNERSHIP, info.type());
+        assertEquals(Path.of("/data/Bob's repo").toString(), info.pathText());
+        // 命令用双引号包路径，路径里的单引号不需要转义
+        assertEquals(ErrorInfo.safeDirectoryCommand(Path.of("/data/Bob's repo")), info.copyCommandText());
+    }
+
+    @Test
     void commandFailureOffersRetryingAndCopyingTheDetails() {
         ErrorInfo info = ErrorInfo.commandFailed(PATH, new IOException("磁盘读取出错"));
 

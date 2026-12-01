@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.service.RecentRepos;
 import edu.pbl.gitviz.service.git.GitVersion;
 import javafx.application.Platform;
@@ -40,6 +41,7 @@ public final class WelcomeView extends BorderPane {
     private final Label dropHint = new Label();
     private final Label gitPill = new Label();
     private final Tooltip gitTooltip = new Tooltip();
+    private final VBox noticeBox = new VBox(8);
     private final RecentReposView recentRepos;
 
     /**
@@ -61,11 +63,70 @@ public final class WelcomeView extends BorderPane {
         this.recentRepos = new RecentReposView(Objects.requireNonNull(recentActions, "recentActions"), recentListing);
 
         setTop(createHeader());
+        noticeBox.setVisible(false);
+        noticeBox.setManaged(false);
         HBox columns = createColumns(onOpen, onChooseFolder);
-        BorderPane.setMargin(columns, new Insets(24, 0, 0, 0));
-        setCenter(columns);
+        VBox.setVgrow(columns, Priority.ALWAYS);
+        VBox center = new VBox(16, noticeBox, columns);
+        BorderPane.setMargin(center, new Insets(20, 0, 0, 0));
+        setCenter(center);
         setBottom(createFooter(dataDirectory, onOpenDataDirectory));
         setGitChecking();
+    }
+
+    /** 显示持久化异常恢复、高版本只读或只读模式提醒（不弹窗，提供"打开数据目录"）。 */
+    public void setPersistenceNotices(List<PersistenceNotice> notices, Runnable onOpenDataDirectory,
+                                      Consumer<PersistenceNotice> onDismissNotice) {
+        Objects.requireNonNull(notices, "notices");
+        Objects.requireNonNull(onOpenDataDirectory, "onOpenDataDirectory");
+        Objects.requireNonNull(onDismissNotice, "onDismissNotice");
+        noticeBox.getChildren().clear();
+        boolean hasNotices = !notices.isEmpty();
+        noticeBox.setVisible(hasNotices);
+        noticeBox.setManaged(hasNotices);
+        for (PersistenceNotice notice : notices) {
+            noticeBox.getChildren().add(createNoticeBanner(notice, onOpenDataDirectory, onDismissNotice));
+        }
+    }
+
+    private HBox createNoticeBanner(PersistenceNotice notice, Runnable onOpenDataDirectory,
+                                    Consumer<PersistenceNotice> onDismissNotice) {
+        Label summary = new Label(notice.summary());
+        summary.getStyleClass().add("notice-summary");
+        summary.setWrapText(true);
+
+        VBox textColumn = new VBox(2, summary);
+        if (!notice.detail().isBlank()) {
+            Label detail = new Label(notice.detail());
+            detail.getStyleClass().add("notice-detail");
+            detail.setWrapText(true);
+            textColumn.getChildren().add(detail);
+        }
+        HBox.setHgrow(textColumn, Priority.ALWAYS);
+
+        HBox actions = new HBox(8);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        if (notice.offerOpenDataDirectory()) {
+            Hyperlink openDir = new Hyperlink("打开数据目录");
+            openDir.getStyleClass().add("footer-link");
+            openDir.setOnAction(event -> onOpenDataDirectory.run());
+            actions.getChildren().add(openDir);
+        }
+        if (!notice.persistent()) {
+            Button dismiss = new Button("知道了");
+            dismiss.getStyleClass().add("notice-dismiss");
+            dismiss.setOnAction(event -> onDismissNotice.accept(notice));
+            actions.getChildren().add(dismiss);
+        }
+
+        HBox banner = new HBox(12, textColumn, actions);
+        banner.setAlignment(Pos.CENTER_LEFT);
+        banner.getStyleClass().addAll("notice-banner",
+                notice.isWarning() ? "notice-banner-warning" : "notice-banner-info");
+        if (notice.technicalDetails() != null && !notice.technicalDetails().isBlank()) {
+            Tooltip.install(banner, new Tooltip(notice.technicalDetails()));
+        }
+        return banner;
     }
 
     public void focusPathField() {
