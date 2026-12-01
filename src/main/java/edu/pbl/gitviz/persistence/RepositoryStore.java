@@ -30,8 +30,8 @@ import java.util.function.Consumer;
  * 之后所有查找都在内存中进行：按 {@code repoId} 和按路径比较键各建一个 HashMap（§3.3.3 第 1 步）。
  * 仓库记录只在“打开成功”之后才 {@link #commit 提交}，所以校验失败或用户取消时不会新增也不会修改任何记录。
  *
- * <p>线程约定：{@link #commit} 与 {@link #records()} 只在 JavaFX 应用线程调用；
- * {@link #findByPath} 允许在后台线程打开仓库时调用（内部同步）。
+ * <p>线程约定：{@link #commit} 应在写盘场景下按序调用；{@link #records()}、{@link #findById}、
+ * {@link #findByPath}、{@link #commit} 与 {@link #save} 均内部同步，允许在后台线程安全读取。
  */
 public final class RepositoryStore {
 
@@ -192,7 +192,7 @@ public final class RepositoryStore {
     }
 
     /** 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。 */
-    public List<RepositoryRecord> records() {
+    public synchronized List<RepositoryRecord> records() {
         return List.copyOf(records);
     }
 

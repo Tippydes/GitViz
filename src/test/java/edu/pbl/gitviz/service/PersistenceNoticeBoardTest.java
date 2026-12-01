@@ -52,4 +52,17 @@ class PersistenceNoticeBoardTest {
         assertEquals(List.of(higher), board.active(), "关闭可忽略提示后，高版本只读持续警告仍保留");
         assertFalse(board.statusSummary().orElseThrow().hasDismissible());
     }
+
+    @Test
+    void writeDisabledRecoveryNoticeActsAsPersistentWarning() {
+        PersistenceNotice writeDisabled = PersistenceNotice.partialRecordsSkipped("仓库列表", 2, null, true);
+        PersistenceNotice normal = PersistenceNotice.recoveredFromBackup("设置", "settings.json.corrupt-1");
+        PersistenceNoticeBoard board = new PersistenceNoticeBoard(List.of(normal, writeDisabled));
+
+        assertTrue(writeDisabled.persistent());
+        assertTrue(writeDisabled.isWarning());
+        assertEquals(writeDisabled, board.active().get(0), "禁写降级恢复提示应作为持续警告置顶");
+        assertFalse(board.dismiss(writeDisabled));
+        assertTrue(board.statusSummary().orElseThrow().severe());
+    }
 }

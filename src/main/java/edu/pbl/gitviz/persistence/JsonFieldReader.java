@@ -256,16 +256,11 @@ public final class JsonFieldReader {
     public static String stringWithFallback(JsonObject obj, String key, int minLen, int maxLen,
                                             String fallback, Consumer<String> onRepair) {
         JsonElement el = obj.get(key);
-        if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+        if (el == null) {
             onRepair.accept("缺失或非字符串，回退默认值");
             return fallback;
         }
-        String value = el.getAsString();
-        if (value.length() < minLen || value.length() > maxLen) {
-            onRepair.accept("长度超出范围 [" + minLen + ", " + maxLen + "]，回退默认值");
-            return fallback;
-        }
-        return value;
+        return validateString(el, minLen, maxLen, fallback, "缺失或非字符串，回退默认值", onRepair);
     }
 
     /** 设置类文件专用：可选字符串；缺失或 null 原样返回 null，非字符串或长度超界时回退默认值（§3.4.2 表 9）。 */
@@ -275,8 +270,13 @@ public final class JsonFieldReader {
         if (el == null || el.isJsonNull()) {
             return null;
         }
+        return validateString(el, minLen, maxLen, fallback, "非字符串，回退默认值", onRepair);
+    }
+
+    private static String validateString(JsonElement el, int minLen, int maxLen, String fallback,
+                                         String wrongTypeReason, Consumer<String> onRepair) {
         if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
-            onRepair.accept("非字符串，回退默认值");
+            onRepair.accept(wrongTypeReason);
             return fallback;
         }
         String value = el.getAsString();

@@ -148,4 +148,37 @@
 - 在 [JsonDocumentLoaderTest.java](../../src/test/java/edu/pbl/gitviz/persistence/JsonDocumentLoaderTest.java) 新增 2 个用例（列表 `.corrupt` 复制失败禁止写回保护、`double` / 可选字符串回退辅助验证，共 9 个用例）；在 [RepositoryStoreTest.java](../../src/test/java/edu/pbl/gitviz/persistence/RepositoryStoreTest.java) 新增 1 个用例并补充修复日志断言（未规范化路径与 `rootCommitHash` 条件失配跳过，共 11 个用例）。
 - 整改后全量执行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`）：65 个主类与 33 个测试类编译 **0 警告**，**242 个测试全部通过（0 失败，0 错误，0 跳过）**。
 
+---
+
+## 合入 main（含 PR #26 / #27 / #29）与二轮审查收尾留档
+
+### 合并顺序决策
+结合 PR #27（`#3`）、PR #30（`#6`）、PR #32（`#5`）的冲突面、依赖与协作者修改状态，采用 **`PR #27 → PR #32 → PR #30`** 的顺序合并：
+1. **先合 PR #27（`#3`）**：已通过二轮复审与 4/4 CI 且无冲突；先落入 `main` 后，PR #32 只需合一次 `main` 即可同时消化 `#26`/`#27`/`#29`。
+2. **次合 PR #32（`#5`）**：合入包含 `#27` 在内的最新 `origin/main`（`078d094`）并一次解决冲突与二轮审查遗留项，待 CI 全绿后合入。
+3. **最后 PR #30（`#6`）**：其代码负责人（`LRXZH`）仍在按审查意见修改中，且与 `#27`（5 文件）、`#32`（10 文件）均有较多接口重叠（P2 加载遮罩与取消、`RepositoryStore.records()` 同步、表 11 校验），待前两者落入 `main` 后再一次性合入最新 `main` 收口最为稳妥。
+
+### 合入 `main` 的冲突解决
+合入最新 `origin/main`（`078d094`）时共处理 5 个重叠文件（其中 4 个存在合并冲突标记）：
+1. [system-design.md](../design/system-design.md)：在 §1.3 表 1 合并 `#7` 的 `FilterBar` / `CommitFilter` / `Authors` 与 `#5` 的 `PersistenceService` / `PersistenceRuntime` / `AppLog` / `SingleInstanceLock` 职责描述，并保留两边新增章节内容。
+2. [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)：合并 `#7` 的 `FilterState` / `FilterBar` 接线与状态栏提交统计，同步保留 `#5` 的 `persistenceStatusBox` 状态栏持久化提醒（不随仓库切换/刷新清除）。
+3. [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java)：接入 `#27` 的 P2 `inputBlocker`、`LoadDialogDelay`、`Scene` 级键盘过滤器与 `abortLoading()`（移除已废弃的 `busyOverlay` 与 `cancelLoading()`），同时保留 `#7` 的 `Ctrl+F` / `showWorkspace(..., resetFilters)` 与 `#5` 的 `PersistenceNoticeBoard` 监听注册与卸载顺序、`openDataDirectory()` 数据目录入口及 `showAlreadyRunning`。
+4. [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css)：合并 P2 加载样式、差异选项、筛选栏与持久化提示条，移除已废弃的 `-gv-overlay` 变量。
+5. [RepositoryLoaderTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryLoaderTest.java)：保留 `#27` 新增的 `aFailedRefreshLeavesTheExistingRecordUntouched` 与 `#5` 的 Windows `app.lock` 元数据快照处理。
+
+### 二轮审查收尾改动
+1. **`.corrupt` 隔离或备份失败禁写降级持续警示（Spec）**：
+   - 更新 [PersistenceNotice.java](../../src/main/java/edu/pbl/gitviz/model/PersistenceNotice.java)：`isWarning()` 对 `persistent == true` 的恢复降级提示同样判定为警告样式；新增区分“只读模式（`readOnly`）”与“可写状态下隔离/备份失败触发本次禁写”的提示构造（`recoveredFromBackup`、`corruptWithoutBackup`、`partialRecordsSkipped`），明确告知“本次只读 / 不会写回该文件”并置为 `persistent = true`，避免在非只读模式下误称“只读状态下未改名”。
+   - 更新 [JsonDocumentLoader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonDocumentLoader.java)：`DecodedFile` 与 `ValidationMode.emitNotice` 透传 `skippedWithoutBackup` 与 `env.readOnly()`；将双布尔参数 `saveCorruptCopy(file, env, allowed, move)` 拆分为 `isolateCorruptFile` 与 `copyCorruptSnapshot`。
+2. **`JsonFieldReader` 与 `RepositoryStore` 小幅收口（Standards）**：
+   - 更新 [JsonFieldReader.java](../../src/main/java/edu/pbl/gitviz/persistence/JsonFieldReader.java)：抽取 `validateString` 私有辅助方法消除 `stringWithFallback` 与 `optionalStringWithFallback` 的重复校验逻辑。
+   - 更新 [RepositoryStore.java](../../src/main/java/edu/pbl/gitviz/persistence/RepositoryStore.java)：为 `records()` 补齐 `synchronized` 并同步类注释中的线程安全说明。
+3. **测试与验证**：
+   - 在 [JsonDocumentLoaderTest.java](../../src/test/java/edu/pbl/gitviz/persistence/JsonDocumentLoaderTest.java) 强化 `disablesPersistenceWhenCorruptBackupCopyFailsBeforeSkippingInvalidListRecords` 断言并新增 `disablesPersistenceAndEmitsPersistentWarningWhenQuarantineFailsInWritableMode`（共 10 个用例）；在 [PersistenceNoticeBoardTest.java](../../src/test/java/edu/pbl/gitviz/service/PersistenceNoticeBoardTest.java) 新增 `writeDisabledRecoveryNoticeActsAsPersistentWarning`（共 3 个用例）。
+   - 代码修改完成后运行全量 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`）：80 个主类与 44 个测试类编译 **0 警告**，**301 个测试全部通过（0 失败，0 错误，0 跳过）**。
+
+### 留作后续 Issue 跟进的事项
+- **#18（设置 P8）**：复用已预留的 `JsonFieldReader` 浮点/可选字符串辅助方法、`ValidationMode.SETTINGS` 与 `PersistenceNotice.settingsRepaired` 实现 `SettingsStore`，并补齐 `window` 嵌套对象整体校验；按实际调用情况清理未用预留或 `offerOpenDataDirectory` 恒真分支。
+- **#31（仓库记录路径规范化）**：结合后续 `toRealPath()` 规范化与 PR #30 合入后的记录校验，一并评估收紧 `RepositoryRecord` 紧凑构造器（当前因兼容已有合成路径测试与进行中的 PR #30 暂未收紧）及检查 `RepositoryLoader.rootCommitHash` 边界，实现双端校验对齐（§3.4.1）。
+- **#21（交付验收与手工走查）**：纳入 PR #27（P2 进度与取消）与 PR #32（单实例拦截、`.bak` 恢复与高版本只读）的 JavaFX 界面手工走查清单及“从工作区发起加载失败不替换原会话”的会话级自动化测试说明。
 

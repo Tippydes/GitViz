@@ -41,7 +41,7 @@ public final class JsonDocumentLoader {
 
             @Override
             void emitNotice(String displayName, DecodeContext ctx, String skippedBackupName,
-                            Consumer<PersistenceNotice> noticeSink) {
+                            boolean skippedWithoutBackup, Consumer<PersistenceNotice> noticeSink) {
                 if (ctx.repairedCount() > 0) {
                     noticeSink.accept(PersistenceNotice.settingsRepaired(displayName, ctx.repairedCount()));
                 }
@@ -55,10 +55,10 @@ public final class JsonDocumentLoader {
 
             @Override
             void emitNotice(String displayName, DecodeContext ctx, String skippedBackupName,
-                            Consumer<PersistenceNotice> noticeSink) {
+                            boolean skippedWithoutBackup, Consumer<PersistenceNotice> noticeSink) {
                 if (ctx.skippedCount() > 0) {
                     noticeSink.accept(PersistenceNotice.partialRecordsSkipped(
-                            displayName, ctx.skippedCount(), skippedBackupName));
+                            displayName, ctx.skippedCount(), skippedBackupName, skippedWithoutBackup));
                 }
             }
         };
@@ -66,7 +66,7 @@ public final class JsonDocumentLoader {
         abstract boolean shouldBackupBeforeSkip();
 
         abstract void emitNotice(String displayName, DecodeContext ctx, String skippedBackupName,
-                                 Consumer<PersistenceNotice> noticeSink);
+                                 boolean skippedWithoutBackup, Consumer<PersistenceNotice> noticeSink);
     }
 
     @FunctionalInterface
@@ -193,12 +193,13 @@ public final class JsonDocumentLoader {
                         primary.fileSchemaVersion(), spec.currentVersion()));
             } else {
                 spec.validationMode().emitNotice(
-                        spec.displayName(), primary.ctx(), primary.skippedBackupName(), env.noticeSink());
+                        spec.displayName(), primary.ctx(), primary.skippedBackupName(),
+                        primary.skippedWithoutBackup(), env.noticeSink());
             }
             return new LoadOutcome<>(primary.value(), primary.persistent(), primary.effectiveSchemaVersion());
         } catch (Exception primaryFailure) {
             env.log().warn("加载 " + file + " 失败，尝试隔离并从备份恢复", primaryFailure);
-            String corruptName = saveCorruptCopy(file, env, !env.readOnly(), true);
+            String corruptName = isolateCorruptFile(file, env);
             Path backup = AtomicFileWriter.backupFileFor(file);
             if (!Files.exists(backup)) {
                 return fallbackToDefault(spec, env, corruptName, false);
@@ -215,9 +216,11 @@ public final class JsonDocumentLoader {
                             spec.displayName(), backup.getFileName().toString(),
                             recovered.fileSchemaVersion(), spec.currentVersion()));
                 } else {
-                    env.noticeSink().accept(PersistenceNotice.recoveredFromBackup(spec.displayName(), corruptName));
+                    env.noticeSink().accept(PersistenceNotice.recoveredFromBackup(
+                            spec.displayName(), corruptName, env.readOnly()));
                     spec.validationMode().emitNotice(
-                            spec.displayName(), recovered.ctx(), recovered.skippedBackupName(), env.noticeSink());
+                            spec.displayName(), recovered.ctx(), recovered.skippedBackupName(),
+                            recovered.skippedWithoutBackup(), env.noticeSink());
                 }
                 return new LoadOutcome<>(recovered.value(), canPersist, recovered.effectiveSchemaVersion());
             } catch (Exception backupFailure) {
@@ -230,7 +233,7 @@ public final class JsonDocumentLoader {
     private static <T> LoadOutcome<T> fallbackToDefault(JsonDocumentSpec<T> spec, LoadEnvironment env,
                                                         String corruptName, boolean backupAlsoCorrupt) {
         env.noticeSink().accept(PersistenceNotice.corruptWithoutBackup(
-                spec.displayName(), corruptName, spec.fallbackDescription(), backupAlsoCorrupt));
+                spec.displayName(), corruptName, spec.fallbackDescription(), backupAlsoCorrupt, env.readOnly()));
         boolean allowFutureWrites = !env.readOnly() && corruptName != null;
         return new LoadOutcome<>(spec.defaultSupplier().get(), allowFutureWrites, spec.currentVersion());
     }
@@ -264,7 +267,7 @@ public final class JsonDocumentLoader {
                 env.log().warn("高版本文件结构与当前版本不兼容，已回退空数据并保持只读：" + sourceFile, e);
                 value = spec.defaultSupplier().get();
             }
-            return new DecodedFile<>(value, false, true, fileVersion, spec.currentVersion(), ctx, null);
+            return new DecodedFile<>(value, false, true, fileVersion, spec.currentVersion(), ctx, null, false);
         }
 
         boolean migrated = false;
@@ -291,7 +294,7 @@ public final class JsonDocumentLoader {
                 env.log().warn(spec.displayName() + " 跳过无效记录：" + reason);
             }
             if (!env.readOnly() && !sourceIsBackup) {
-                skippedBackupName = saveCorruptCopy(sourceFile, env, true, false);
+                skippedBackupName = copyCorruptSnapshot(sourceFile, env);
                 skippedWithoutBackup = skippedBackupName == null;
             }
         }
@@ -301,7 +304,9 @@ public final class JsonDocumentLoader {
         }
 
         boolean persistent = !env.readOnly() && !skippedWithoutBackup;
-        return new DecodedFile<>(value, persistent, false, fileVersion, spec.currentVersion(), ctx, skippedBackupName);
+        return new DecodedFile<>(
+                value, persistent, false, fileVersion, spec.currentVersion(), ctx,
+                skippedBackupName, skippedWithoutBackup);
     }
 
     private static JsonObject applyMigrations(JsonObject root, int fromVersion, int targetVersion,
@@ -325,8 +330,22 @@ public final class JsonDocumentLoader {
         log.info("迁移前已保存旧版本备份：" + versionBackup.getFileName());
     }
 
-    private static String saveCorruptCopy(Path file, LoadEnvironment env, boolean allowed, boolean move) {
-        if (!allowed || !Files.isRegularFile(file)) {
+    private static String isolateCorruptFile(Path file, LoadEnvironment env) {
+        if (env.readOnly()) {
+            return null;
+        }
+        return transferCorrupt(file, env, true);
+    }
+
+    private static String copyCorruptSnapshot(Path file, LoadEnvironment env) {
+        if (env.readOnly()) {
+            return null;
+        }
+        return transferCorrupt(file, env, false);
+    }
+
+    private static String transferCorrupt(Path file, LoadEnvironment env, boolean move) {
+        if (!Files.isRegularFile(file)) {
             return null;
         }
         Path target = uniqueCorruptPath(file, env.clock());
@@ -366,6 +385,7 @@ public final class JsonDocumentLoader {
             int fileSchemaVersion,
             int effectiveSchemaVersion,
             DecodeContext ctx,
-            String skippedBackupName) {
+            String skippedBackupName,
+            boolean skippedWithoutBackup) {
     }
 }

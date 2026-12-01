@@ -307,6 +307,64 @@ class JsonDocumentLoaderTest {
         assertFalse(writeAttempted.get(), "复制 .corrupt 失败时，迁移结果也不得覆盖写回原文件");
         assertEquals(original, Files.readString(file, StandardCharsets.UTF_8));
         assertEquals(1, notices.size());
+        PersistenceNotice notice = notices.get(0);
+        assertTrue(notice.persistent(), "备份失败导致本次禁写时，界面提示必须持续显示");
+        assertTrue(notice.isWarning(), "备份失败触发禁写降级应以警告样式展示");
+        assertTrue(notice.summary().contains("备份失败") && notice.summary().contains("本次只读"));
+        assertTrue(notice.detail().contains("不会写回"));
+    }
+
+    @Test
+    void disablesPersistenceAndEmitsPersistentWarningWhenQuarantineFailsInWritableMode() throws Exception {
+        Path dataRoot = temp.resolve("data-quarantine-fail");
+        Path file = dataRoot.resolve("settings.json");
+        Path backup = AtomicFileWriter.backupFileFor(file);
+        Files.createDirectories(dataRoot);
+        String brokenMain = "{ 坏掉的原文件";
+        String validBackup = "{\"schemaVersion\":1,\"theme\":\"DARK\",\"fontSize\":16,\"label\":\"从备份恢复\"}";
+        Files.writeString(file, brokenMain, StandardCharsets.UTF_8);
+        Files.writeString(backup, validBackup, StandardCharsets.UTF_8);
+
+        AtomicBoolean writeAttempted = new AtomicBoolean(false);
+        List<PersistenceNotice> notices = new ArrayList<>();
+        JsonDocumentLoader.LoadOutcome<SampleSettings> recoveredOutcome = JsonDocumentLoader.load(
+                CLOCK, AppLog.disabled(), false,
+                (target, content) -> writeAttempted.set(true),
+                notices::add,
+                (src, dst, move) -> { throw new IOException("模拟改名隔离失败"); },
+                settingsSpec(file, 1, Map.of()));
+
+        assertEquals("从备份恢复", recoveredOutcome.value().label());
+        assertFalse(recoveredOutcome.persistent(), "隔离失败时本次运行必须禁止写回");
+        assertFalse(writeAttempted.get(), "隔离失败时不得写回主文件");
+        assertEquals(brokenMain, Files.readString(file, StandardCharsets.UTF_8));
+        assertEquals(1, notices.size());
+        PersistenceNotice recoveredNotice = notices.get(0);
+        assertTrue(recoveredNotice.persistent(), "可写状态下隔离失败禁写应持续警示");
+        assertTrue(recoveredNotice.isWarning());
+        assertTrue(recoveredNotice.summary().contains("本次只读"));
+        assertFalse(recoveredNotice.detail().contains("只读状态下未改名"), "非只读模式不应误称只读状态下未改名");
+        assertTrue(recoveredNotice.detail().contains("不会写回"));
+
+        // 无可用备份且隔离失败时同样持续警示且禁写
+        Files.delete(backup);
+        notices.clear();
+        JsonDocumentLoader.LoadOutcome<SampleSettings> fallbackOutcome = JsonDocumentLoader.load(
+                CLOCK, AppLog.disabled(), false,
+                (target, content) -> writeAttempted.set(true),
+                notices::add,
+                (src, dst, move) -> { throw new IOException("模拟改名隔离失败"); },
+                settingsSpec(file, 1, Map.of()));
+
+        assertEquals(SampleSettings.defaults(), fallbackOutcome.value());
+        assertFalse(fallbackOutcome.persistent());
+        assertFalse(writeAttempted.get());
+        assertEquals(1, notices.size());
+        PersistenceNotice fallbackNotice = notices.get(0);
+        assertTrue(fallbackNotice.persistent());
+        assertTrue(fallbackNotice.isWarning());
+        assertTrue(fallbackNotice.summary().contains("本次只读"));
+        assertTrue(fallbackNotice.detail().contains("不会写回"));
     }
 
     @Test

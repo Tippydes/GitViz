@@ -43,7 +43,7 @@ public record PersistenceNotice(
     }
 
     public boolean isWarning() {
-        return kind != Kind.RECOVERED_OR_REPAIRED;
+        return kind != Kind.RECOVERED_OR_REPAIRED || persistent;
     }
 
     /** 数据目录无法创建或写入探测失败时进入只读模式的持续警告。 */
@@ -62,37 +62,86 @@ public record PersistenceNotice(
 
     /** JSON 解析或顶层结构损坏，已隔离原文件并从 .bak 恢复成功。 */
     public static PersistenceNotice recoveredFromBackup(String displayName, String corruptFileName) {
+        return recoveredFromBackup(displayName, corruptFileName, false);
+    }
+
+    /**
+     * JSON 解析或顶层结构损坏，尝试隔离原文件并从 .bak 恢复成功。
+     *
+     * <p>若在可写状态下未能把损坏的原文件改名隔离，则本次运行禁止写回并持续警示（§3.6 ①）。
+     */
+    public static PersistenceNotice recoveredFromBackup(String displayName, String corruptFileName, boolean readOnly) {
         String label = nonBlank(displayName, "数据");
-        String detail = corruptFileName == null || corruptFileName.isBlank()
-                ? "原文件仍保留在原处（只读状态下未改名），程序已从 .bak 备份临时恢复本次数据。"
-                : "原文件已改名保留为 " + corruptFileName + "，程序已从 .bak 备份自动恢复数据。";
+        if (!isBlank(corruptFileName)) {
+            return new PersistenceNotice(
+                    Kind.RECOVERED_OR_REPAIRED,
+                    label + "文件已损坏，已从备份恢复",
+                    "原文件已改名保留为 " + corruptFileName + "，程序已从 .bak 备份自动恢复数据。",
+                    false,
+                    true,
+                    null);
+        }
+        if (readOnly) {
+            return new PersistenceNotice(
+                    Kind.RECOVERED_OR_REPAIRED,
+                    label + "文件已损坏，已从备份恢复",
+                    "原文件仍保留在原处（只读状态下未改名），程序已从 .bak 备份临时恢复本次数据。",
+                    false,
+                    true,
+                    null);
+        }
         return new PersistenceNotice(
                 Kind.RECOVERED_OR_REPAIRED,
-                label + "文件已损坏，已从备份恢复",
-                detail,
-                false,
+                label + "文件已损坏，已从备份恢复（本次只读）",
+                "无法将损坏的原文件改名隔离；为避免覆盖原文件与 .bak 备份，程序已从 .bak 恢复本次数据，且本次运行不会写回该文件。",
+                true,
                 true,
                 null);
     }
 
-    /** 主文件损坏且无可用备份（或备份也损坏），已回退为默认值或空列表。 */
+    /**
+     * 主文件损坏且无可用备份（或备份也损坏），已回退为默认值或空列表。
+     *
+     * <p>若在可写状态下未能把损坏的原文件改名隔离，则本次运行禁止写回并持续警示（§3.6 ①）。
+     */
     public static PersistenceNotice corruptWithoutBackup(String displayName, String corruptFileName,
-                                                         String fallbackDescription, boolean backupAlsoCorrupt) {
+                                                         String fallbackDescription, boolean backupAlsoCorrupt,
+                                                         boolean readOnly) {
         String label = nonBlank(displayName, "数据");
         String fallback = nonBlank(fallbackDescription, "默认值");
-        String summary = backupAlsoCorrupt
+        boolean quarantineFailed = !readOnly && isBlank(corruptFileName);
+        String baseSummary = backupAlsoCorrupt
                 ? label + "文件及备份均已损坏，已使用" + fallback
                 : label + "文件已损坏且无可用备份，已使用" + fallback;
-        String detail = corruptFileName == null || corruptFileName.isBlank()
-                ? "无法读取原文件，程序已回退为" + fallback + "以继续启动。"
-                : "损坏的原文件已保留为 " + corruptFileName + "，程序已使用" + fallback + "启动。";
-        return new PersistenceNotice(Kind.RECOVERED_OR_REPAIRED, summary, detail, false, true, null);
+        String summary = quarantineFailed ? baseSummary + "（本次只读）" : baseSummary;
+        String detail;
+        if (quarantineFailed) {
+            detail = "无法将损坏的原文件改名隔离；为保护原文件，程序已回退为" + fallback + "，且本次运行不会写回该文件。";
+        } else if (!isBlank(corruptFileName)) {
+            detail = "损坏的原文件已保留为 " + corruptFileName + "，程序已使用" + fallback + "启动。";
+        } else {
+            detail = "原文件仍保留在原处（只读状态下未改名），程序已回退为" + fallback + "以继续启动。";
+        }
+        return new PersistenceNotice(Kind.RECOVERED_OR_REPAIRED, summary, detail, quarantineFailed, true, null);
     }
 
-    /** 列表类文件中部分记录缺少主键、类型错误或约束无效：已复制原文件为 .corrupt 并跳过坏记录。 */
-    public static PersistenceNotice partialRecordsSkipped(String displayName, int skippedCount, String backupCopyName) {
+    /**
+     * 列表类文件中部分记录缺少主键、类型错误或约束无效：已复制原文件为 .corrupt 并跳过坏记录；
+     * 若复制失败则禁止本次写回并持续警示（§3.6 ①）。
+     */
+    public static PersistenceNotice partialRecordsSkipped(String displayName, int skippedCount,
+                                                          String backupCopyName, boolean writeDisabled) {
         String label = nonBlank(displayName, "数据");
-        String copyHint = backupCopyName == null || backupCopyName.isBlank()
+        if (writeDisabled) {
+            return new PersistenceNotice(
+                    Kind.RECOVERED_OR_REPAIRED,
+                    label + "中跳过 " + skippedCount + " 条无效记录（备份失败，本次只读）",
+                    "跳过异常记录前无法备份原文件为 .corrupt；为避免覆盖原文件中的异常记录，本次运行不会写回该文件，其余有效记录仍可正常使用。",
+                    true,
+                    true,
+                    null);
+        }
+        String copyHint = isBlank(backupCopyName)
                 ? "异常记录已被跳过"
                 : "原文件已备份为 " + backupCopyName;
         return new PersistenceNotice(
@@ -141,7 +190,11 @@ public record PersistenceNotice(
                 cause == null ? null : cause.toString());
     }
 
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
     private static String nonBlank(String value, String fallback) {
-        return value == null || value.isBlank() ? fallback : value;
+        return isBlank(value) ? fallback : value;
     }
 }
