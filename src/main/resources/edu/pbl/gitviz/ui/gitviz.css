@@ -19,6 +19,9 @@
     -gv-del-bg: #ffebe9;
     -gv-del-border: #ffcecb;
     -gv-del-gutter-bg: #ffd7d5;
+    -gv-warning: #9a6700;
+    -gv-warning-bg: #fff8c5;
+    -gv-warning-border: #d4a72c;
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -593,7 +596,70 @@
     -fx-text-fill: -gv-muted;
 }
 
+/* ---------- P5 差异选项、编码提示与大差异折叠 ---------- */
+
+.diff-option {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-option .box {
+    -fx-padding: 1 3 1 3;
+}
+
+.diff-option-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.diff-context-combo {
+    -fx-font-size: 12px;
+    -fx-pref-width: 68px;
+}
+
+.diff-encoding-notice {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10;
+}
+
+.diff-encoding-notice .label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-warning;
+}
+
+.diff-fold-link {
+    -fx-font-size: 13px;
+}
+
 .diff-lines-list .list-cell:filled:selected {
     -fx-background-color: -gv-row-bg;
     -fx-border-color: -gv-accent transparent -gv-accent transparent;
+}
+
+/* ---------- P3 筛选栏（§2.2.2 ③） ---------- */
+
+.filter-bar {
+    -fx-background-color: -gv-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+}
+
+.filter-bar .combo-box,
+.filter-bar .date-picker,
+.filter-bar .menu-button,
+.filter-bar .check-box,
+.filter-bar .text-field,
+.filter-bar .button {
+    -fx-font-size: 12px;
+}
+
+/* 手输的日期无法解析时标红：保留原值，不悄悄清空范围（FilterBar.DateConverter） */
+.filter-bar .date-picker.date-invalid {
+    -fx-border-color: -gv-deletion;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
 }

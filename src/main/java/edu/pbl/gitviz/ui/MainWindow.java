@@ -97,6 +97,8 @@ public final class MainWindow {
                 workspaceView::showHistory);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
                 this::chooseFolder);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN),
+                this::focusFilter);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
             if (session != null) {
                 workspaceView.detailBack();
@@ -245,7 +247,7 @@ public final class MainWindow {
             // 写 repositories.json 是"打开仓库"的最后一步（§2.3.2 ③）：只有成功打开才会走到这里。
             // 在 JavaFX 应用线程序列化快照，写线程只处理字符串。
             context.registry().recordOpened(loaded.record());
-            showWorkspace(loaded);
+            showWorkspace(loaded, countsAsOpen);
         });
         task.setOnCancelled(event -> {
             if (!isCurrent(task)) {
@@ -392,11 +394,22 @@ public final class MainWindow {
         welcomeView.focusPathField();
     }
 
-    private void showWorkspace(RepositorySession newSession) {
+    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框；P5 打开时由工作区自己忽略（§2.3.5 表 5）。 */
+    private void focusFilter() {
+        if (session != null) {
+            workspaceView.focusKeyword();
+        }
+    }
+
+    /**
+     * @param resetFilters true 表示这是一次新的打开（筛选条件回到"全部"）；false 表示 F5 刷新或
+     *                     下拉框重新选中同一个仓库，条件保留（T22）
+     */
+    private void showWorkspace(RepositorySession newSession, boolean resetFilters) {
         session = newSession;
         // 下次打开目录选择器时从这里开始：仓库根目录比用户输入的那一层更有用
         lastBrowsedDirectory = newSession.repoRoot();
-        workspaceView.setSession(newSession, context.registry().recentRepositories());
+        workspaceView.setSession(newSession, context.registry().recentRepositories(), resetFilters);
         content.getChildren().setAll(workspaceView);
         String name = newSession.hasCommits() ? newSession.displayName() : newSession.displayName() + "（空仓库）";
         stage.setTitle(BASE_TITLE + " — " + name);

@@ -4,6 +4,7 @@ import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.DiffService;
+import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.beans.value.ObservableValue;
@@ -42,7 +43,7 @@ public final class WorkspaceView extends BorderPane {
                     + "（例如检出了某个历史提交或标签）。\n"
                     + "在这种状态下做的新提交不属于任何分支，切换走之后可能很难再找到。";
 
-    private static final String HISTORY_SHORTCUTS = "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史";
+    private static final String HISTORY_SHORTCUTS = "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史 · Ctrl+F 筛选";
     private static final String DETAIL_SHORTCUTS = "Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表";
 
     /** 下拉框最后一项：回到选择目录的流程（T21）。 */
@@ -58,6 +59,8 @@ public final class WorkspaceView extends BorderPane {
     private final StackPane contentHost = new StackPane();
     private final HistoryView historyView;
     private final CommitDetailView commitDetailView;
+    /** P3 与之后的 P4 共用同一份筛选条件（§2.3.3）。 */
+    private final FilterState filterState = new FilterState();
 
     private final Consumer<Path> onSwitchRepo;
     private final Runnable onOpenOther;
@@ -79,7 +82,8 @@ public final class WorkspaceView extends BorderPane {
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
-        historyView = new HistoryView(timeDisplay, this::openCommitDetail);
+        historyView = new HistoryView(timeDisplay, filterState, this::openCommitDetail);
+        historyView.visibleCountProperty().addListener((observable, previous, current) -> updateHistoryStatus());
         commitDetailView = new CommitDetailView(
                 diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
 
@@ -91,8 +95,13 @@ public final class WorkspaceView extends BorderPane {
         showHistoryPanel();
     }
 
-    /** 显示一个新打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。 */
-    public void setSession(RepositorySession session, List<RepositoryRecord> recent) {
+    /**
+     * 显示一个新打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。
+     *
+     * @param resetFilters true 表示这是一次新的打开：筛选条件回到"全部"（§3.1 表 6，条件不写盘）；
+     *                     false 表示 F5 刷新，条件保留（T22）
+     */
+    public void setSession(RepositorySession session, List<RepositoryRecord> recent, boolean resetFilters) {
         currentSession = session;
         commitDetailView.clear();
 
@@ -104,8 +113,8 @@ public final class WorkspaceView extends BorderPane {
         warningLabel.setText(String.join("；", session.warnings()));
         warningLabel.setTooltip(session.warnings().isEmpty() ? null
                 : new Tooltip(String.join("\n", session.warnings())));
-        historyView.setCommits(session.commits());
-        historyView.setEmptyRepository(!session.hasCommits());
+        // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
+        historyView.setSession(session, resetFilters);
         setRecent(recent, session.record().repoId());
         showHistoryPanel();
     }
@@ -149,7 +158,7 @@ public final class WorkspaceView extends BorderPane {
     /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
     public void clear() {
         commitDetailView.clear();
-        historyView.setCommits(List.of());
+        historyView.clear();
         currentSession = null;
         showHistoryPanel();
     }
@@ -217,9 +226,22 @@ public final class WorkspaceView extends BorderPane {
         commitDetailView.setManaged(detail);
     }
 
+    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框（§2.2.2 ③、表 5）。 */
+    public void focusKeyword() {
+        if (!showingDetail) {
+            historyView.focusKeyword();
+        }
+    }
+
+    /** 状态栏：提交总数、当前显示数、作者数（§2.2.2 ⑦）。P5 打开时不覆盖它的状态栏。 */
     private void updateHistoryStatus() {
-        int count = currentSession == null ? 0 : currentSession.commitCount();
-        statusSummaryLabel.setText("共 " + count + " 条提交");
+        if (showingDetail) {
+            return;
+        }
+        int total = currentSession == null ? 0 : currentSession.commitCount();
+        int authors = currentSession == null ? 0 : currentSession.authorCount();
+        statusSummaryLabel.setText("提交 " + total + " · 显示 " + historyView.visibleCountProperty().get()
+                + " · 作者 " + authors);
         shortcutsLabel.setText(HISTORY_SHORTCUTS);
     }
 
