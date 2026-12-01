@@ -4,11 +4,16 @@ import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.GitService;
 
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * 仓库登记簿（服务层）：repositories.json 的读写门面与“最近打开的仓库”规则。
@@ -82,6 +87,84 @@ public final class RepositoryRegistry implements AutoCloseable {
     /** 两个路径是否指向同一个仓库：经子目录、符号链接或大小写差异都能识别。 */
     public boolean isSameRepository(Path first, Path second) {
         return RepositoryStore.pathKey(first).equals(RepositoryStore.pathKey(second));
+    }
+
+    /** 按路径查找记录：用于判断一个路径是不是已经在最近列表中（重新定位时的重复检查）。 */
+    public Optional<RepositoryRecord> findByPath(Path path) {
+        return store.findByPath(path);
+    }
+
+    /**
+     * 检查每条记录的路径是否还存在（§2.2.1 ③ 的“启动时检查”）。
+     *
+     * <p>失效记录往往指向断开的网络盘或已卸载的卷，{@code Files.isDirectory} 可能阻塞到 SMB 超时，
+     * 所以<b>只能在后台线程调用</b>。界面拿到结果后只读这个集合，绝不在渲染单元格时碰文件系统
+     * （AGENTS.md：文件读写不放在 JavaFX 应用线程）。
+     *
+     * @return 路径已不存在、无法解析或没有权限访问的 repoId；归档的记录不显示，不参与检查
+     */
+    public Set<String> findMissingRepoIds() {
+        Set<String> missing = new HashSet<>();
+        for (RepositoryRecord record : store.records()) {
+            if (record.archived()) {
+                continue;
+            }
+            try {
+                if (!Files.isDirectory(record.repoPath())) {
+                    missing.add(record.repoId());
+                }
+            } catch (InvalidPathException | SecurityException e) {
+                // 记录被手工改坏：同样按失效显示，而不是让整个列表崩掉
+                missing.add(record.repoId());
+            }
+        }
+        return Set.copyOf(missing);
+    }
+
+    /** 按 repoId 查找当前记录：菜单操作可能排在一次耗时读取之后，执行前用它重新取最新状态。 */
+    public Optional<RepositoryRecord> findById(String repoId) {
+        return store.findById(repoId);
+    }
+
+    /**
+     * 置顶 / 取消置顶并立即写盘（§3.6 ⑥）。置顶的记录排在列表最前，且不计入最近仓库数上限。
+     */
+    public RepositoryRecord setPinned(RepositoryRecord record, boolean pinned) {
+        return save(latest(record).withPinned(pinned));
+    }
+
+    /**
+     * 重命名（只改显示名称）并立即写盘；磁盘上的文件夹不受影响（§2.2.1 ④）。
+     *
+     * @throws IllegalArgumentException 去掉首尾空格后不是 1～50 字
+     */
+    public RepositoryRecord rename(RepositoryRecord record, String displayName) {
+        return save(latest(record).withDisplayName(displayName));
+    }
+
+    /**
+     * 重新定位到新位置并立即写盘。repoId 不变，书签、方案与缓存随之保留（§2.2.1 ④）。
+     *
+     * @param newRoot           新的仓库根目录（已规范化）
+     * @param newRootCommitHash 新位置的根提交哈希；空仓库为 null
+     * @param commitCount       新位置的提交数；与根提交一起换，避免两者矛盾
+     */
+    public RepositoryRecord relocate(RepositoryRecord record, Path newRoot, String newRootCommitHash,
+                                      int commitCount) {
+        return save(latest(record).relocatedTo(newRoot, newRootCommitHash, commitCount));
+    }
+
+    /**
+     * 以存储中的最新状态为基准：菜单操作可能携带一次耗时读取之前的快照，
+     * 直接写回会把期间完成的置顶或重命名覆盖掉。
+     */
+    private RepositoryRecord latest(RepositoryRecord record) {
+        return store.findById(record.repoId()).orElse(record);
+    }
+
+    private RepositoryRecord save(RepositoryRecord record) {
+        store.update(Objects.requireNonNull(record, "record"));
+        return record;
     }
 
     /**

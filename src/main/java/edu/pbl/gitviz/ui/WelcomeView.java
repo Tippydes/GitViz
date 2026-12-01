@@ -1,7 +1,6 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.PersistenceNotice;
-import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.RecentRepos;
 import edu.pbl.gitviz.service.git.GitVersion;
 import javafx.application.Platform;
@@ -26,6 +25,7 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -47,20 +47,20 @@ public final class WelcomeView extends BorderPane {
     /**
      * @param onOpen              打开仓库（三种方式共用）
      * @param onChooseFolder      弹出系统目录选择器
-     * @param onOpenRecent        双击最近仓库打开
+     * @param recentActions       最近仓库列表上的操作（打开、置顶、重命名、重新定位）
      * @param dataDirectory       数据目录，显示在页面底部
      * @param onOpenDataDirectory 点击数据目录时执行（由调用方放到后台线程）
      * @param recentListing       按过滤词取最近仓库列表；规则由服务层计算
      */
     public WelcomeView(Consumer<String> onOpen, Runnable onChooseFolder,
-                       Consumer<RepositoryRecord> onOpenRecent, Path dataDirectory,
+                       RecentRepoActions recentActions, Path dataDirectory,
                        Runnable onOpenDataDirectory, Function<String, RecentRepos.Listing> recentListing) {
         Objects.requireNonNull(onOpen, "onOpen");
         Objects.requireNonNull(onChooseFolder, "onChooseFolder");
         Objects.requireNonNull(dataDirectory, "dataDirectory");
         Objects.requireNonNull(onOpenDataDirectory, "onOpenDataDirectory");
         getStyleClass().add("welcome-view");
-        this.recentRepos = new RecentReposView(Objects.requireNonNull(onOpenRecent, "onOpenRecent"), recentListing);
+        this.recentRepos = new RecentReposView(Objects.requireNonNull(recentActions, "recentActions"), recentListing);
 
         setTop(createHeader());
         noticeBox.setVisible(false);
@@ -140,6 +140,11 @@ public final class WelcomeView extends BorderPane {
     /** 按当前过滤词刷新右侧列表；回到 P1 或打开仓库成功后调用。 */
     public void refreshRecent() {
         recentRepos.refresh();
+    }
+
+    /** 更新“路径已失效”的记录集合（服务层在后台检查好，界面渲染时只读它）。 */
+    public void setMissingRepos(Set<String> repoIds) {
+        recentRepos.setMissingRepos(repoIds);
     }
 
     /** 状态胶囊：检测中（灰）。 */

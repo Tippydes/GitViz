@@ -30,8 +30,9 @@ import java.util.function.Consumer;
  * 之后所有查找都在内存中进行：按 {@code repoId} 和按路径比较键各建一个 HashMap（§3.3.3 第 1 步）。
  * 仓库记录只在“打开成功”之后才 {@link #commit 提交}，所以校验失败或用户取消时不会新增也不会修改任何记录。
  *
- * <p>线程约定：{@link #commit} 应在写盘场景下按序调用；{@link #records()}、{@link #findById}、
- * {@link #findByPath}、{@link #commit} 与 {@link #save} 均内部同步，允许在后台线程安全读取。
+ * <p>线程约定：{@link #commit} 与 {@link #update} 在写盘场景下按序调用，与 {@link #records()}、
+ * {@link #findById}、{@link #findByPath} 及 {@link #save} 一同内部同步；{@link #records()} 也会被后台的
+ * 失效路径检查（{@code RepositoryRegistry.findMissingRepoIds}）读取，因此允许在后台线程安全调用。
  */
 public final class RepositoryStore {
 
@@ -191,7 +192,13 @@ public final class RepositoryStore {
                 openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
-    /** 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。 */
+    /**
+     * 全部记录（含已归档的），顺序与文件中的一致。调用方拿到的是只读副本。
+     *
+     * <p>同步的原因：失效路径检查在后台线程调用它（{@code RepositoryRegistry.findMissingRepoIds}），
+     * 而 {@link #commit} / {@link #update} 在 JavaFX 应用线程上改同一个 {@code ArrayList}。
+     * 只读副本照样要加锁，否则可能读到"改到一半"的列表（#6 三轮审查 P2）。
+     */
     public synchronized List<RepositoryRecord> records() {
         return List.copyOf(records);
     }
@@ -256,6 +263,40 @@ public final class RepositoryStore {
     }
 
     /**
+     * 修改一条已有记录并立即写盘：置顶、重命名、重新定位（§3.6 ⑥）。
+     *
+     * <p>与 {@link #commit} 的区别是语义：commit 处理“打开成功”的结果，允许新增记录；
+     * 这里只更新已经存在的记录，repoId 不变，因此书签、方案与缓存目录不受影响。
+     *
+     * @throws IllegalArgumentException 记录不存在（例如数据文件被手工删除），
+     *                                  或新路径已属于另一条记录（§3.4.3：path 全局唯一）
+     */
+    public synchronized void update(RepositoryRecord record) {
+        Objects.requireNonNull(record, "record");
+        RepositoryRecord previous = byRepoId.get(record.repoId());
+        if (previous == null) {
+            throw new IllegalArgumentException("没有这条仓库记录：" + record.repoId());
+        }
+        // §3.4.3 的"path 全局唯一"是持久化层自己的不变量：界面层的重复检查只是为了给出更友好的
+        // 文案，服务层或以后的功能直接调用 update 时也必须被挡住，否则 byPathKey 会被另一条记录顶掉
+        String key = pathKeyOrNull(record);
+        RepositoryRecord occupant = key == null ? null : byPathKey.get(key);
+        if (occupant != null && !occupant.repoId().equals(record.repoId())) {
+            throw new IllegalArgumentException("这个位置已经是另一条仓库记录：" + record.path());
+        }
+        int index = records.indexOf(previous);
+        if (index < 0) {
+            records.add(record);
+        } else {
+            records.set(index, record);
+        }
+        byRepoId.put(record.repoId(), record);
+        removePathIndex(previous);
+        indexPath(record);
+        save();
+    }
+
+    /**
      * 把内存中的完整数据序列化成字符串快照，交给写线程整文件重写。在调用线程（JavaFX 应用线程）上序列化。
      *
      * <p>只读模式或文件版本高于当前程序时直接返回，绝不覆写磁盘上的高版本字段或用户数据。
@@ -285,6 +326,21 @@ public final class RepositoryStore {
             byPathKey.put(pathKey(record.repoPath()), record);
         } catch (InvalidPathException e) {
             // 路径无法解析：记录仍保留在列表中，只是无法通过路径打开
+        }
+    }
+
+    /**
+     * 路径比较键；无法解析时返回 null（记录被手工改坏）。
+     *
+     * <p>参数收整个记录而不是 {@code Path}：{@code record.repoPath()} 自己就会抛
+     * {@link InvalidPathException}，如果它在进方法前求值，这个 try 就形同虚设——置顶或重命名
+     * 一条坏记录会直接把异常甩到 JavaFX 应用线程上（#6 三轮审查 P2）。
+     */
+    private static String pathKeyOrNull(RepositoryRecord record) {
+        try {
+            return pathKey(record.repoPath());
+        } catch (InvalidPathException e) {
+            return null;
         }
     }
 
