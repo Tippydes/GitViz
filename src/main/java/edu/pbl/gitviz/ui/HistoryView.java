@@ -98,6 +98,9 @@ public final class HistoryView extends VBox {
         // 条件变化时重新筛选；正在整体切换会话时由 setSession 统一筛一次
         criteria.addListener((observable, previous, current) -> {
             if (!applyingSession) {
+                // 相对范围是"应用时以当天为基准"换算的：跨过午夜后只改作者/关键词，
+                // 只读日期框也要跟着换到新的"今天"，否则界面显示的范围和实际筛选会不一致
+                filterBar.refreshDates();
                 applyFilter();
             }
         });
@@ -205,7 +208,7 @@ public final class HistoryView extends VBox {
             Label title = new Label("没有符合条件的提交");
             title.getStyleClass().add("empty-state-title");
             Hyperlink reset = new Hyperlink("重置筛选");
-            reset.setOnAction(event -> filterState.reset());
+            reset.setOnAction(event -> filterBar.resetFilters());
             VBox placeholder = new VBox(6, title, reset);
             placeholder.setAlignment(Pos.CENTER);
             table.setPlaceholder(placeholder);

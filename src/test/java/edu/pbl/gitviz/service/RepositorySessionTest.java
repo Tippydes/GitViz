@@ -12,6 +12,7 @@ import java.util.UUID;
 
 import static edu.pbl.gitviz.service.TestCommits.commit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -50,5 +51,20 @@ class RepositorySessionTest {
 
         assertTrue(session.authors().isEmpty());
         assertEquals(0, session.authorCount());
+    }
+
+    @Test
+    void authorsAreImmutableLikeCommits() {
+        List<CommitRecord> commits = List.of(
+                commit("a000000000000000000000000000000000000001", "李同学", "li@example.com", "初始化",
+                        "2026-11-01T10:00:00+08:00"));
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"),
+                commits.get(0).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
+        RepositorySession session = new RepositorySession(Path.of("repo"),
+                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record);
+
+        // §2.3.3：会话不可变。调用方拿到 authors() 也改不动内部状态
+        assertThrows(UnsupportedOperationException.class, () -> session.authors().clear());
+        assertEquals(1, session.authorCount());
     }
 }

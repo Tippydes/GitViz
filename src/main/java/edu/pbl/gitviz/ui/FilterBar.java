@@ -44,26 +44,6 @@ public final class FilterBar extends HBox {
     /** 关键词的防抖时间（§2.2.2 ③）。 */
     static final Duration KEYWORD_DELAY = Duration.millis(300);
 
-    private static final StringConverter<LocalDate> ISO_DATE = new StringConverter<>() {
-        @Override
-        public String toString(LocalDate date) {
-            return date == null ? "" : date.toString();
-        }
-
-        @Override
-        public LocalDate fromString(String text) {
-            if (text == null || text.isBlank()) {
-                return null;
-            }
-            try {
-                return LocalDate.parse(text.strip());
-            } catch (DateTimeParseException malformed) {
-                // 手输的格式不认识时按"没有填"处理：DatePicker 会把输入框恢复成原来的日期
-                return null;
-            }
-        }
-    };
-
     private final FilterState state;
     private final Supplier<LocalDate> today;
     private final MenuButton authorsButton = new MenuButton();
@@ -165,11 +145,10 @@ public final class FilterBar extends HBox {
         });
 
         for (DatePicker picker : List.of(startPicker, endPicker)) {
-            picker.setConverter(ISO_DATE);
-            picker.setPrefWidth(130);
+            picker.setPrefWidth(140);
         }
-        startPicker.setPromptText("起始日期");
-        endPicker.setPromptText("结束日期");
+        startPicker.setPromptText("起始 yyyy-MM-dd");
+        endPicker.setPromptText("结束 yyyy-MM-dd");
         bindDatePicker(startPicker, state.startDateProperty());
         bindDatePicker(endPicker, state.endDateProperty());
     }
@@ -179,6 +158,14 @@ public final class FilterBar extends HBox {
      * 两个日期框的规则完全一样，抽出来免得改一处忘另一处。
      */
     private void bindDatePicker(DatePicker picker, ObjectProperty<LocalDate> property) {
+        DateConverter converter = new DateConverter(picker);
+        picker.setConverter(converter);
+        // DatePicker 自己不管格式错误：失焦时把非法文本退回当前值，别让脏文本留在框里
+        picker.getEditor().focusedProperty().addListener((observable, wasFocused, focused) -> {
+            if (!focused) {
+                converter.revertIfInvalid();
+            }
+        });
         picker.valueProperty().addListener((observable, previous, current) -> {
             if (!syncing && state.dateRangeProperty().get() == DateRange.CUSTOM) {
                 property.set(current);
@@ -211,11 +198,7 @@ public final class FilterBar extends HBox {
     private Button createResetButton() {
         Button resetButton = new Button("重置");
         resetButton.setTooltip(new Tooltip("恢复为全部条件"));
-        resetButton.setOnAction(event -> {
-            // 先丢掉还没生效的输入：否则 300 毫秒后它会把旧文字回写到刚重置的状态里
-            discardPendingKeyword();
-            state.reset();
-        });
+        resetButton.setOnAction(event -> resetFilters());
         // 输入框里已打字但还没生效时也要可点，否则前 300 毫秒内"重置"是灰的
         resetButton.disableProperty().bind(Bindings.createBooleanBinding(
                 () -> state.criteria(today.get()).isAll() && keywordField.getText().strip().isEmpty(),
@@ -238,6 +221,16 @@ public final class FilterBar extends HBox {
     void discardPendingKeyword() {
         keywordDelay.stop();
         syncControls(() -> keywordField.setText(state.keywordProperty().get()));
+    }
+
+    /**
+     * 恢复成"全部条件"。必须先丢掉还没生效的关键词输入：当状态里的关键词本来就是空串时，
+     * {@code state.reset()} 里的 {@code keyword.set("")} 不会触发属性变化，计时器也就不会停，
+     * 300 毫秒后待生效的文字会把刚重置的列表再筛一次（空结果里的"重置筛选"链接尤其明显）。
+     */
+    void resetFilters() {
+        discardPendingKeyword();
+        state.reset();
     }
 
     /** 重新换算只读日期（跨天后按 F5 刷新时调用，§2.2.2 ③）。 */
@@ -338,6 +331,69 @@ public final class FilterBar extends HBox {
             change.run();
         } finally {
             syncing = false;
+        }
+    }
+
+    /**
+     * 日期框的转换器：空白表示"不限"，无法解析的输入保留原值并标红。
+     *
+     * <p>这里有两个陷阱，都由 {@code DatePicker.commitValue()} 的实现决定：它把
+     * {@code converter.fromString(text)} 的结果直接 {@code setValue(...)}，既没有 try/catch，
+     * 也不会在失败时 {@code cancelEdit()}。所以格式错误不能返回 null（筛选范围会被悄悄扩大），
+     * 也不能抛 {@link DateTimeParseException}（会变成 FX 线程上的未捕获异常）。保留原值，
+     * 再用 {@code date-invalid} 样式和提示文字告诉用户格式不对，是唯一既不扩大范围又不崩的做法。
+     */
+    private static final class DateConverter extends StringConverter<LocalDate> {
+
+        private final DatePicker picker;
+        private boolean invalid;
+
+        DateConverter(DatePicker picker) {
+            this.picker = picker;
+        }
+
+        @Override
+        public String toString(LocalDate date) {
+            return date == null ? "" : date.toString();
+        }
+
+        @Override
+        public LocalDate fromString(String text) {
+            if (text == null || text.isBlank()) {
+                mark(false);
+                return null;
+            }
+            try {
+                LocalDate parsed = LocalDate.parse(text.strip());
+                mark(false);
+                return parsed;
+            } catch (DateTimeParseException malformed) {
+                // 手输的不是合法日期：保留原值，绝不能当成"清空"
+                mark(true);
+                return picker.getValue();
+            }
+        }
+
+        /** 失焦时如果还是非法文本，把输入框退回当前值，别让脏文本挂在框里。 */
+        void revertIfInvalid() {
+            if (!invalid) {
+                return;
+            }
+            mark(false);
+            picker.getEditor().setText(toString(picker.getValue()));
+        }
+
+        private void mark(boolean bad) {
+            invalid = bad;
+            if (bad) {
+                if (!picker.getStyleClass().contains("date-invalid")) {
+                    picker.getStyleClass().add("date-invalid");
+                }
+                picker.setTooltip(new Tooltip("日期格式应为 yyyy-MM-dd，例如 2026-11-01"));
+            } else {
+                picker.getStyleClass().remove("date-invalid");
+                picker.setTooltip(null);
+            }
         }
     }
 }

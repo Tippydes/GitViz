@@ -49,7 +49,9 @@ public final class RepositorySession {
             index.put(commit.hash(), commit);
         }
         this.commitsByHash = index;
-        this.authors = Authors.summarize(this.commits);
+        // 和 commits / warnings 一样做防御性复制：Authors.summarize 返回的是可变列表，
+        // 直接交出去的话调用方 clear() 一下就会改掉会话内部状态
+        this.authors = List.copyOf(Authors.summarize(this.commits));
         this.warnings = List.copyOf(warnings);
         this.record = Objects.requireNonNull(record, "record");
     }

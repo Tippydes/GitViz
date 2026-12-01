@@ -572,3 +572,10 @@
 .filter-bar .button {
     -fx-font-size: 12px;
 }
+
+/* 手输的日期无法解析时标红：保留原值，不悄悄清空范围（FilterBar.DateConverter） */
+.filter-bar .date-picker.date-invalid {
+    -fx-border-color: -gv-deletion;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+}
