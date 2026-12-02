@@ -106,3 +106,25 @@
 - 新增 `HistoryViewTest`：1 例，验证 ★ 前缀与空提交说明组合。
 - `HistoryViewTest`、`BookmarkEditorStateTest`、`BookmarkServiceTest` 共 9 例通过。
 - 页面入口、右键菜单、Ctrl+D、P5 按钮和 ★ 实际重绘列入统一手工走查。
+
+---
+
+## 小任务 7：未知提交时间、删除测试与手工走查
+
+### 设计缺口与决定
+- Git 对 1970 年以前的部分提交不提供作者时间，原设计却把 `commitTimeSnapshot` 定为必填。实现中先向用户说明了缺口并建议改为可空。
+- 最终把 `commitTimeSnapshot` 调整为可选：无法取得时间时写 null，不伪造时间；后续 P6 显示“提交时间未知”。`docs/design/system-design.md` §3.4.5 已同步。
+- 该调整不改变字段类型或 schemaVersion，旧文件仍可直接读取。
+
+### 完成内容
+- `BookmarkService.draftFor` 对未知提交时间不再拒绝，改为生成 null 快照。
+- `BookmarkStore` 与 `JsonFieldReader` 支持可选 ISO-8601 时间。
+- 补充服务层删除测试：删除后内存与重新加载的 `bookmarks.json` 都为空列表。
+
+### 手工走查
+1. 用临时 `user.home` 启动应用并打开 GitViz 仓库。
+2. P3 选中一条提交，点击摘要区“编辑笔记”，确认进入“添加书签”对话框，顶部显示短哈希、标题和作者。
+3. 输入两行笔记后保存，P3 对应提交立即出现“★”。
+4. 再次按 Ctrl+D，确认标题变为“编辑书签”，笔记预填且出现“删除书签”按钮。
+5. 检查临时 `~/.gitviz/bookmarks.json`：中文无乱码，换行保存为 `\n`，字段齐全且时间带 `+08:00`。
+6. 删除书签的 P9 确认未在自动化走查中实际点下，以避免执行 GUI 删除；服务层删除与磁盘空列表由自动化测试覆盖。

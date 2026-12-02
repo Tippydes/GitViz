@@ -126,6 +126,45 @@ class BookmarkServiceTest {
         }
     }
 
+    @Test
+    void commitsWithoutATimeCanStillBeBookmarked() throws Exception {
+        try (PersistenceService persistence = PersistenceService.open(temp.resolve("data"), CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repository = registerRepository(registry, temp.resolve("旧仓库"));
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord oldCommit = commit("f".repeat(40), "作者", "old@example.com", "旧提交", null);
+
+            BookmarkService.SaveResult saved = service.save(service.draftFor(repository.repoId(), oldCommit));
+
+            assertEquals(null, saved.bookmark().commitTimeSnapshot());
+            assertEquals(saved.bookmark(), service.find(repository.repoId(), oldCommit.hash()).orElseThrow());
+        }
+    }
+
+    @Test
+    void deletesAnExistingBookmarkAndWritesTheEmptyList() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repository = registerRepository(registry, temp.resolve("仓库"));
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord commit = commit("a".repeat(40), "作者", "a@example.com",
+                    "提交", "2026-11-01T10:00:00+08:00");
+            CommitBookmark saved = service.save(service.draftFor(repository.repoId(), commit)).bookmark();
+
+            BookmarkService.DeleteResult deleted = service.delete(repository.repoId(), saved.bookmarkId());
+
+            assertTrue(deleted.removed());
+            assertTrue(deleted.persisted());
+            assertTrue(service.find(repository.repoId(), commit.hash()).isEmpty());
+        }
+
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK)) {
+            BookmarkStore reloaded = BookmarkStore.load(persistence.runtime());
+            assertTrue(reloaded.bookmarks().isEmpty());
+        }
+    }
+
     private static RepositoryRecord registerRepository(RepositoryRegistry registry, Path path) {
         RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), path,
                 "a".repeat(40), 1, OffsetDateTime.now(CLOCK));

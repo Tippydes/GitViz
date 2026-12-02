@@ -758,7 +758,7 @@ settings.json 保存全局设置，对应 AppSettings（表 9）和其中嵌套�
 | `commitHash` | 对应的提交 | String | 是 | 40 位（SHA-1 仓库）或 64 位（SHA-256 仓库）小写十六进制；(repoId, commitHash) 联合唯一，即同一仓库的一次提交最多一条书签 |
 | `subjectSnapshot` | 提交标题快照 | String | 否 | 长度 ≤ 200，超出时截断；Git 允许提交说明为空，此时为空串 |
 | `authorSnapshot` | 作者名快照 | String | 是 | 长度 ≤ 100，超出时截断 |
-| `commitTimeSnapshot` | 提交时间快照 | OffsetDateTime | 是 | 保留提交者的时区 |
+| `commitTimeSnapshot` | 提交时间快照 | OffsetDateTime | 否 | 保留提交者的时区；Git 无法提供提交时间（如 1970 年以前的提交）时为 null，界面显示“提交时间未知” |
 | `note` | 笔记正文 | String | 否 | 长度 ≤ 2000，可含换行；可以为空串，此时书签只起标记作用 |
 | `tags` | 标签 | List\<String> | 是 | 最多 5 项，可为空数组；每项 1～20 字，不含逗号和换行，不区分大小写去重 |
 | `createdAt` | 创建时间 | OffsetDateTime | 是 | 创建后不变 |

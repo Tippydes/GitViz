@@ -48,6 +48,14 @@ class CommitBookmarkTest {
         assertEquals(editedAt, edited.updatedAt());
     }
 
+    @Test
+    void aCommitWithoutATimeUsesANullSnapshotInsteadOfFabricatingOne() {
+        CommitBookmark bookmark = new CommitBookmark(UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                "a".repeat(40), "旧提交", "作者", null, "", List.of(), CREATED, CREATED);
+
+        assertEquals(null, bookmark.commitTimeSnapshot());
+    }
+
     private static CommitBookmark bookmark(String note, List<String> tags) {
         return new CommitBookmark(UUID.randomUUID().toString(), UUID.randomUUID().toString(),
                 "a".repeat(40), "标题", "作者",

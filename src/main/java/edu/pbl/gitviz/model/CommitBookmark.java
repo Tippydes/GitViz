@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * @param commitHash        40 位或 64 位小写十六进制提交哈希
  * @param subjectSnapshot   提交标题快照，可为 null，最长 200 字
  * @param authorSnapshot    作者名快照，最长 100 字
- * @param commitTimeSnapshot 带提交者时区的提交时间快照
+ * @param commitTimeSnapshot 带提交者时区的提交时间快照；Git 无法提供时间时为 null
  * @param note              笔记正文，可为空串，最长 2000 字
  * @param tags              最多 5 个标签，每项 1～20 字且不区分大小写去重
  * @param createdAt         创建时间
@@ -51,7 +51,6 @@ public record CommitBookmark(
             throw new IllegalArgumentException(
                     "authorSnapshot 最多 " + BookmarkRules.MAX_AUTHOR_SNAPSHOT_LENGTH + " 字");
         }
-        Objects.requireNonNull(commitTimeSnapshot, "commitTimeSnapshot");
         note = note == null ? "" : note;
         String noteProblem = BookmarkRules.noteProblem(note);
         if (noteProblem != null) {

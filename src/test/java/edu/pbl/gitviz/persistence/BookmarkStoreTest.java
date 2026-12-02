@@ -64,6 +64,23 @@ class BookmarkStoreTest {
     }
 
     @Test
+    void roundTripAllowsAnUnknownCommitTime() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        BookmarkStore store = BookmarkStore.load(data, executor(), CLOCK);
+        CommitBookmark bookmark = new CommitBookmark(UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                "e".repeat(40), "无时间提交", "作者", null, "", List.of(),
+                OffsetDateTime.now(CLOCK), OffsetDateTime.now(CLOCK));
+
+        store.put(bookmark);
+        awaitWrites();
+
+        BookmarkStore reloaded = BookmarkStore.load(data, executor(), CLOCK);
+        assertEquals(bookmark, reloaded.bookmarks().get(0));
+        assertEquals(null, reloaded.bookmarks().get(0).commitTimeSnapshot());
+    }
+
+    @Test
     void rejectsASecondBookmarkForTheSameRepositoryAndCommit() throws IOException {
         DataDirectory data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();

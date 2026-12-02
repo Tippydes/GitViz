@@ -143,7 +143,7 @@ public final class BookmarkStore {
                 obj, "subjectSnapshot", edu.pbl.gitviz.model.BookmarkRules.MAX_SUBJECT_SNAPSHOT_LENGTH);
         String authorSnapshot = JsonFieldReader.requireString(
                 obj, "authorSnapshot", 0, edu.pbl.gitviz.model.BookmarkRules.MAX_AUTHOR_SNAPSHOT_LENGTH);
-        OffsetDateTime commitTimeSnapshot = JsonFieldReader.requireOffsetDateTime(obj, "commitTimeSnapshot");
+        OffsetDateTime commitTimeSnapshot = JsonFieldReader.optionalOffsetDateTime(obj, "commitTimeSnapshot");
         String note = JsonFieldReader.optionalString(
                 obj, "note", edu.pbl.gitviz.model.BookmarkRules.MAX_NOTE_LENGTH);
         List<String> tags = requireTags(obj, "tags");

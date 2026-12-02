@@ -1,6 +1,5 @@
 package edu.pbl.gitviz.service;
 
-import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.BookmarkRules;
 import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
@@ -124,10 +123,10 @@ public final class BookmarkService {
         if (existing.isPresent()) {
             return existing.get();
         }
-        AuthorTime authorTime = commit.authorTime().orElseThrow(() -> new IllegalArgumentException(
-                "这次提交没有可用的提交时间，暂时不能创建书签"));
-        OffsetDateTime commitTime = OffsetDateTime.ofInstant(
-                Instant.ofEpochSecond(authorTime.epochSecond()), authorTime.zoneOffset());
+        OffsetDateTime commitTime = commit.authorTime()
+                .map(authorTime -> OffsetDateTime.ofInstant(
+                        Instant.ofEpochSecond(authorTime.epochSecond()), authorTime.zoneOffset()))
+                .orElse(null);
         OffsetDateTime now = OffsetDateTime.now(clock);
         return new CommitBookmark(
                 UUID.randomUUID().toString(),
