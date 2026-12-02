@@ -24,6 +24,7 @@
     -gv-warning-border: #d4a72c;
     -gv-nav-selected: #24292f;
     -gv-neutral: #8c959f;
+    -gv-on-accent: #ffffff;
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -1019,7 +1020,7 @@
 .stats-granularity-button:selected {
     -fx-background-color: -gv-nav-selected;
     -fx-border-color: -gv-nav-selected;
-    -fx-text-fill: white;
+    -fx-text-fill: -gv-on-accent;
     -fx-font-weight: bold;
 }
 
@@ -1059,7 +1060,7 @@
 }
 
 .stats-line-chart .default-color0.chart-line-symbol {
-    -fx-background-color: -gv-accent, white;
+    -fx-background-color: -gv-accent, -gv-card;
     -fx-background-insets: 0, 2;
     -fx-background-radius: 5px;
     -fx-padding: 4px;

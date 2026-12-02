@@ -13,6 +13,11 @@ import java.util.Objects;
  */
 final class StatsChartFormat {
 
+    /** 超过该桶数时折线图隐藏数据点符号以维持绘制流畅度。 */
+    static final int MAX_LINE_SYMBOLS = 120;
+    /** 超过 10 年（含首尾）时禁用“按日”手选，避免在 FX 应用线程一次生成数万个日期节点。 */
+    static final long MAX_DAILY_SPAN_DAYS = 3650;
+
     private static final DateTimeFormatter MD = DateTimeFormatter.ofPattern("MM/dd", Locale.ROOT);
     private static final DateTimeFormatter YY_MD = DateTimeFormatter.ofPattern("yy/MM/dd", Locale.ROOT);
     private static final DateTimeFormatter YM = DateTimeFormatter.ofPattern("yyyy-MM", Locale.ROOT);

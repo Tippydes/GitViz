@@ -31,34 +31,40 @@ class StatsServiceTest {
                 List.of(
                         new FileChange("src/App.java", null, ChangeType.M, 12, 3, false),
                         new FileChange("assets/logo.png", null, ChangeType.A, 0, 0, true)));
-        CommitRecord merge = commitWithChanges(2, "张同学", "zhang@example.com", "2026-11-01T11:00:00+08:00", 2,
+        CommitRecord merge = commitWithChanges(2, "李同学", "li@example.com", "2026-11-02T11:00:00+08:00", 2,
                 List.of(
                         new FileChange("src/Merged.java", null, ChangeType.M, 100, 50, false),
                         new FileChange("assets/banner.png", null, ChangeType.A, 0, 0, true)));
 
+        // 即使直接传入包含合并提交的列表，未勾选包含合并提交时 StatsService 也应全部排除
         StatsService.Report withoutMerges = StatsService.summarize(
-                List.of(normal), FilterCriteria.all(), DISPLAY);
+                List.of(merge, normal), FilterCriteria.all(), DISPLAY);
         assertEquals(1, withoutMerges.totalCommits());
+        assertEquals(0, withoutMerges.mergeCommits());
         assertEquals(1, withoutMerges.authorCount());
         assertEquals(12, withoutMerges.totalAdditions());
         assertEquals(3, withoutMerges.totalDeletions());
         assertEquals(2, withoutMerges.totalFilesChanged());
         assertEquals(1, withoutMerges.binaryFilesChanged());
+        assertEquals(LocalDate.parse("2026-11-01"), withoutMerges.spanStart());
+        assertEquals(LocalDate.parse("2026-11-01"), withoutMerges.spanEnd());
+        assertEquals(1, withoutMerges.spanDays());
+        assertEquals(1, withoutMerges.activeDays());
 
         FilterCriteria includeMerges = new FilterCriteria(Set.of(), null, null, true, "");
         StatsService.Report withMerges = StatsService.summarize(
                 List.of(merge, normal), includeMerges, DISPLAY);
         assertEquals(2, withMerges.totalCommits());
         assertEquals(1, withMerges.mergeCommits());
-        assertEquals(1, withMerges.authorCount());
+        assertEquals(2, withMerges.authorCount());
         assertEquals(12, withMerges.totalAdditions(), "合并提交不计入新增行数");
         assertEquals(3, withMerges.totalDeletions(), "合并提交不计入删除行数");
         assertEquals(2, withMerges.totalFilesChanged(), "合并提交不计入变更文件数");
         assertEquals(1, withMerges.binaryFilesChanged(), "合并提交不计入二进制文件数");
         assertEquals(LocalDate.parse("2026-11-01"), withMerges.spanStart());
-        assertEquals(LocalDate.parse("2026-11-01"), withMerges.spanEnd());
-        assertEquals(1, withMerges.spanDays());
-        assertEquals(1, withMerges.activeDays());
+        assertEquals(LocalDate.parse("2026-11-02"), withMerges.spanEnd());
+        assertEquals(2, withMerges.spanDays());
+        assertEquals(2, withMerges.activeDays());
     }
 
     @Test
@@ -154,11 +160,12 @@ class StatsServiceTest {
             commits.add(commit(seq++, "李同学", "zhang@a.com", "2026-11-01T10:00:00+08:00"));
             commits.add(commit(seq++, "李同学", "zhang@b.com", "2026-11-01T10:00:00+08:00"));
         }
-        // 真实作者恰好叫“其他”，且存在第 11 位作者触发“其他”合并项
+        // 真实作者恰好叫“其他”（分别带邮箱与空邮箱），且存在第 11 位作者触发“其他”合并项
         for (int c = 0; c < 3; c++) {
             commits.add(commit(seq++, "其他", "literal@example.com", "2026-11-01T10:00:00+08:00"));
+            commits.add(commit(seq++, "其他", "", "2026-11-01T10:00:00+08:00"));
         }
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 6; i++) {
             commits.add(commit(seq++, "普通" + i, "normal" + i + "@example.com", "2026-11-01T10:00:00+08:00"));
         }
 
@@ -175,6 +182,7 @@ class StatsServiceTest {
         assertTrue(labels.contains("李同学 (zhang@a.com)"));
         assertTrue(labels.contains("李同学 (zhang@b.com)"));
         assertTrue(labels.contains("其他 (literal)"));
+        assertTrue(labels.contains("其他 (无邮箱)"));
         assertTrue(labels.contains("其他"));
     }
 

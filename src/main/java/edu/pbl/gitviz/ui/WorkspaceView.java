@@ -13,6 +13,7 @@ import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.animation.PauseTransition;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Hyperlink;
@@ -73,7 +74,6 @@ public final class WorkspaceView extends BorderPane {
     private final ToggleButton statsNav = new ToggleButton("贡献统计");
     private final ComboBox<RepoChoice> repoSelector = new ComboBox<>();
     private final StackPane contentHost = new StackPane();
-    private final ObservableValue<TimeDisplay> timeDisplay;
     private final HistoryView historyView;
     private final StatsView statsView;
     private final CommitDetailView commitDetailView;
@@ -100,7 +100,7 @@ public final class WorkspaceView extends BorderPane {
                          Runnable onRefresh,
                          Consumer<Path> onSwitchRepo,
                          Runnable onOpenOther) {
-        this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
+        Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
@@ -116,7 +116,6 @@ public final class WorkspaceView extends BorderPane {
         filterState.dateRangeProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         filterState.startDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         filterState.endDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
-        timeDisplay.addListener((observable, previous, current) -> markStatsDirtyAndRefresh());
         statusHintTimer.setOnFinished(event -> updateHistoryStatus());
         commitDetailView = new CommitDetailView(
                 diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
@@ -268,7 +267,7 @@ public final class WorkspaceView extends BorderPane {
     private void showHistoryPanel() {
         activeTab = ActiveTab.HISTORY;
         showingDetail = false;
-        showPanel(historyNav, true, false, false);
+        showPanel(historyNav, historyView);
         updateHistoryStatus();
     }
 
@@ -279,25 +278,24 @@ public final class WorkspaceView extends BorderPane {
         if (statsDirty) {
             refreshStatsView();
         }
-        showPanel(statsNav, false, true, false);
+        showPanel(statsNav, statsView);
         updateStatsStatus();
     }
 
     private void showDetailPanel() {
         activeTab = ActiveTab.HISTORY;
         showingDetail = true;
-        showPanel(historyNav, false, false, true);
+        showPanel(historyNav, commitDetailView);
         shortcutsLabel.setText(DETAIL_SHORTCUTS);
     }
 
-    private void showPanel(ToggleButton nav, boolean history, boolean stats, boolean detail) {
+    private void showPanel(ToggleButton nav, Node activeContent) {
         nav.setSelected(true);
-        historyView.setVisible(history);
-        historyView.setManaged(history);
-        statsView.setVisible(stats);
-        statsView.setManaged(stats);
-        commitDetailView.setVisible(detail);
-        commitDetailView.setManaged(detail);
+        for (Node child : contentHost.getChildren()) {
+            boolean active = child == activeContent;
+            child.setVisible(active);
+            child.setManaged(active);
+        }
     }
 
     private void markStatsDirtyAndRefresh() {
@@ -314,11 +312,12 @@ public final class WorkspaceView extends BorderPane {
         }
         HistoryView.FilterResult result = historyView.filterResultProperty().get();
         StatsService.Report report = StatsService.summarize(
-                result.commits(), result.criteria(), timeDisplay.getValue());
+                result.commits(), result.criteria(), result.timeDisplay());
         String scopeSummary = StatsService.describeScope(
                 result.dateRange(), result.criteria(), currentSession.authors());
         currentStatsReport = report;
-        statsView.update(report, scopeSummary, !currentSession.hasCommits(), result);
+        statsView.update(report, scopeSummary, !currentSession.hasCommits(),
+                new StatsView.DateScope(result.dateRange(), result.criteria().from(), result.criteria().to()));
         statsDirty = false;
     }
 

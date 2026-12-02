@@ -112,3 +112,15 @@
   5. 在 [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css) 的 `.root` 中新增 `-gv-nav-selected` 与 `-gv-neutral` 统一引用。
   6. 更新 [system-design.md](../design/system-design.md) §2.2.3，明确空状态概览卡片的跨度保留与仅筛选为空时显示“重置筛选”。
 - **最终全量验证**：整改完成后再次运行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`、`-Xlint:all`），**342 个测试全部通过（0 失败，0 错误，0 跳过）**。
+
+---
+
+## PR #39 二次审查整改与主干（#37）合并同步
+
+- **主干同步**：合入最新 `origin/main`（`0a7b191`，含 PR #37 / `#10` 的 P3 摘要区与时间线视图），解决 [HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java) 与 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java) 合并冲突，并在 P4 切入与 `showStatusHint` 中隔离 P3 状态栏临时提示定时器。
+- **审查收口（#39 review `6143047507`）**：
+  1. [StatsService.java](../../src/main/java/edu/pbl/gitviz/service/StatsService.java)：在 `summarize()` 内直接校验 `if (commit.isMerge() && !criteria.includeMerges()) continue;`，即使未预先过 `CommitFilter` 也严格遵守合并提交口径；`disambiguateLabels()` 补充真名 `"其他"` 且空邮箱（以及多同名兜底）的唯一性保护；[StatsServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/StatsServiceTest.java) 补全直接排除合并提交与 `"其他 (无邮箱)"` 断言。
+  2. [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java) 与 [StatsChartFormat.java](../../src/main/java/edu/pbl/gitviz/ui/StatsChartFormat.java)：在 `renderTimelineChart()` 空桶分支与 `clear()` 中重置 `lineXAxis` 刻度格式器避免旧日期残留；`> 120` 桶时跳过无效节点监听并提示已隐藏数据点标记；跨度超 10 年（`3650` 天）时禁用“日”按钮并附提示防止 FX 线程生成海量节点；提取 `chartCard` 与 `setNodeVisible` 消除重复；`DateScope` 替代对 `HistoryView.FilterResult` 的耦合；为固定控件补充 `USE_PREF_SIZE` 防窄窗截断；修正底部声明去除“默认”二字。
+  3. [HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java) 与 [WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)：`FilterResult` 携带 `TimeDisplay` 并导入 `ReadOnlyObjectProperty` 替代全限定名；`WorkspaceView` 移除重复的 `timeDisplay` 监听器并改用 `showPanel(ToggleButton, Node)`。
+  4. [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css) 与 [system-design.md](../design/system-design.md)：收敛 `-gv-on-accent` / `-gv-card` 色彩变量，并同步 §2.2.3 ⑦ 口径声明措辞。
+- **全量验证**：`.\mvnw.cmd test`（`-Dfile.encoding=GBK`，`-Xlint:all`）91 个主类与 52 个测试类 0 警告编译通过，**360 个测试全部通过（0 失败，0 错误，0 跳过）**。

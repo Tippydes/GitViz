@@ -1,7 +1,6 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.service.DateRange;
-import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeGranularity;
 import javafx.collections.FXCollections;
@@ -53,6 +52,7 @@ public final class StatsView extends ScrollPane {
 
     private static final double CARDS_WIDE_MIN_WIDTH = 760;
     private static final double CHARTS_WIDE_MIN_WIDTH = 860;
+    private static final StringConverter<Number> BLANK_TICK_FORMATTER = integerTickFormatter(index -> "");
 
     private static final String MAILMAP_HELP_TEXT =
             "作者按转为小写的邮箱识别，显示名取该邮箱最近一次提交使用的名字。\n\n"
@@ -61,7 +61,7 @@ public final class StatsView extends ScrollPane {
 
     private static final String DISCLAIMER_TEXT =
             "注：统计结果仅描述仓库的提交历史，不代表个人工作量或代码质量；"
-                    + "合并提交默认不计入增删行与变更文件数，避免重复统计。";
+                    + "合并提交不计入增删行与变更文件数，避免重复统计。";
 
     private final Runnable onResetFilters;
 
@@ -89,8 +89,11 @@ public final class StatsView extends ScrollPane {
     private final BarChart<String, Number> barChart = new BarChart<>(barXAxis, barYAxis);
 
     // ④ 时间分布折线图
+    private final Label lineSubtitle = new Label("折线图");
     private final ToggleGroup granularityGroup = new ToggleGroup();
     private final Map<TimeGranularity, ToggleButton> granularityButtons = new EnumMap<>(TimeGranularity.class);
+    private final Tooltip dailyLimitTooltip = new Tooltip(
+            "当前时间跨度超过 10 年，按日绘制点数过多，请先缩小筛选日期范围或使用按周 / 按月视图");
     private final NumberAxis lineXAxis = new NumberAxis();
     private final NumberAxis lineYAxis = new NumberAxis();
     private final LineChart<Number, Number> lineChart = new LineChart<>(lineXAxis, lineYAxis);
@@ -106,7 +109,7 @@ public final class StatsView extends ScrollPane {
 
     private StatsService.Report currentReport;
     private TimeGranularity manualGranularity;
-    private DateScopeKey lastDateScope;
+    private DateScope lastDateScope;
     private boolean syncingGranularity;
     private Boolean compactCards;
     private Boolean compactCharts;
@@ -143,18 +146,22 @@ public final class StatsView extends ScrollPane {
      * 用最新统计结果刷新 P4；空结果时保留范围条、概览卡片与口径说明，图表区显示空状态提示。
      */
     public void update(StatsService.Report report, String scopeSummary, boolean emptyRepository,
-                       HistoryView.FilterResult filter) {
+                       DateScope dateScope) {
         Objects.requireNonNull(report, "report");
         Objects.requireNonNull(scopeSummary, "scopeSummary");
-        Objects.requireNonNull(filter, "filter");
+        Objects.requireNonNull(dateScope, "dateScope");
 
         this.currentReport = report;
-        FilterCriteria criteria = filter.criteria();
-        DateScopeKey nextScope = new DateScopeKey(filter.dateRange(), criteria.from(), criteria.to());
-        if (!Objects.equals(nextScope, lastDateScope)) {
+        if (!Objects.equals(dateScope, lastDateScope)) {
             manualGranularity = null;
         }
-        lastDateScope = nextScope;
+        lastDateScope = dateScope;
+
+        boolean dayAllowed = report.spanDays() <= StatsChartFormat.MAX_DAILY_SPAN_DAYS;
+        updateDailyGranularityAvailability(dayAllowed);
+        if (!dayAllowed && manualGranularity == TimeGranularity.DAY) {
+            manualGranularity = null;
+        }
 
         scopeLabel.setText(scopeSummary);
         updateOverviewCards(report);
@@ -162,7 +169,10 @@ public final class StatsView extends ScrollPane {
         if (report.isEmpty()) {
             showEmptyState(emptyRepository);
             barChart.getData().clear();
+            barXAxis.getCategories().clear();
             lineChart.getData().clear();
+            lineXAxis.setTickLabelFormatter(BLANK_TICK_FORMATTER);
+            lineSubtitle.setText("折线图");
             syncGranularityButtons(manualGranularity != null ? manualGranularity : report.recommendedGranularity());
             return;
         }
@@ -186,12 +196,25 @@ public final class StatsView extends ScrollPane {
         manualGranularity = null;
         lastDateScope = null;
         barChart.getData().clear();
+        barXAxis.getCategories().clear();
         lineChart.getData().clear();
+        lineXAxis.setTickLabelFormatter(BLANK_TICK_FORMATTER);
+        lineSubtitle.setText("折线图");
+        updateDailyGranularityAvailability(true);
+    }
+
+    private void updateDailyGranularityAvailability(boolean allowed) {
+        ToggleButton dayButton = granularityButtons.get(TimeGranularity.DAY);
+        if (dayButton != null) {
+            dayButton.setDisable(!allowed);
+            dayButton.setTooltip(allowed ? null : dailyLimitTooltip);
+        }
     }
 
     private VBox createScopeBar() {
         Label badge = new Label("统计范围");
         badge.getStyleClass().add("stats-scope-badge");
+        badge.setMinWidth(Region.USE_PREF_SIZE);
 
         scopeLabel.getStyleClass().add("stats-scope-text");
         scopeLabel.setWrapText(true);
@@ -199,6 +222,7 @@ public final class StatsView extends ScrollPane {
 
         Label sharedHint = new Label("与提交历史页共享筛选条件");
         sharedHint.getStyleClass().addAll("muted", "stats-scope-hint");
+        sharedHint.setMinWidth(Region.USE_PREF_SIZE);
 
         HBox row = new HBox(10, badge, scopeLabel, sharedHint);
         row.setAlignment(Pos.CENTER_LEFT);
@@ -252,21 +276,14 @@ public final class StatsView extends ScrollPane {
         totalCommitsValue.setText(StatsChartFormat.formatInteger(report.totalCommits()));
         boolean hasMerges = report.mergeCommits() > 0;
         totalCommitsSub.setText(hasMerges ? "含合并提交 " + StatsChartFormat.formatInteger(report.mergeCommits()) + " 次" : "");
-        totalCommitsSub.setVisible(hasMerges);
-        totalCommitsSub.setManaged(hasMerges);
+        setNodeVisible(totalCommitsSub, hasMerges);
 
         authorsValue.setText(StatsChartFormat.formatInteger(report.authorCount()) + " 人");
         spanValue.setText(StatsChartFormat.formatInteger(report.spanDays()) + " 天 / "
                 + StatsChartFormat.formatInteger(report.activeDays()) + " 天");
-        if (report.spanStart() != null && report.spanEnd() != null) {
-            spanSub.setText(report.spanStart() + " ~ " + report.spanEnd());
-            spanSub.setVisible(true);
-            spanSub.setManaged(true);
-        } else {
-            spanSub.setText("");
-            spanSub.setVisible(false);
-            spanSub.setManaged(false);
-        }
+        boolean hasSpan = report.spanStart() != null && report.spanEnd() != null;
+        spanSub.setText(hasSpan ? report.spanStart() + " ~ " + report.spanEnd() : "");
+        setNodeVisible(spanSub, hasSpan);
 
         additionsValue.setText("+" + StatsChartFormat.formatInteger(report.totalAdditions()));
         deletionsValue.setText("−" + StatsChartFormat.formatInteger(report.totalDeletions()));
@@ -285,32 +302,20 @@ public final class StatsView extends ScrollPane {
         barXAxis.setAnimated(false);
         barXAxis.setTickLabelGap(4);
 
-        barChart.setAnimated(false);
-        barChart.setLegendVisible(false);
-        barChart.setMinWidth(0);
-        barChart.setPrefHeight(300);
-        barChart.setMinHeight(240);
-        barChart.getStyleClass().add("stats-bar-chart");
-        VBox.setVgrow(barChart, Priority.ALWAYS);
-
-        VBox card = new VBox(8, header, barChart);
-        card.getStyleClass().add("stats-card");
-        card.setMinWidth(0);
-        card.setMaxWidth(Double.MAX_VALUE);
-        return card;
+        return chartCard(header, barChart, "stats-bar-chart");
     }
 
     private VBox createLineChartCard() {
         Label title = new Label("提交时间分布");
         title.getStyleClass().add("section-subtitle");
-        Label subtitle = new Label("折线图");
-        subtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        lineSubtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         HBox granularityBar = new HBox();
         granularityBar.getStyleClass().add("stats-granularity-bar");
         granularityBar.setAlignment(Pos.CENTER_RIGHT);
+        granularityBar.setMinWidth(Region.USE_PREF_SIZE);
         for (TimeGranularity granularity : TimeGranularity.values()) {
             ToggleButton btn = new ToggleButton(granularity.label());
             btn.setToggleGroup(granularityGroup);
@@ -334,7 +339,7 @@ public final class StatsView extends ScrollPane {
             }
         });
 
-        HBox header = new HBox(8, title, subtitle, spacer, granularityBar);
+        HBox header = new HBox(8, title, lineSubtitle, spacer, granularityBar);
         header.setAlignment(Pos.CENTER_LEFT);
 
         configureIntegerAxis(lineYAxis);
@@ -343,15 +348,19 @@ public final class StatsView extends ScrollPane {
         lineXAxis.setMinorTickVisible(false);
         lineXAxis.setTickLabelGap(4);
 
-        lineChart.setAnimated(false);
-        lineChart.setLegendVisible(false);
-        lineChart.setMinWidth(0);
-        lineChart.setPrefHeight(300);
-        lineChart.setMinHeight(240);
-        lineChart.getStyleClass().add("stats-line-chart");
-        VBox.setVgrow(lineChart, Priority.ALWAYS);
+        return chartCard(header, lineChart, "stats-line-chart");
+    }
 
-        VBox card = new VBox(8, header, lineChart);
+    private static VBox chartCard(HBox header, XYChart<?, ?> chart, String chartStyleClass) {
+        chart.setAnimated(false);
+        chart.setLegendVisible(false);
+        chart.setMinWidth(0);
+        chart.setPrefHeight(300);
+        chart.setMinHeight(240);
+        chart.getStyleClass().add(chartStyleClass);
+        VBox.setVgrow(chart, Priority.ALWAYS);
+
+        VBox card = new VBox(8, header, chart);
         card.getStyleClass().add("stats-card");
         card.setMinWidth(0);
         card.setMaxWidth(Double.MAX_VALUE);
@@ -452,15 +461,18 @@ public final class StatsView extends ScrollPane {
         List<StatsService.TimeBucket> buckets = report.timeline(granularity);
         if (buckets.isEmpty()) {
             lineChart.getData().clear();
+            lineXAxis.setTickLabelFormatter(BLANK_TICK_FORMATTER);
             lineXAxis.setLowerBound(0);
             lineXAxis.setUpperBound(1);
             lineXAxis.setTickUnit(1);
             applyYAxisScale(lineYAxis, 0);
+            lineSubtitle.setText("折线图");
             return;
         }
 
         boolean multiYear = buckets.get(0).startDate().getYear()
                 != buckets.get(buckets.size() - 1).startDate().getYear();
+        boolean createSymbols = buckets.size() <= StatsChartFormat.MAX_LINE_SYMBOLS;
         int stride = StatsChartFormat.tickLabelStride(buckets.size());
         Map<Integer, String> axisDisplayLabels = new HashMap<>(buckets.size() * 2);
         int maxCount = 0;
@@ -472,8 +484,10 @@ public final class StatsView extends ScrollPane {
             axisDisplayLabels.put(i, StatsChartFormat.formatAxisLabel(granularity, bucket.startDate(), multiYear));
 
             XYChart.Data<Number, Number> point = new XYChart.Data<>(i, bucket.commitCount());
-            String tooltipText = StatsChartFormat.formatBucketTooltip(granularity, bucket);
-            onNodeReady(point, node -> installLinePointTooltip(node, tooltipText));
+            if (createSymbols) {
+                String tooltipText = StatsChartFormat.formatBucketTooltip(granularity, bucket);
+                onNodeReady(point, node -> installLinePointTooltip(node, tooltipText));
+            }
             series.getData().add(point);
         }
 
@@ -493,7 +507,8 @@ public final class StatsView extends ScrollPane {
         }
 
         applyYAxisScale(lineYAxis, maxCount);
-        lineChart.setCreateSymbols(buckets.size() <= 120);
+        lineSubtitle.setText(createSymbols ? "折线图" : "折线图（点数较多，已隐藏数据点标记）");
+        lineChart.setCreateSymbols(createSymbols);
         lineChart.getData().setAll(List.of(series));
     }
 
@@ -541,29 +556,28 @@ public final class StatsView extends ScrollPane {
     }
 
     private void showEmptyState(boolean emptyRepository) {
-        chartsGrid.setVisible(false);
-        chartsGrid.setManaged(false);
-        emptyStateBox.setVisible(true);
-        emptyStateBox.setManaged(true);
+        setNodeVisible(chartsGrid, false);
+        setNodeVisible(emptyStateBox, true);
 
         if (emptyRepository) {
             emptyTitle.setText("该仓库还没有任何提交");
             emptyHint.setText("可以先在命令行中完成第一次提交（git add、git commit），再回到这里按 F5 刷新。");
-            resetLink.setVisible(false);
-            resetLink.setManaged(false);
+            setNodeVisible(resetLink, false);
         } else {
             emptyTitle.setText("没有符合条件的提交");
             emptyHint.setText("当前筛选条件下没有匹配到任何提交记录，可以调整筛选条件或重置筛选。");
-            resetLink.setVisible(true);
-            resetLink.setManaged(true);
+            setNodeVisible(resetLink, true);
         }
     }
 
     private void showCharts() {
-        emptyStateBox.setVisible(false);
-        emptyStateBox.setManaged(false);
-        chartsGrid.setVisible(true);
-        chartsGrid.setManaged(true);
+        setNodeVisible(emptyStateBox, false);
+        setNodeVisible(chartsGrid, true);
+    }
+
+    private static void setNodeVisible(Node node, boolean visible) {
+        node.setVisible(visible);
+        node.setManaged(visible);
     }
 
     private HBox createFooter() {
@@ -574,6 +588,7 @@ public final class StatsView extends ScrollPane {
 
         Button helpButton = new Button("作者口径说明 (?)");
         helpButton.getStyleClass().add("stats-help-button");
+        helpButton.setMinWidth(Region.USE_PREF_SIZE);
         Tooltip helpTooltip = new Tooltip(MAILMAP_HELP_TEXT);
         helpTooltip.setShowDelay(Duration.millis(200));
         helpTooltip.setShowDuration(Duration.seconds(20));
@@ -622,6 +637,10 @@ public final class StatsView extends ScrollPane {
         }
     }
 
-    private record DateScopeKey(DateRange dateRange, LocalDate from, LocalDate to) {
+    /** P4 刷新手动粒度判断所需的日期范围快照，避免依赖 P3 的完整筛选结果。 */
+    public record DateScope(DateRange dateRange, LocalDate from, LocalDate to) {
+        public DateScope {
+            Objects.requireNonNull(dateRange, "dateRange");
+        }
     }
 }

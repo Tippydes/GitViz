@@ -13,6 +13,7 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.binding.ObjectBinding;
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
+import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ObservableValue;
@@ -88,8 +89,7 @@ public final class HistoryView extends VBox {
     private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
-    private final ReadOnlyObjectWrapper<FilterResult> filterResult =
-            new ReadOnlyObjectWrapper<>(new FilterResult(DateRange.ALL, FilterCriteria.all(), List.of()));
+    private final ReadOnlyObjectWrapper<FilterResult> filterResult;
 
     private List<CommitRecord> allCommits = List.of();
     private List<CommitRecord> visibleCommits = List.of();
@@ -110,6 +110,8 @@ public final class HistoryView extends VBox {
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.filterState = Objects.requireNonNull(filterState, "filterState");
         this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
+        this.filterResult = new ReadOnlyObjectWrapper<>(
+                new FilterResult(DateRange.ALL, FilterCriteria.all(), this.timeDisplay.getValue(), List.of()));
         this.filterBar = new FilterBar(filterState, LocalDate::now);
         this.criteria = filterState.criteriaBinding(LocalDate::now);
         this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail);
@@ -279,7 +281,7 @@ public final class HistoryView extends VBox {
     }
 
     /** 最近一次筛选生效后的不可变结果快照，供工作区与 P4 统计页共享。 */
-    public javafx.beans.property.ReadOnlyObjectProperty<FilterResult> filterResultProperty() {
+    public ReadOnlyObjectProperty<FilterResult> filterResultProperty() {
         return filterResult.getReadOnlyProperty();
     }
 
@@ -338,7 +340,8 @@ public final class HistoryView extends VBox {
 
     private void applyFilter() {
         FilterCriteria activeCriteria = criteria.get();
-        List<CommitRecord> visible = CommitFilter.matching(allCommits, activeCriteria, timeDisplay.getValue());
+        TimeDisplay display = timeDisplay.getValue();
+        List<CommitRecord> visible = CommitFilter.matching(allCommits, activeCriteria, display);
         visibleCommits = List.copyOf(visible);
         visibleHashes = Set.copyOf(visibleCommits.stream().map(CommitRecord::hash).toList());
         table.setItems(FXCollections.observableArrayList(visible));
@@ -346,7 +349,7 @@ public final class HistoryView extends VBox {
         visibleCount.set(visible.size());
         summaryLabel.setText("显示 " + visible.size() + " / " + allCommits.size() + " 条");
         updatePlaceholder(visible);
-        filterResult.set(new FilterResult(filterState.dateRangeProperty().get(), activeCriteria, visible));
+        filterResult.set(new FilterResult(filterState.dateRangeProperty().get(), activeCriteria, display, visible));
         // 筛选或时区变化后同步摘要区：父提交是否可点、带时区时间都可能变了（§2.2.2 ⑥⑦）
         CommitRecord selected = selection.resolve(visible);
         if (selected == null) {
@@ -586,11 +589,13 @@ public final class HistoryView extends VBox {
         }
     }
 
-    /** 一次筛选生效后的条件与提交快照，供 P3 与 P4 共享同一份数据。 */
-    public record FilterResult(DateRange dateRange, FilterCriteria criteria, List<CommitRecord> commits) {
+    /** 一次筛选生效后的条件、时间规则与提交快照，供 P3 与 P4 共享同一份数据。 */
+    public record FilterResult(DateRange dateRange, FilterCriteria criteria, TimeDisplay timeDisplay,
+                               List<CommitRecord> commits) {
         public FilterResult {
             Objects.requireNonNull(dateRange, "dateRange");
             Objects.requireNonNull(criteria, "criteria");
+            Objects.requireNonNull(timeDisplay, "timeDisplay");
             commits = List.copyOf(commits);
         }
     }

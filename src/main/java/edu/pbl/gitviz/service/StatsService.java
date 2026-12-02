@@ -43,8 +43,9 @@ public final class StatsService {
     /**
      * 对当前筛选结果执行一次遍历统计。
      *
-     * @param filteredCommits 已经过 {@link CommitFilter} 筛选的提交列表
-     * @param criteria        本次筛选使用的条件（用于确定统计时间跨度的起止边界）
+     * @param filteredCommits 提交列表（通常已经过 {@link CommitFilter} 筛选）；若列表中仍含合并提交而
+     *                        {@code criteria.includeMerges()} 为 {@code false}，此处也会按口径跳过
+     * @param criteria        本次筛选使用的条件（用于确定是否包含合并提交及统计时间跨度的起止边界）
      * @param timeDisplay     时间显示规则（用于将提交换算到显示时区的日期）
      */
     public static Report summarize(List<CommitRecord> filteredCommits, FilterCriteria criteria,
@@ -66,6 +67,9 @@ public final class StatsService {
         Map<LocalDate, Integer> countsByDay = new HashMap<>();
 
         for (CommitRecord commit : filteredCommits) {
+            if (commit.isMerge() && !criteria.includeMerges()) {
+                continue;
+            }
             totalCommits++;
             if (commit.isMerge()) {
                 mergeCommits++;
@@ -257,13 +261,16 @@ public final class StatsService {
                 String prefix = emailPrefix(author.email());
                 int samePrefix = prefixCounts.getOrDefault(new NamePrefixKey(base, prefix), 0);
                 String qualifier = !prefix.isEmpty() && samePrefix == 1 ? prefix : author.email();
-                if (!qualifier.isEmpty()) {
-                    label = base + " (" + qualifier + ")";
-                }
+                label = base + " (" + (qualifier.isEmpty() ? "无邮箱" : qualifier) + ")";
             }
-            if (!usedLabels.add(label) && !author.email().isEmpty()) {
-                label = base + " (" + author.email() + ")";
-                usedLabels.add(label);
+            if (!usedLabels.add(label)) {
+                String fallbackQualifier = author.email().isEmpty() ? "无邮箱" : author.email();
+                String candidate = base + " (" + fallbackQualifier + ")";
+                int suffix = 2;
+                while (!usedLabels.add(candidate)) {
+                    candidate = base + " (" + fallbackQualifier + " #" + suffix++ + ")";
+                }
+                label = candidate;
             }
             labels.add(label);
         }
