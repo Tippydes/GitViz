@@ -426,6 +426,9 @@ public final class RepositoryStore {
      * <p>与 {@link #commit} 的区别是语义：commit 处理“打开成功”的结果，允许新增记录；
      * 这里只更新已经存在的记录，repoId 不变，因此书签、方案与缓存目录不受影响。
      *
+     * <p>新记录里的 {@code path} 应当是解析过的真实路径（界面从 {@code RepositoryLocation.root()}
+     * 拿到、或来自打开流程的仓库根目录）。内存查找不会再解析它，8.3 短名这类写法要在后台预查阶段解决。
+     *
      * @throws IllegalArgumentException 记录不存在（例如数据文件被手工删除），
      *                                  或新路径已属于另一条记录（§3.4.3：path 全局唯一）
      */

@@ -290,11 +290,13 @@ class RepositoryStoreTest {
         RepositoryRecord other = store.prepareOpen(temp.resolve("另一个仓库"), "b".repeat(40), 2);
         store.commit(occupant);
         store.commit(other);
-        // 界面线程的占用检查只查内存：启动后的后台刷新把链接写法的记录也登记进别名索引
+        // 界面线程的占用检查只查内存：启动后的后台刷新把链接写法的记录也登记进别名索引。
+        // 新路径用解析过的真实路径——界面拿到的就是 RepositoryLocation.root()（后台已经解析过），
+        // 若传 8.3 短名，比对需要磁盘，那就不是这条内存路径能解决的（那条路由后台预查负责）
         store.refreshRealKeyIndex();
 
         assertThrows(IllegalArgumentException.class,
-                () -> store.update(other.relocatedTo(target, "b".repeat(40), 2)));
+                () -> store.update(other.relocatedTo(target.toRealPath(), "b".repeat(40), 2)));
         assertEquals(2, store.records().size(), "被拒绝的重新定位不能新增记录");
     }
 
