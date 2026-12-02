@@ -180,6 +180,11 @@ public final class BookmarkStore {
         return Optional.ofNullable(byRepoAndCommit.get(repoCommitKey(repoId, commitHash)));
     }
 
+    /** 按主键查找。 */
+    public synchronized Optional<CommitBookmark> findByBookmarkId(String bookmarkId) {
+        return Optional.ofNullable(byBookmarkId.get(bookmarkId));
+    }
+
     /** 某仓库的全部书签；孤儿 repoId 的过滤在服务层结合仓库索引完成。 */
     public synchronized List<CommitBookmark> forRepository(String repoId) {
         return bookmarks.stream().filter(bookmark -> bookmark.repoId().equals(repoId)).toList();

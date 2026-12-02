@@ -1,0 +1,135 @@
+package edu.pbl.gitviz.service;
+
+import edu.pbl.gitviz.model.CommitBookmark;
+import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.persistence.BookmarkStore;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static edu.pbl.gitviz.service.TestCommits.commit;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class BookmarkServiceTest {
+
+    private static final Clock CLOCK =
+            Clock.fixed(Instant.parse("2026-11-30T02:00:00Z"), ZoneId.of("Asia/Shanghai"));
+
+    @TempDir
+    Path temp;
+
+    @Test
+    void createsSnapshotsFromTheCommitAndSecondOpenReturnsTheExistingBookmark() throws Exception {
+        try (PersistenceService persistence = PersistenceService.open(temp.resolve("data"), CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repository = registerRepository(registry, temp.resolve("仓库"));
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord commit = commit("a".repeat(40), "作".repeat(110), "a@example.com",
+                    "主".repeat(210), "2026-11-01T10:00:00+08:00");
+
+            CommitBookmark draft = service.draftFor(repository.repoId(), commit);
+            CommitBookmark saved = service.save(draft).bookmark();
+            CommitBookmark reopened = service.draftFor(repository.repoId(), commit);
+
+            assertTrue(service.canPersist());
+            assertEquals(100, saved.authorSnapshot().length());
+            assertEquals(200, saved.subjectSnapshot().length());
+            assertEquals(OffsetDateTime.parse("2026-11-01T10:00:00+08:00"), saved.commitTimeSnapshot());
+            assertEquals(saved.bookmarkId(), reopened.bookmarkId(), "第二次 Ctrl+D 应进入编辑模式");
+            assertEquals(List.of(saved), service.forRepository(repository.repoId()));
+        }
+    }
+
+    @Test
+    void groupsTagsByCaseInsensitiveNameAndReturnsThemForSuggestions() throws Exception {
+        try (PersistenceService persistence = PersistenceService.open(temp.resolve("data"), CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repository = registerRepository(registry, temp.resolve("仓库"));
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord first = commit("a".repeat(40), "作者", "a@example.com",
+                    "提交一", "2026-11-01T10:00:00+08:00");
+            CommitRecord second = commit("b".repeat(40), "作者", "b@example.com",
+                    "提交二", "2026-11-01T11:00:00+08:00");
+            CommitBookmark firstDraft = service.draftFor(repository.repoId(), first).edited(
+                    "", List.of("Bug修复", "文档"), OffsetDateTime.now(CLOCK));
+            CommitBookmark secondDraft = service.draftFor(repository.repoId(), second).edited(
+                    "", List.of("bug修复", "测试"), OffsetDateTime.now(CLOCK));
+            service.save(firstDraft);
+            service.save(secondDraft);
+
+            assertEquals(Set.of("Bug修复", "测试", "文档"), Set.copyOf(service.existingTags(repository.repoId())));
+            assertEquals(2, service.bookmarkedHashes(repository.repoId()).size());
+        }
+    }
+
+    @Test
+    void orphanBookmarksAreHiddenButRemainOnDisk() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        String orphanRepoId = UUID.randomUUID().toString();
+        CommitBookmark orphan = new CommitBookmark(UUID.randomUUID().toString(), orphanRepoId,
+                "c".repeat(40), "孤儿", "作者",
+                OffsetDateTime.parse("2026-11-01T10:00:00+08:00"), "不能丢",
+                List.of("保留"), OffsetDateTime.parse("2026-11-01T11:00:00+08:00"),
+                OffsetDateTime.parse("2026-11-01T11:00:00+08:00"));
+
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            BookmarkStore direct = BookmarkStore.load(persistence.runtime());
+            direct.put(orphan);
+            assertTrue(persistence.awaitWrites(Duration.ofSeconds(10)));
+
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            assertTrue(service.forRepository(orphanRepoId).isEmpty(), "找不到仓库的书签不显示");
+            assertTrue(service.bookmarkedHashes(orphanRepoId).isEmpty());
+        }
+
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK)) {
+            BookmarkStore reloaded = BookmarkStore.load(persistence.runtime());
+            assertEquals(List.of(orphan), reloaded.bookmarks(), "孤儿书签不能被删除");
+        }
+    }
+
+    @Test
+    void readOnlyModeKeepsTheSaveInMemoryAndReportsThatItWasNotPersisted() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            registerRepository(registry, temp.resolve("仓库"));
+            assertTrue(persistence.awaitWrites(Duration.ofSeconds(10)));
+        }
+
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK,
+                data -> { throw new java.io.IOException("只读磁盘"); });
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repository = registry.recentRepositories().get(0);
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord commit = commit("d".repeat(40), "作者", "d@example.com",
+                    "提交", "2026-11-01T10:00:00+08:00");
+
+            BookmarkService.SaveResult result = service.save(service.draftFor(repository.repoId(), commit));
+
+            assertFalse(result.persisted());
+            assertFalse(service.canPersist());
+            assertEquals(result.bookmark(), service.find(repository.repoId(), commit.hash()).orElseThrow());
+        }
+    }
+
+    private static RepositoryRecord registerRepository(RepositoryRegistry registry, Path path) {
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), path,
+                "a".repeat(40), 1, OffsetDateTime.now(CLOCK));
+        registry.recordOpened(record);
+        return record;
+    }
+}
