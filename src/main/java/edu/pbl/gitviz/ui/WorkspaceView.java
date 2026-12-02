@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
@@ -7,10 +8,12 @@ import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositorySession;
+import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.animation.PauseTransition;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Hyperlink;
@@ -38,6 +41,7 @@ import java.util.function.Consumer;
 
 /**
  * 工作区外壳（§2.1"工作区布局"）：顶部工具栏、左侧导航、中间内容区、底部状态栏。
+ * P3 提交历史、P4 贡献统计在内容区中通过左侧导航或 Ctrl+1/2 原地切换（T07）；
  * P5 提交详情与差异页作为 P3 的下级页面在内容区中替换 P3 显示（保留滚动位置与选中状态）。
  */
 public final class WorkspaceView extends BorderPane {
@@ -47,7 +51,9 @@ public final class WorkspaceView extends BorderPane {
                     + "（例如检出了某个历史提交或标签）。\n"
                     + "在这种状态下做的新提交不属于任何分支，切换走之后可能很难再找到。";
 
-    private static final String HISTORY_SHORTCUTS = "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史 · Ctrl+F 筛选";
+    private static final String HISTORY_SHORTCUTS =
+            "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计 · Ctrl+F 筛选";
+    private static final String STATS_SHORTCUTS = "F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计";
     private static final String DETAIL_SHORTCUTS = "Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表";
 
     /** 下拉框最后一项：回到选择目录的流程（T21）。 */
@@ -65,18 +71,23 @@ public final class WorkspaceView extends BorderPane {
     /** 临时提示显示几秒后恢复 §2.2.2 ⑦ 的统计，避免永久覆盖。 */
     private final PauseTransition statusHintTimer = new PauseTransition(Duration.seconds(4));
     private final ToggleButton historyNav = new ToggleButton("提交历史");
+    private final ToggleButton statsNav = new ToggleButton("贡献统计");
     private final ComboBox<RepoChoice> repoSelector = new ComboBox<>();
     private final StackPane contentHost = new StackPane();
     private final HistoryView historyView;
+    private final StatsView statsView;
     private final CommitDetailView commitDetailView;
-    /** P3 与之后的 P4 共用同一份筛选条件（§2.3.3）。 */
+    /** P3 与 P4 共用同一份筛选条件（§2.3.3）。 */
     private final FilterState filterState = new FilterState();
 
     private final Consumer<Path> onSwitchRepo;
     private final Runnable onOpenOther;
 
     private RepositorySession currentSession;
+    private ActiveTab activeTab = ActiveTab.HISTORY;
     private boolean showingDetail;
+    private StatsService.Report currentStatsReport;
+    private boolean statsDirty;
     /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
     private String currentRepoId;
     /** 程序化修改选项时不触发"切换仓库"。 */
@@ -89,17 +100,27 @@ public final class WorkspaceView extends BorderPane {
                          Runnable onRefresh,
                          Consumer<Path> onSwitchRepo,
                          Runnable onOpenOther) {
+        Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
                 this::openCommitDetail, this::showStatusHint);
-        historyView.visibleCountProperty().addListener((observable, previous, current) -> updateHistoryStatus());
+        statsView = new StatsView(historyView::resetFilters);
+        historyView.visibleCountProperty().addListener((observable, previous, current) -> {
+            if (activeTab == ActiveTab.HISTORY && !showingDetail) {
+                updateHistoryStatus();
+            }
+        });
+        historyView.filterResultProperty().addListener((observable, previous, current) -> markStatsDirtyAndRefresh());
+        filterState.dateRangeProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
+        filterState.startDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
+        filterState.endDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         statusHintTimer.setOnFinished(event -> updateHistoryStatus());
         commitDetailView = new CommitDetailView(
                 diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
 
-        contentHost.getChildren().addAll(historyView, commitDetailView);
+        contentHost.getChildren().addAll(historyView, statsView, commitDetailView);
         setTop(createToolbar(onHome, onRefresh));
         setLeft(createNavigation());
         setCenter(contentHost);
@@ -110,12 +131,18 @@ public final class WorkspaceView extends BorderPane {
     /**
      * 显示一个新打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。
      *
-     * @param resetFilters true 表示这是一次新的打开：筛选条件回到"全部"（§3.1 表 6，条件不写盘）；
-     *                     false 表示 F5 刷新，条件保留（T22）
+     * @param resetFilters true 表示这是一次新的打开：筛选条件回到"全部"（§3.1 表 6，条件不写盘）并回到 P3；
+     *                     false 表示 F5 刷新，条件与当前子页（P3 或 P4）保留（T22）
      */
     public void setSession(RepositorySession session, List<RepositoryRecord> recent, boolean resetFilters) {
         currentSession = session;
         commitDetailView.clear();
+        if (resetFilters) {
+            statsView.clear();
+            currentStatsReport = null;
+            activeTab = ActiveTab.HISTORY;
+        }
+        statsDirty = true;
 
         session.head().ifPresentOrElse(this::showHead, () -> {
             headLabel.setText("HEAD：还没有提交");
@@ -128,7 +155,11 @@ public final class WorkspaceView extends BorderPane {
         // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
         historyView.setSession(session, resetFilters);
         setRecent(recent, session.record().repoId());
-        showHistoryPanel();
+        if (!resetFilters && activeTab == ActiveTab.STATS) {
+            showStatsPanel();
+        } else {
+            showHistoryPanel();
+        }
     }
 
     private void showHead(HeadInfo head) {
@@ -169,9 +200,14 @@ public final class WorkspaceView extends BorderPane {
 
     /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
     public void clear() {
+        statusHintTimer.stop();
+        currentSession = null;
+        currentStatsReport = null;
+        activeTab = ActiveTab.HISTORY;
         commitDetailView.clear();
         historyView.clear();
-        currentSession = null;
+        statsView.clear();
+        statsDirty = false;
         showHistoryPanel();
     }
 
@@ -182,6 +218,17 @@ public final class WorkspaceView extends BorderPane {
         } else {
             showHistoryPanel();
         }
+    }
+
+    /** 切换到"贡献统计"子页（Ctrl+2），不重新读取仓库（T07）。 */
+    public void showStats() {
+        if (currentSession == null) {
+            return;
+        }
+        if (showingDetail) {
+            commitDetailView.clear();
+        }
+        showStatsPanel();
     }
 
     public void detailBack() {
@@ -219,36 +266,73 @@ public final class WorkspaceView extends BorderPane {
     }
 
     private void showHistoryPanel() {
+        activeTab = ActiveTab.HISTORY;
         showingDetail = false;
-        showPanel(false);
+        showPanel(historyNav, historyView);
         updateHistoryStatus();
     }
 
+    private void showStatsPanel() {
+        statusHintTimer.stop();
+        activeTab = ActiveTab.STATS;
+        showingDetail = false;
+        if (statsDirty) {
+            refreshStatsView();
+        }
+        showPanel(statsNav, statsView);
+        updateStatsStatus();
+    }
+
     private void showDetailPanel() {
+        activeTab = ActiveTab.HISTORY;
         showingDetail = true;
-        showPanel(true);
+        showPanel(historyNav, commitDetailView);
         shortcutsLabel.setText(DETAIL_SHORTCUTS);
     }
 
-    private void showPanel(boolean detail) {
-        historyNav.setSelected(true);
-        historyView.setVisible(!detail);
-        historyView.setManaged(!detail);
-        commitDetailView.setVisible(detail);
-        commitDetailView.setManaged(detail);
+    private void showPanel(ToggleButton nav, Node activeContent) {
+        nav.setSelected(true);
+        for (Node child : contentHost.getChildren()) {
+            boolean active = child == activeContent;
+            child.setVisible(active);
+            child.setManaged(active);
+        }
     }
 
-    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框（§2.2.2 ③、表 5）。 */
+    private void markStatsDirtyAndRefresh() {
+        statsDirty = true;
+        if (currentSession != null && activeTab == ActiveTab.STATS && !showingDetail) {
+            refreshStatsView();
+            updateStatsStatus();
+        }
+    }
+
+    private void refreshStatsView() {
+        if (currentSession == null) {
+            return;
+        }
+        HistoryView.FilterResult result = historyView.filterResultProperty().get();
+        StatsService.Report report = StatsService.summarize(
+                result.commits(), result.criteria(), result.timeDisplay());
+        String scopeSummary = StatsService.describeScope(
+                result.dateRange(), result.criteria(), currentSession.authors());
+        currentStatsReport = report;
+        statsView.update(report, scopeSummary, !currentSession.hasCommits(),
+                new StatsView.DateScope(result.dateRange(), result.criteria().from(), result.criteria().to()));
+        statsDirty = false;
+    }
+
+    /** Ctrl+F：仅在 P3 时把光标移到筛选栏的关键词框（§2.3.5 表 5）。 */
     public void focusKeyword() {
-        if (!showingDetail) {
+        if (activeTab == ActiveTab.HISTORY && !showingDetail) {
             historyView.focusKeyword();
         }
     }
 
-    /** 状态栏：提交总数、当前显示数、作者数（§2.2.2 ⑦）。P5 打开时不覆盖它的状态栏。 */
+    /** 状态栏（P3）：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */
     private void updateHistoryStatus() {
         statusHintTimer.stop();
-        if (showingDetail) {
+        if (activeTab != ActiveTab.HISTORY || showingDetail) {
             return;
         }
         int total = currentSession == null ? 0 : currentSession.commitCount();
@@ -258,9 +342,22 @@ public final class WorkspaceView extends BorderPane {
         shortcutsLabel.setText(HISTORY_SHORTCUTS);
     }
 
+    /** 状态栏（P4）：总提交数、统计范围内条数、统计参与作者数。 */
+    private void updateStatsStatus() {
+        statusHintTimer.stop();
+        if (activeTab != ActiveTab.STATS || showingDetail) {
+            return;
+        }
+        int total = currentSession == null ? 0 : currentSession.commitCount();
+        int visible = currentStatsReport == null ? 0 : currentStatsReport.totalCommits();
+        int authors = currentStatsReport == null ? 0 : currentStatsReport.authorCount();
+        statusSummaryLabel.setText("共 " + total + " 条提交 · 统计范围内 " + visible + " 条 · " + authors + " 位作者");
+        shortcutsLabel.setText(STATS_SHORTCUTS);
+    }
+
     /** 摘要区等位置的临时提示（如父提交不在筛选结果中），显示在状态栏。 */
     private void showStatusHint(String hint) {
-        if (!showingDetail && hint != null && !hint.isBlank()) {
+        if (activeTab == ActiveTab.HISTORY && !showingDetail && hint != null && !hint.isBlank()) {
             statusSummaryLabel.setText(hint);
             statusHintTimer.stop();
             statusHintTimer.playFromStart();
@@ -374,6 +471,12 @@ public final class WorkspaceView extends BorderPane {
         historyNav.setTooltip(new Tooltip("提交历史（Ctrl+1）"));
         historyNav.setMaxWidth(Double.MAX_VALUE);
         historyNav.setOnAction(event -> showHistory());
+
+        statsNav.setToggleGroup(group);
+        statsNav.setTooltip(new Tooltip("贡献统计（Ctrl+2）"));
+        statsNav.setMaxWidth(Double.MAX_VALUE);
+        statsNav.setOnAction(event -> showStats());
+
         // 导航项始终有一个处于选中状态：再次点击当前项不会取消选中
         group.selectedToggleProperty().addListener((observable, previous, current) -> {
             if (current == null && previous != null) {
@@ -381,7 +484,7 @@ public final class WorkspaceView extends BorderPane {
             }
         });
 
-        VBox navigation = new VBox(4, historyNav);
+        VBox navigation = new VBox(4, historyNav, statsNav);
         navigation.getStyleClass().add("workspace-nav");
         return navigation;
     }

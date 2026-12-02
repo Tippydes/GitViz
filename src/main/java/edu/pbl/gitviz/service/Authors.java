@@ -54,7 +54,7 @@ public final class Authors {
         return summaries;
     }
 
-    private static String displayNameOf(CommitRecord commit, String email) {
+    static String displayNameOf(CommitRecord commit, String email) {
         if (!commit.authorName().isBlank()) {
             return commit.authorName();
         }

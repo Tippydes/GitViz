@@ -22,6 +22,9 @@
     -gv-warning: #9a6700;
     -gv-warning-bg: #fff8c5;
     -gv-warning-border: #d4a72c;
+    -gv-nav-selected: #24292f;
+    -gv-neutral: #8c959f;
+    -gv-on-accent: #ffffff;
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -76,7 +79,7 @@
 }
 
 .git-pill.pill-checking {
-    -fx-background-color: #8c959f;
+    -fx-background-color: -gv-neutral;
 }
 
 .git-pill.pill-ready {
@@ -207,7 +210,7 @@
 }
 
 .workspace-nav .toggle-button:selected {
-    -fx-background-color: #24292f;
+    -fx-background-color: -gv-nav-selected;
     -fx-text-fill: white;
     -fx-font-weight: bold;
 }
@@ -920,4 +923,162 @@
 .dialog-error {
     -fx-text-fill: -gv-deletion;
     -fx-font-size: 12px;
+}
+
+/* ---------- P4 贡献统计（§2.2.3） ---------- */
+
+.stats-scroll {
+    -fx-background-color: -gv-surface;
+    -fx-background: -gv-surface;
+    -fx-border-color: transparent;
+}
+
+.stats-scroll > .viewport {
+    -fx-background-color: -gv-surface;
+}
+
+.stats-view {
+    -fx-background-color: -gv-surface;
+}
+
+.stats-card {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-padding: 14 16;
+}
+
+.stats-scope-card {
+    -fx-padding: 10 14;
+}
+
+.stats-scope-badge {
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 2 8;
+    -fx-font-weight: bold;
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-text;
+}
+
+.stats-scope-text {
+    -fx-text-fill: -gv-text;
+    -fx-font-size: 13px;
+}
+
+.stats-scope-hint {
+    -fx-font-size: 12px;
+}
+
+.stats-overview-card {
+    -fx-padding: 12 16;
+}
+
+.stats-card-title {
+    -fx-font-size: 12px;
+}
+
+.stats-card-value {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.stats-overview-card .additions {
+    -fx-text-fill: -gv-addition;
+}
+
+.stats-overview-card .deletions {
+    -fx-text-fill: -gv-deletion;
+}
+
+.stats-card-sub {
+    -fx-font-size: 12px;
+}
+
+.stats-chart-subtitle {
+    -fx-font-size: 12px;
+}
+
+.stats-granularity-bar {
+    -fx-spacing: 0;
+}
+
+.stats-granularity-button {
+    -fx-font-size: 12px;
+    -fx-padding: 3 10;
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 0;
+    -fx-background-radius: 0;
+    -fx-text-fill: -gv-text;
+}
+
+.stats-granularity-button:selected {
+    -fx-background-color: -gv-nav-selected;
+    -fx-border-color: -gv-nav-selected;
+    -fx-text-fill: -gv-on-accent;
+    -fx-font-weight: bold;
+}
+
+.stats-bar-chart .chart-plot-background,
+.stats-line-chart .chart-plot-background {
+    -fx-background-color: transparent;
+}
+
+.stats-bar-chart .chart-vertical-grid-lines,
+.stats-line-chart .chart-vertical-grid-lines {
+    -fx-stroke: transparent;
+}
+
+.stats-bar-chart .chart-horizontal-grid-lines,
+.stats-line-chart .chart-horizontal-grid-lines {
+    -fx-stroke: -gv-border;
+    -fx-stroke-dash-array: 2 4;
+}
+
+.stats-bar-chart .default-color0.chart-bar {
+    -fx-bar-fill: -gv-accent;
+    -fx-background-radius: 3 3 0 0;
+}
+
+.stats-bar-chart .default-color0.chart-bar.stats-bar-other {
+    -fx-bar-fill: -gv-neutral;
+}
+
+.stats-bar-value {
+    -fx-font-size: 11px;
+    -fx-text-fill: -gv-muted;
+}
+
+.stats-line-chart .default-color0.chart-series-line {
+    -fx-stroke: -gv-accent;
+    -fx-stroke-width: 2px;
+}
+
+.stats-line-chart .default-color0.chart-line-symbol {
+    -fx-background-color: -gv-accent, -gv-card;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 5px;
+    -fx-padding: 4px;
+}
+
+.stats-empty-card {
+    -fx-min-height: 260;
+}
+
+.stats-footer {
+    -fx-padding: 2 4;
+}
+
+.stats-disclaimer {
+    -fx-font-size: 12px;
+}
+
+.stats-help-button {
+    -fx-font-size: 12px;
+    -fx-padding: 3 10;
 }
