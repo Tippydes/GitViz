@@ -104,6 +104,13 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
                 openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
+    /** 记录上次停留的子页（§3.4.3、#12）。 */
+    public RepositoryRecord withLastActiveTab(ActiveTab tab) {
+        Objects.requireNonNull(tab, "tab");
+        return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
+                openCount, lastCommitCount, pinned, archived, tab, defaultPresetId);
+    }
+
     /**
      * 重命名：只改显示名称，磁盘上的文件夹不受影响（§2.2.1 ④）。
      *

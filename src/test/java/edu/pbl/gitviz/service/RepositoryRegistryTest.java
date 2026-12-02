@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.persistence.AtomicFileWriter;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -259,6 +261,63 @@ class RepositoryRegistryTest {
         try (RepositoryRegistry first = RepositoryRegistry.open(dataRoot, CLOCK)) {
             assertEquals(dataRoot.toAbsolutePath().normalize(), first.dataDirectory());
             assertThrows(AppAlreadyRunningException.class, () -> RepositoryRegistry.open(dataRoot, CLOCK));
+        }
+    }
+
+    @Test
+    void lastActiveTabPersistsAcrossRestartAndRestoresOnReopenForNormalAndEmptyRepos() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        TestRepo normalRepo = TestRepo.init(temp.resolve("normal"));
+        normalRepo.write("a.txt", "1\n").commit("初始化");
+        TestRepo emptyRepo = TestRepo.init(temp.resolve("empty"));
+
+        String normalId;
+        String emptyId;
+        try (RepositoryRegistry registry = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryLoader loader = registry.newLoader(normalRepo.gitService());
+            RepositorySession normalSession = loader.load(normalRepo.root());
+            assertEquals(ActiveTab.HISTORY, normalSession.record().lastActiveTab());
+            registry.recordOpened(normalSession.record());
+            normalId = normalSession.record().repoId();
+
+            RepositorySession emptySession = loader.load(emptyRepo.root());
+            registry.recordOpened(emptySession.record());
+            emptyId = emptySession.record().repoId();
+
+            // 模拟切到统计页后返回首页/切换仓库/关窗（写入 STATS）；也验证 BOOKMARKS 能正常往返持久化
+            assertEquals(Optional.of(ActiveTab.STATS),
+                    registry.updateLastActiveTab(normalId, ActiveTab.STATS).map(RepositoryRecord::lastActiveTab));
+            assertEquals(Optional.of(ActiveTab.STATS),
+                    registry.updateLastActiveTab(emptyId, ActiveTab.STATS).map(RepositoryRecord::lastActiveTab));
+            // 同值重复调用保持幂等
+            assertEquals(Optional.of(ActiveTab.STATS),
+                    registry.updateLastActiveTab(normalId, ActiveTab.STATS).map(RepositoryRecord::lastActiveTab));
+            assertTrue(registry.updateLastActiveTab(UUID.randomUUID().toString(), ActiveTab.STATS).isEmpty());
+            registry.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        // 重启应用后重新打开两个仓库：记录中的 lastActiveTab 仍为 STATS（T03）
+        try (RepositoryRegistry reopened = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryLoader loader = reopened.newLoader(normalRepo.gitService());
+            RepositorySession normalReopened = loader.load(normalRepo.root());
+            RepositorySession emptyReopened = loader.load(emptyRepo.root());
+
+            assertEquals(ActiveTab.STATS, normalReopened.record().lastActiveTab());
+            assertEquals(ActiveTab.STATS, emptyReopened.record().lastActiveTab());
+
+            // 停在 BOOKMARKS（或由新版本写入）也能持久化并在覆写为 HISTORY 后更新
+            reopened.updateLastActiveTab(normalId, ActiveTab.BOOKMARKS);
+            reopened.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        try (RepositoryRegistry checkBookmarks = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            assertEquals(ActiveTab.BOOKMARKS, checkBookmarks.findById(normalId).orElseThrow().lastActiveTab());
+            checkBookmarks.updateLastActiveTab(normalId, ActiveTab.HISTORY);
+            checkBookmarks.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        try (RepositoryRegistry checkHistory = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            assertEquals(ActiveTab.HISTORY, checkHistory.findById(normalId).orElseThrow().lastActiveTab());
         }
     }
 

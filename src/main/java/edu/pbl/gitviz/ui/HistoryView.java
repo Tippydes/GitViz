@@ -467,26 +467,26 @@ public final class HistoryView extends VBox {
         TableColumn<CommitRecord, String> hashColumn = new TableColumn<>("哈希");
         hashColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().shortHash()));
         hashColumn.getStyleClass().add("hash-column");
-        sized(hashColumn, 64, 80, 110);
+        UiSupport.sizedColumn(hashColumn, 64, 80, 110);
 
         TableColumn<CommitRecord, String> subjectColumn = new TableColumn<>("提交说明");
         subjectColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().subject()));
         subjectColumn.setCellFactory(column -> new SubjectCell());
-        sized(subjectColumn, 120, 320, Double.MAX_VALUE);
+        UiSupport.sizedColumn(subjectColumn, 120, 320, Double.MAX_VALUE);
 
         TableColumn<CommitRecord, String> authorColumn = new TableColumn<>("作者");
         authorColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().authorName()));
-        sized(authorColumn, 70, 120, 220);
+        UiSupport.sizedColumn(authorColumn, 70, 120, 220);
 
         TableColumn<CommitRecord, CommitRecord> timeColumn = new TableColumn<>("提交时间");
         timeColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
         timeColumn.setCellFactory(column -> new TimeCell());
-        sized(timeColumn, 100, 140, 200);
+        UiSupport.sizedColumn(timeColumn, 100, 140, 200);
 
         TableColumn<CommitRecord, CommitRecord> changesColumn = new TableColumn<>("变更");
         changesColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
         changesColumn.setCellFactory(column -> new ChangesCell());
-        sized(changesColumn, 70, 100, 170);
+        UiSupport.sizedColumn(changesColumn, 70, 100, 170);
 
         List<TableColumn<CommitRecord, ?>> columns =
                 List.of(hashColumn, subjectColumn, authorColumn, timeColumn, changesColumn);
@@ -552,12 +552,6 @@ public final class HistoryView extends VBox {
             }
         });
         return row;
-    }
-
-    private static void sized(TableColumn<?, ?> column, double min, double pref, double max) {
-        column.setMinWidth(min);
-        column.setPrefWidth(pref);
-        column.setMaxWidth(max);
     }
 
     /** 提交说明可能为空串，显示为灰色的占位文字；已加书签时在文本前加 ★。 */

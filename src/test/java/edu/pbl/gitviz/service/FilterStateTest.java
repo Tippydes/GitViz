@@ -109,6 +109,26 @@ class FilterStateTest {
     }
 
     @Test
+    void onlyAuthorPreservesCustomDatesAndSupportsEmptyEmail() {
+        FilterState state = new FilterState();
+        state.dateRangeProperty().set(DateRange.CUSTOM);
+        state.startDateProperty().set(LocalDate.parse("2026-09-01"));
+        state.endDateProperty().set(LocalDate.parse("2026-09-30"));
+        state.includeMergesProperty().set(true);
+        state.keywordProperty().set("feat");
+
+        state.onlyAuthor("");
+
+        FilterCriteria criteria = state.criteria(TODAY);
+        assertEquals(Set.of(""), criteria.authorEmails(), "无邮箱作者也应能作为唯一作者条件");
+        assertEquals(DateRange.CUSTOM, state.dateRangeProperty().get());
+        assertEquals(LocalDate.parse("2026-09-01"), criteria.from());
+        assertEquals(LocalDate.parse("2026-09-30"), criteria.to());
+        assertTrue(criteria.includeMerges());
+        assertEquals("feat", criteria.keyword());
+    }
+
+    @Test
     void theBindingRecomputesWhenAnyConditionChanges() {
         FilterState state = new FilterState();
         var binding = state.criteriaBinding(() -> TODAY);

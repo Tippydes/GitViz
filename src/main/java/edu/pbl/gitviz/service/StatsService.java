@@ -71,6 +71,8 @@ public final class StatsService {
                 continue;
             }
             totalCommits++;
+            long commitAdditions = 0;
+            long commitDeletions = 0;
             if (commit.isMerge()) {
                 mergeCommits++;
             } else {
@@ -81,6 +83,8 @@ public final class StatsService {
                     } else {
                         totalAdditions += change.additions();
                         totalDeletions += change.deletions();
+                        commitAdditions += change.additions();
+                        commitDeletions += change.deletions();
                     }
                 }
             }
@@ -89,9 +93,10 @@ public final class StatsService {
             String candidateName = Authors.displayNameOf(commit, email);
             AuthorAccumulator acc = authors.get(email);
             if (acc == null) {
-                authors.put(email, new AuthorAccumulator(email, candidateName, commit.authorTime().orElse(null)));
+                authors.put(email, new AuthorAccumulator(
+                        email, candidateName, commit.authorTime().orElse(null), commitAdditions, commitDeletions));
             } else {
-                acc.record(candidateName, commit.authorTime().orElse(null));
+                acc.record(candidateName, commit.authorTime().orElse(null), commitAdditions, commitDeletions);
             }
 
             Optional<LocalDate> displayDate = timeDisplay.displayDate(commit);
@@ -117,7 +122,9 @@ public final class StatsService {
             spanDays = ChronoUnit.DAYS.between(spanStart, spanEnd) + 1;
         }
 
-        List<AuthorBar> authorBars = buildAuthorBars(authors, totalCommits);
+        List<AuthorAccumulator> sortedAuthors = sortAuthors(authors);
+        List<AuthorBar> authorBars = buildAuthorBars(sortedAuthors, totalCommits);
+        List<AuthorDetail> authorDetails = buildAuthorDetails(sortedAuthors, totalCommits);
         TimeGranularity recommended = TimeGranularity.recommendedFor(spanDays);
 
         return new Report(
@@ -133,6 +140,7 @@ public final class StatsService {
                 totalFilesChanged,
                 binaryFilesChanged,
                 authorBars,
+                authorDetails,
                 recommended,
                 countsByDay);
     }
@@ -190,7 +198,7 @@ public final class StatsService {
         return "自定义（截至 " + to + "）";
     }
 
-    private static List<AuthorBar> buildAuthorBars(Map<String, AuthorAccumulator> authors, int totalCommits) {
+    private static List<AuthorAccumulator> sortAuthors(Map<String, AuthorAccumulator> authors) {
         if (authors.isEmpty()) {
             return List.of();
         }
@@ -198,7 +206,13 @@ public final class StatsService {
         sorted.sort(Comparator.comparingInt(AuthorAccumulator::commitCount).reversed()
                 .thenComparing(AuthorAccumulator::displayName)
                 .thenComparing(AuthorAccumulator::email));
+        return sorted;
+    }
 
+    private static List<AuthorBar> buildAuthorBars(List<AuthorAccumulator> sorted, int totalCommits) {
+        if (sorted.isEmpty()) {
+            return List.of();
+        }
         int topLimit = Math.min(MAX_CHART_AUTHORS, sorted.size());
         List<AuthorAccumulator> top = sorted.subList(0, topLimit);
         boolean hasOther = sorted.size() > MAX_CHART_AUTHORS;
@@ -214,12 +228,19 @@ public final class StatsService {
                     author.commitCount(),
                     sharePercent(author.commitCount(), totalCommits),
                     false,
-                    1));
+                    1,
+                    author.additions(),
+                    author.deletions()));
         }
         if (hasOther) {
             int otherCommits = 0;
+            long otherAdditions = 0;
+            long otherDeletions = 0;
             for (int i = MAX_CHART_AUTHORS; i < sorted.size(); i++) {
-                otherCommits += sorted.get(i).commitCount();
+                AuthorAccumulator tail = sorted.get(i);
+                otherCommits += tail.commitCount();
+                otherAdditions += tail.additions();
+                otherDeletions += tail.deletions();
             }
             int otherAuthors = sorted.size() - MAX_CHART_AUTHORS;
             bars.add(new AuthorBar(
@@ -229,13 +250,36 @@ public final class StatsService {
                     otherCommits,
                     sharePercent(otherCommits, totalCommits),
                     true,
-                    otherAuthors));
+                    otherAuthors,
+                    otherAdditions,
+                    otherDeletions));
             // 超过 10 人合并为“其他”后，“其他”按合并总提交数参与降序排列；同分时真实作者排在“其他”之前
             bars.sort(Comparator.comparingInt(AuthorBar::commitCount).reversed()
                     .thenComparing(AuthorBar::other)
                     .thenComparing(AuthorBar::label));
         }
         return List.copyOf(bars);
+    }
+
+    private static List<AuthorDetail> buildAuthorDetails(List<AuthorAccumulator> sorted, int totalCommits) {
+        if (sorted.isEmpty()) {
+            return List.of();
+        }
+        List<String> labels = disambiguateLabels(sorted, false);
+        List<AuthorDetail> details = new ArrayList<>(sorted.size());
+        for (int i = 0; i < sorted.size(); i++) {
+            AuthorAccumulator author = sorted.get(i);
+            details.add(new AuthorDetail(
+                    labels.get(i),
+                    author.displayName(),
+                    author.email(),
+                    author.commitCount(),
+                    sharePercent(author.commitCount(), totalCommits),
+                    author.additions(),
+                    author.deletions(),
+                    Optional.ofNullable(author.latestTime())));
+        }
+        return List.copyOf(details);
     }
 
     private static List<String> disambiguateLabels(List<AuthorAccumulator> top, boolean hasOther) {
@@ -299,15 +343,21 @@ public final class StatsService {
         private String displayName;
         private AuthorTime latestTime;
         private int commitCount = 1;
+        private long additions;
+        private long deletions;
 
-        AuthorAccumulator(String email, String displayName, AuthorTime latestTime) {
+        AuthorAccumulator(String email, String displayName, AuthorTime latestTime, long additions, long deletions) {
             this.email = email;
             this.displayName = displayName;
             this.latestTime = latestTime;
+            this.additions = additions;
+            this.deletions = deletions;
         }
 
-        void record(String candidateName, AuthorTime time) {
+        void record(String candidateName, AuthorTime time, long added, long deleted) {
             commitCount++;
+            additions += added;
+            deletions += deleted;
             if (time != null && (latestTime == null || time.epochSecond() > latestTime.epochSecond())) {
                 latestTime = time;
                 displayName = candidateName;
@@ -322,13 +372,25 @@ public final class StatsService {
             return displayName;
         }
 
+        AuthorTime latestTime() {
+            return latestTime;
+        }
+
         int commitCount() {
             return commitCount;
+        }
+
+        long additions() {
+            return additions;
+        }
+
+        long deletions() {
+            return deletions;
         }
     }
 
     /**
-     * 作者提交次数柱状图条目（前 10 名或合并后的“其他”）。
+     * 作者提交次数柱状图 / 增删行堆叠条形图条目（前 10 名或合并后的“其他”）。
      *
      * @param label             图表中用于展示与区分的类目标签（重名时自动附邮箱前缀消歧）
      * @param displayName       原始显示名
@@ -337,9 +399,40 @@ public final class StatsService {
      * @param sharePercent      占当前统计总提交数的百分比（0～100）
      * @param other             是否为超过 10 人合并出的“其他”项
      * @param mergedAuthorCount 合并的作者人数（真实作者为 1，“其他”为被合并的作者数）
+     * @param additions         新增行数（不含合并提交与二进制文件）
+     * @param deletions         删除行数（不含合并提交与二进制文件）
      */
     public record AuthorBar(String label, String displayName, String email, int commitCount,
-                            double sharePercent, boolean other, int mergedAuthorCount) {
+                            double sharePercent, boolean other, int mergedAuthorCount,
+                            long additions, long deletions) {
+
+        public long totalChangedLines() {
+            return additions + deletions;
+        }
+    }
+
+    /**
+     * 作者明细表中的一位作者（包含当前筛选范围内的全部作者，不合并“其他”，§2.2.3 ⑥）。
+     *
+     * @param label            表格中展示的作者名（重名时自动附邮箱前缀消歧）
+     * @param displayName      原始显示名
+     * @param email            小写邮箱（可能为空串）
+     * @param commitCount      提交次数
+     * @param sharePercent     占当前统计总提交数的百分比（0～100）
+     * @param additions        新增行数（不含合并提交与二进制文件）
+     * @param deletions        删除行数（不含合并提交与二进制文件）
+     * @param latestCommitTime 最近一次提交的作者时间；该作者全部提交时间均未知时为 empty
+     */
+    public record AuthorDetail(String label, String displayName, String email, int commitCount,
+                               double sharePercent, long additions, long deletions,
+                               Optional<AuthorTime> latestCommitTime) {
+
+        public AuthorDetail {
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(displayName, "displayName");
+            Objects.requireNonNull(email, "email");
+            Objects.requireNonNull(latestCommitTime, "latestCommitTime");
+        }
     }
 
     /**
@@ -368,6 +461,7 @@ public final class StatsService {
         private final long totalFilesChanged;
         private final long binaryFilesChanged;
         private final List<AuthorBar> authorBars;
+        private final List<AuthorDetail> authorDetails;
         private final TimeGranularity recommendedGranularity;
         private final Map<LocalDate, Integer> countsByDay;
 
@@ -375,7 +469,8 @@ public final class StatsService {
                        LocalDate spanStart, LocalDate spanEnd, long spanDays, int activeDays,
                        long totalAdditions, long totalDeletions,
                        long totalFilesChanged, long binaryFilesChanged,
-                       List<AuthorBar> authorBars, TimeGranularity recommendedGranularity,
+                       List<AuthorBar> authorBars, List<AuthorDetail> authorDetails,
+                       TimeGranularity recommendedGranularity,
                        Map<LocalDate, Integer> countsByDay) {
             this.totalCommits = totalCommits;
             this.mergeCommits = mergeCommits;
@@ -389,6 +484,7 @@ public final class StatsService {
             this.totalFilesChanged = totalFilesChanged;
             this.binaryFilesChanged = binaryFilesChanged;
             this.authorBars = List.copyOf(authorBars);
+            this.authorDetails = List.copyOf(authorDetails);
             this.recommendedGranularity = Objects.requireNonNull(recommendedGranularity, "recommendedGranularity");
             this.countsByDay = Map.copyOf(countsByDay);
         }
@@ -439,6 +535,10 @@ public final class StatsService {
 
         public List<AuthorBar> authorBars() {
             return authorBars;
+        }
+
+        public List<AuthorDetail> authorDetails() {
+            return authorDetails;
         }
 
         public TimeGranularity recommendedGranularity() {

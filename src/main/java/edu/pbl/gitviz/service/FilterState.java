@@ -94,12 +94,16 @@ public final class FilterState {
     }
 
     /**
-     * 把作者条件替换成这一位（右键"只看该作者的提交"）：其他条件保持不变（§2.2.2 ⑤）。
+     * 把作者条件替换成这一位（右键"只看该作者的提交"与 P4 下钻 T11）：其他条件保持不变（§2.2.2 ⑤、§2.3.1 T11）。
      */
     public void onlyAuthor(String email) {
         Objects.requireNonNull(email, "email");
+        String normalized = email.toLowerCase(Locale.ROOT);
+        if (authorEmails.size() == 1 && authorEmails.contains(normalized)) {
+            return;
+        }
         authorEmails.clear();
-        authorEmails.add(email.toLowerCase(Locale.ROOT));
+        authorEmails.add(normalized);
     }
 
     /**

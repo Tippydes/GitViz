@@ -1083,6 +1083,120 @@
     -fx-padding: 3 10;
 }
 
+.stats-legend-swatch {
+    -fx-min-width: 10px;
+    -fx-pref-width: 10px;
+    -fx-max-width: 10px;
+    -fx-min-height: 10px;
+    -fx-pref-height: 10px;
+    -fx-max-height: 10px;
+    -fx-background-radius: 2;
+}
+
+.stats-legend-add {
+    -fx-background-color: -gv-addition;
+}
+
+.stats-legend-del {
+    -fx-background-color: -gv-deletion;
+}
+
+.stats-legend-label {
+    -fx-font-size: 12px;
+}
+
+.stats-stacked-scroll {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+}
+
+.stats-stacked-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
+.stats-stacked-list {
+    -fx-padding: 4 2 4 0;
+}
+
+.stats-stacked-row {
+    -fx-padding: 3 4;
+    -fx-background-radius: 4;
+}
+
+.stats-stacked-row:hover {
+    -fx-background-color: -gv-surface;
+}
+
+.stats-stacked-author {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-text;
+}
+
+.stats-stacked-add {
+    -fx-background-color: -gv-addition;
+}
+
+.stats-stacked-del {
+    -fx-background-color: -gv-deletion;
+}
+
+.stats-stacked-left {
+    -fx-background-radius: 3 0 0 3;
+}
+
+.stats-stacked-right {
+    -fx-background-radius: 0 3 3 0;
+}
+
+.stats-stacked-solo {
+    -fx-background-radius: 3;
+}
+
+.stats-stacked-total {
+    -fx-font-size: 12px;
+}
+
+.stats-author-table {
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+}
+
+.stats-author-table .column-header .label {
+    -fx-font-size: 12px;
+}
+
+.stats-author-table .table-cell {
+    -fx-font-size: 12px;
+    -fx-alignment: center-left;
+}
+
+.stats-author-table .table-cell.stats-table-num {
+    -fx-alignment: center-right;
+}
+
+.stats-author-table .table-row-cell:filled:selected .additions,
+.stats-author-table .table-row-cell:filled:selected .deletions {
+    -fx-text-fill: -gv-on-accent;
+}
+
+.stats-edit-filters {
+    -fx-font-size: 12px;
+    -fx-padding: 3 10;
+}
+
+.stats-clickable-bar,
+.stats-stacked-clickable,
+.stats-author-table .table-row-cell:filled:hover {
+    -fx-cursor: hand;
+}
+
+.stats-author-table .table-row-cell:filled:hover {
+    -fx-background-color: -gv-surface;
+}
+
 /* ---------- P7 书签编辑对话框（§2.2.5 ③④⑤） ---------- */
 
 .bookmark-dialog .dialog-title {
