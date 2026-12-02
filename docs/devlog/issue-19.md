@@ -43,10 +43,10 @@
 
 ## 自动化测试
 
-`./mvnw.cmd test`：**513 个用例，1 个失败**。
+`./mvnw.cmd test`（JDK 17，`C://Users//pass//.jdks//ms-17.0.21.0.2`）：**513 个用例全部通过**。
 
 - 新增 12 个用例：`AppSettingsTest`（三组取值范围、构造函数拒绝越界、`diffOptions()`、字号换算四个点与越界）、`AnalysisCacheTest`（清除全部并报告释放空间、meta 缺失即不命中、只读拒绝清除）、`CacheUsageTest`（单位换算、文案、负数拒绝）、`RepositoryCacheTest`（关闭缓存保留已有文件、清除后强制全量重建）。
-- 失败的是 `PersistenceExecutorTest.closingWithAJobStillQueuedFailsItsFutureInsteadOfLeavingTheCallerWaiting`：断言 `CancellationException.getMessage()` 为「持久化线程已关闭，排队中的写入被丢弃」，实际是 `get`。用 `git worktree` 在干净的 `origin/main`（`69771e8`）上复跑**同样失败**，与本次改动无关（JDK 对已取消 `CompletableFuture.get()` 的 message 行为不同），按项目约定不在本 PR 顺手改，需另开 issue。
+- 环境提醒：本机默认 `java` 是 JDK 25，会让 `PersistenceExecutorTest.closingWithAJobStillQueuedFailsItsFutureInsteadOfLeavingTheCallerWaiting` 必现失败（JDK 19+ 对已取消 `CompletableFuture.get()` 抛出的 `CancellationException` message 不同，干净 `origin/main` 上同样失败）。跑全量前把 `JAVA_HOME` 指向 JDK 17；CI 的 17 / 21 矩阵不受影响。
 
 ## 需要人工走查
 
