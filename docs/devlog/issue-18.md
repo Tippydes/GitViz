@@ -105,3 +105,24 @@ JavaFX 没有 UI 测试框架，所以用三个一次性程序验了样式与对
 
 真机验证：用一次性程序在 JavaFX 22 上打印 `Platform.getPreferences().getColorScheme()`，本机返回 `DARK`，
 说明 ADR-0001 的路径可用（此前 `reg` 被策略拦截、只能验证降级路径）。
+
+## 与 main 的合并（#13、#15 合入后）
+
+PR 提交后 main 依次合入 #13（分析缓存）与 #15（书签），分支变成 `CONFLICTING`。冲突状态下 GitHub
+不触发 CI，二轮修正的 `e22de0f` 因此一直没有 CI 结果。用 `git merge origin/main`（提交 `01e1df6`，
+第一父 `e22de0f`）清掉冲突，未 rebase、未 force push。
+
+| 冲突文件 | 原因 | 解法 |
+| --- | --- | --- |
+| `README.md` | 两边都改"代码结构"段 | 两种结构合并：#18 的 `AppSettings`/`WindowState`/`Theme`/`DateTimeFormats`、`SettingsService`、`SettingsStore`、`SettingsDialog`/`Appearance`，加 #13 的 `CacheStatus`/`AnalysisCache`/`CacheMeta` 与 #15 的 `CommitBookmark`/`BookmarkRules`/`BookmarkStore`/`BookmarkService` |
+| `DataDirectory.java` | 都在 `repositoriesFile()` 后加方法 | `settingsFile()` 与 `bookmarksFile()` 并存 |
+| `AppContext.java` | #18 把 `DiffService` 改为持有 `Supplier<GitService>`、`RepositoryLoader` 改为可重建；main 改为构造器注入 | 保留 `SettingsService` 与 `BookmarkService`；`RepositoryLoader` 仍在构造器内 `registry.newLoader(gitService)` 建立（git 路径变更时重建），`DiffService` 仍跟随 `Supplier`；`createDefault()` 改为五参构造 |
+| `MainWindow.java` | `WorkspaceView` 构造参数两边都加了东西 | 按合并后签名：`timeDisplay, diffService, bookmarkService, executor, onHome, onRefresh, onSwitchRepo, onOpenOther, onOpenSettings` |
+| `gitviz.css` | P8 与 P7 两个样式块都追加在文件末尾 | 两块都保留，各自补回右花括号 |
+
+合并没有改动设置功能的逻辑：`SettingsDialog`、`SettingsStore`、`AppSettings`、`WindowState` 与
+`e22de0f` 逐字节一致。唯一顺手改的是 #15 书签对话框里写死的 `12px`/`13px`/`18px`，换算成
+`0.857em`/`0.929em`/`1.286em`（基准 14px，与原值等价）——否则"字号设置立即生效"对 P7 对话框不成立。
+
+合并后 `./mvnw -o test` → **468 个用例全部通过**（394 加上 #13/#15 带入的用例）；
+CI run 46835129253 4/4 通过，Windows JDK 17 上 `Tests run: 468, Skipped: 0`。
