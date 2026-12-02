@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.DiffLine;
 import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
@@ -40,13 +41,11 @@ final class DiffPane extends VBox {
     private static final String ENCODING_BANNER_TEXT = "文件可能不是 UTF-8 编码，部分字符可能显示异常";
     private static final String BINARY_NOTICE = "二进制文件，不显示文本差异";
 
-    /** 设置项范围（§3.4.2）。 */
-    private static final int MIN_LARGE_DIFF_THRESHOLD = 1000;
-    private static final int MAX_LARGE_DIFF_THRESHOLD = 50000;
-    private static final int MIN_DIFF_FONT_SIZE = 10;
-    private static final int MAX_DIFF_FONT_SIZE = 24;
-    /** 差异字号默认 13px，与 {@code gitviz.css} 中 {@code .diff-code-text} 一致（§3.4.2）。 */
-    private static final int DEFAULT_DIFF_FONT_SIZE = 13;
+    /**
+     * 差异字号的"未注入"哨兵值。未注入时不向差异行写内联字号，让 {@code gitviz.css} 的
+     * {@code em} 规则继续跟随界面字号（#18）缩放；#19 显式注入后才切换成固定像素。
+     */
+    static final int DIFF_FONT_SIZE_UNSET = -1;
 
     private final DiffService diffService;
 
@@ -74,8 +73,8 @@ final class DiffPane extends VBox {
     private DiffOptions diffOptions = DiffOptions.DEFAULTS;
     /** 大差异折叠阈值；#19 之后来自设置（§3.4.2）。 */
     private int largeDiffThreshold = DiffFold.DEFAULT_THRESHOLD_LINES;
-    /** 差异字号；#19 之后来自设置（§3.4.2），由差异行单元格读取。 */
-    private int diffFontSize = DEFAULT_DIFF_FONT_SIZE;
+    /** 差异字号；未注入时为 {@link #DIFF_FONT_SIZE_UNSET}，此时沿用 CSS 的 em 缩放（§3.4.2）。 */
+    private int diffFontSize = DIFF_FONT_SIZE_UNSET;
     /** 正在把控件同步回默认值时，忽略控件监听器，避免误触发重新读取。 */
     private boolean syncingDiffOptions;
     /** 是否正在浏览某次提交的差异；浏览期间注入默认选项不立即改动当前选项（见 {@link #setDefaultOptions}）。 */
@@ -174,6 +173,9 @@ final class DiffPane extends VBox {
 
     /** 无变更文件、过滤无匹配等不经过 {@link #loadDiffFor} 的路径统一走这里。 */
     void resetDiffArea(String pathText, String message) {
+        // 仍停留在 P5 查看提交，只是没有文件可显示：同样算"浏览中"，
+        // 否则此时注入默认选项会把用户刚拨动的控件重置掉。
+        browsing = true;
         diffPathLabel.setText(pathText);
         diffPathLabel.setTooltip(null);
         hideBanner(encodingBanner, encodingBannerLabel);
@@ -232,23 +234,25 @@ final class DiffPane extends VBox {
         }
     }
 
-    /** #19 注入入口：折叠阈值，取值 1000～50000（§3.4.2）。只影响之后读取的差异。 */
+    /** #19 注入入口：折叠阈值，取值 1000～50000（§3.4.2，见 {@link AppSettings}）。只影响之后读取的差异。 */
     void setLargeDiffThreshold(int lines) {
-        if (lines < MIN_LARGE_DIFF_THRESHOLD || lines > MAX_LARGE_DIFF_THRESHOLD) {
-            throw new IllegalArgumentException("大差异折叠阈值必须在 " + MIN_LARGE_DIFF_THRESHOLD + "～"
-                    + MAX_LARGE_DIFF_THRESHOLD + " 之间: " + lines);
+        if (lines < AppSettings.MIN_LARGE_DIFF || lines > AppSettings.MAX_LARGE_DIFF) {
+            throw new IllegalArgumentException("大差异折叠阈值必须在 " + AppSettings.MIN_LARGE_DIFF + "～"
+                    + AppSettings.MAX_LARGE_DIFF + " 之间: " + lines);
         }
         largeDiffThreshold = lines;
     }
 
     /**
-     * #19 注入入口：差异字号，取值 10～24（§3.4.2）。字号由 {@link DiffLineCell} 写到行标签的内联样式上
-     * （{@code gitviz.css} 的子节点字号规则会盖住列表继承的字号），这里只需让单元格重画一次。
+     * #19 注入入口：差异字号，取值 10～24（§3.4.2，见 {@link AppSettings}）。
+     *
+     * <p>字号由 {@link DiffLineCell} 写到行标签的内联样式上（{@code gitviz.css} 的子节点字号规则会盖住
+     * 列表继承的字号）。未调用本方法时不写内联样式，差异行跟随 CSS 的 {@code em} 规则随界面字号缩放。
      */
     void setDiffFontSize(int size) {
-        if (size < MIN_DIFF_FONT_SIZE || size > MAX_DIFF_FONT_SIZE) {
-            throw new IllegalArgumentException(
-                    "差异区字号必须在 " + MIN_DIFF_FONT_SIZE + "～" + MAX_DIFF_FONT_SIZE + " 之间: " + size);
+        if (size < AppSettings.MIN_DIFF_FONT_SIZE || size > AppSettings.MAX_DIFF_FONT_SIZE) {
+            throw new IllegalArgumentException("差异区字号必须在 " + AppSettings.MIN_DIFF_FONT_SIZE + "～"
+                    + AppSettings.MAX_DIFF_FONT_SIZE + " 之间: " + size);
         }
         if (diffFontSize != size) {
             diffFontSize = size;
