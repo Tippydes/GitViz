@@ -5,7 +5,7 @@ import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeDisplay;
 import edu.pbl.gitviz.service.TimeGranularity;
 import javafx.beans.binding.Bindings;
-import javafx.beans.binding.DoubleBinding;
+import javafx.beans.binding.ObjectBinding;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -31,6 +31,7 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -465,36 +466,36 @@ public final class StatsView extends ScrollPane {
         TableColumn<StatsService.AuthorDetail, StatsService.AuthorDetail> authorCol = new TableColumn<>("作者");
         authorCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
         authorCol.setCellFactory(col -> new AuthorNameCell());
-        sizedTableColumn(authorCol, 80, 115, 220);
+        UiSupport.sizedColumn(authorCol, 80, 115, 220);
         authorTableComparators.put(authorCol, Comparator.comparing(StatsService.AuthorDetail::label));
 
         TableColumn<StatsService.AuthorDetail, Integer> commitsCol = new TableColumn<>("提交");
         commitsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().commitCount()));
         commitsCol.setCellFactory(col -> numericCell((Integer v) -> StatsChartFormat.formatInteger(v), null));
-        sizedTableColumn(commitsCol, 48, 60, 90);
+        UiSupport.sizedColumn(commitsCol, 48, 60, 90);
         authorTableComparators.put(commitsCol, Comparator.comparingInt(StatsService.AuthorDetail::commitCount));
 
         TableColumn<StatsService.AuthorDetail, Double> shareCol = new TableColumn<>("占比");
         shareCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().sharePercent()));
         shareCol.setCellFactory(col -> numericCell(StatsChartFormat::formatPercent, null));
-        sizedTableColumn(shareCol, 54, 66, 95);
+        UiSupport.sizedColumn(shareCol, 54, 66, 95);
         authorTableComparators.put(shareCol, Comparator.comparingDouble(StatsService.AuthorDetail::sharePercent));
 
         TableColumn<StatsService.AuthorDetail, Long> additionsCol = new TableColumn<>("增加");
         additionsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().additions()));
         additionsCol.setCellFactory(col -> numericCell(v -> "+" + StatsChartFormat.formatInteger(v), "additions"));
-        sizedTableColumn(additionsCol, 60, 78, 120);
+        UiSupport.sizedColumn(additionsCol, 60, 78, 120);
         authorTableComparators.put(additionsCol, Comparator.comparingLong(StatsService.AuthorDetail::additions));
 
         TableColumn<StatsService.AuthorDetail, Long> deletionsCol = new TableColumn<>("删除");
         deletionsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().deletions()));
         deletionsCol.setCellFactory(col -> numericCell(v -> "−" + StatsChartFormat.formatInteger(v), "deletions"));
-        sizedTableColumn(deletionsCol, 60, 78, 120);
+        UiSupport.sizedColumn(deletionsCol, 60, 78, 120);
         authorTableComparators.put(deletionsCol, Comparator.comparingLong(StatsService.AuthorDetail::deletions));
 
         latestCommitColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
         latestCommitColumn.setCellFactory(col -> new LatestCommitCell());
-        sizedTableColumn(latestCommitColumn, 115, 134, 190);
+        UiSupport.sizedColumn(latestCommitColumn, 115, 134, 190);
 
         List<TableColumn<StatsService.AuthorDetail, ?>> columns = List.of(
                 authorCol, commitsCol, shareCol, additionsCol, deletionsCol, latestCommitColumn);
@@ -512,7 +513,7 @@ public final class StatsView extends ScrollPane {
         authorTable.setRowFactory(tv -> {
             TableRow<StatsService.AuthorDetail> row = new TableRow<>();
             row.setOnMouseClicked(event -> {
-                if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1 && !row.isEmpty()) {
+                if (isPrimarySingleClick(event) && !row.isEmpty()) {
                     StatsService.AuthorDetail detail = row.getItem();
                     if (detail != null) {
                         event.consume();
@@ -555,12 +556,6 @@ public final class StatsView extends ScrollPane {
             }
             return true;
         });
-    }
-
-    private static void sizedTableColumn(TableColumn<?, ?> column, double min, double pref, double max) {
-        column.setMinWidth(min);
-        column.setPrefWidth(pref);
-        column.setMaxWidth(max);
     }
 
     private static <T> TableCell<StatsService.AuthorDetail, T> numericCell(
@@ -684,19 +679,10 @@ public final class StatsView extends ScrollPane {
         if (bar.other()) {
             node.getStyleClass().add("stats-bar-other");
         } else {
-            StatsChartFormat.drilldownEmail(bar).ifPresent(email -> {
-                node.getStyleClass().add("stats-clickable-bar");
-                node.setOnMouseClicked(event -> {
-                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1) {
-                        event.consume();
-                        onSelectAuthor.accept(email);
-                    }
-                });
-            });
+            StatsChartFormat.drilldownEmail(bar)
+                    .ifPresent(email -> attachAuthorDrilldown(node, "stats-clickable-bar", email));
         }
-        Tooltip tooltip = new Tooltip(StatsChartFormat.formatCommitBarTooltip(bar));
-        tooltip.setShowDelay(Duration.millis(150));
-        Tooltip.install(node, tooltip);
+        installChartTooltip(node, StatsChartFormat.formatCommitBarTooltip(bar), 150);
 
         if (node instanceof StackPane stack) {
             Label countLabel = new Label(StatsChartFormat.formatInteger(bar.commitCount()));
@@ -738,7 +724,7 @@ public final class StatsView extends ScrollPane {
             XYChart.Data<Number, Number> point = new XYChart.Data<>(i, bucket.commitCount());
             if (createSymbols) {
                 String tooltipText = StatsChartFormat.formatBucketTooltip(granularity, bucket);
-                onNodeReady(point, node -> installLinePointTooltip(node, tooltipText));
+                onNodeReady(point, node -> installChartTooltip(node, tooltipText, 120));
             }
             series.getData().add(point);
         }
@@ -818,20 +804,31 @@ public final class StatsView extends ScrollPane {
         if (bar.other()) {
             row.getStyleClass().add("stats-stacked-row-other");
         } else {
-            StatsChartFormat.drilldownEmail(bar).ifPresent(email -> {
-                row.getStyleClass().add("stats-stacked-clickable");
-                row.setOnMouseClicked(event -> {
-                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1) {
-                        event.consume();
-                        onSelectAuthor.accept(email);
-                    }
-                });
-            });
+            StatsChartFormat.drilldownEmail(bar)
+                    .ifPresent(email -> attachAuthorDrilldown(row, "stats-stacked-clickable", email));
         }
-        Tooltip tooltip = new Tooltip(StatsChartFormat.formatStackedLinesTooltip(bar));
-        tooltip.setShowDelay(Duration.millis(150));
-        Tooltip.install(row, tooltip);
+        installChartTooltip(row, StatsChartFormat.formatStackedLinesTooltip(bar), 150);
         return row;
+    }
+
+    private void attachAuthorDrilldown(Node node, String styleClass, String email) {
+        node.getStyleClass().add(styleClass);
+        node.setOnMouseClicked(event -> {
+            if (isPrimarySingleClick(event)) {
+                event.consume();
+                onSelectAuthor.accept(email);
+            }
+        });
+    }
+
+    private static boolean isPrimarySingleClick(MouseEvent event) {
+        return event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1;
+    }
+
+    private static void installChartTooltip(Node node, String text, double delayMillis) {
+        Tooltip tooltip = new Tooltip(text);
+        tooltip.setShowDelay(Duration.millis(delayMillis));
+        Tooltip.install(node, tooltip);
     }
 
     private static void configureStackedSegmentStyles(StatsService.AuthorBar bar, Region addBar, Region delBar) {
@@ -856,13 +853,9 @@ public final class StatsView extends ScrollPane {
             delBar.setPrefWidth(0);
             return;
         }
-        DoubleBinding addWidth = Bindings.createDoubleBinding(
-                () -> stackedSegmentWidth(additions, deletions, maxTotal,
-                        Math.max(0.0, track.getWidth() - STACKED_LABEL_RESERVE), true),
-                track.widthProperty());
-        DoubleBinding delWidth = Bindings.createDoubleBinding(
-                () -> stackedSegmentWidth(additions, deletions, maxTotal,
-                        Math.max(0.0, track.getWidth() - STACKED_LABEL_RESERVE), false),
+        ObjectBinding<SegmentWidths> widths = Bindings.createObjectBinding(
+                () -> computeSegmentWidths(additions, deletions, maxTotal,
+                        Math.max(0.0, track.getWidth() - STACKED_LABEL_RESERVE)),
                 track.widthProperty());
         for (Region segment : List.of(addBar, delBar)) {
             segment.setMinHeight(16);
@@ -871,14 +864,14 @@ public final class StatsView extends ScrollPane {
             segment.setMinWidth(Region.USE_PREF_SIZE);
             segment.setMaxWidth(Region.USE_PREF_SIZE);
         }
-        addBar.prefWidthProperty().bind(addWidth);
-        delBar.prefWidthProperty().bind(delWidth);
+        addBar.prefWidthProperty().bind(Bindings.createDoubleBinding(() -> widths.get().additions(), widths));
+        delBar.prefWidthProperty().bind(Bindings.createDoubleBinding(() -> widths.get().deletions(), widths));
     }
 
-    private static double stackedSegmentWidth(long additions, long deletions, long maxTotal,
-                                              double availableWidth, boolean forAdditions) {
+    private static SegmentWidths computeSegmentWidths(long additions, long deletions, long maxTotal,
+                                                      double availableWidth) {
         if (maxTotal <= 0 || availableWidth <= 0) {
-            return 0;
+            return new SegmentWidths(0, 0);
         }
         double addW = additions <= 0 ? 0 : Math.max(2.0, availableWidth * additions / maxTotal);
         double delW = deletions <= 0 ? 0 : Math.max(2.0, availableWidth * deletions / maxTotal);
@@ -888,7 +881,10 @@ public final class StatsView extends ScrollPane {
             addW *= scale;
             delW *= scale;
         }
-        return forAdditions ? addW : delW;
+        return new SegmentWidths(addW, delW);
+    }
+
+    private record SegmentWidths(double additions, double deletions) {
     }
 
     private void renderAuthorTable(StatsService.Report report) {
@@ -896,6 +892,8 @@ public final class StatsView extends ScrollPane {
         if (!authorTable.getSortOrder().isEmpty()) {
             authorTable.sort();
         }
+        // AuthorDetail 不含 TimeDisplay，只切换时区/时间格式时条目本身 equals 仍为 true，需显式刷新单元格
+        authorTable.refresh();
     }
 
     private static void onNodeReady(XYChart.Data<?, ?> point, Consumer<Node> decorator) {
@@ -908,12 +906,6 @@ public final class StatsView extends ScrollPane {
         if (existing != null) {
             decorator.accept(existing);
         }
-    }
-
-    private static void installLinePointTooltip(Node node, String text) {
-        Tooltip tooltip = new Tooltip(text);
-        tooltip.setShowDelay(Duration.millis(120));
-        Tooltip.install(node, tooltip);
     }
 
     private void syncGranularityButtons(TimeGranularity active) {

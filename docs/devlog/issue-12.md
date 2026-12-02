@@ -97,7 +97,23 @@
 1. **⑤ 堆叠条形图**：打开多作者仓库进入 P4，确认 ⑤ 展示前 10 名（超 10 人含“其他”）、按提交数降序排列，绿红分段比例与末尾千分位合计正确，右上角显示图例；打开有纯二进制文件或仅含合并提交的作者，确认保留一条且标注 `0`；悬停提示展示 `+增 / −删（合计）`。
 2. **⑥ 作者明细表与排序**：核对 ⑥ 列出全部作者（含第 11 名及以后），默认按提交数降序；验证重名不同邮箱时“作者”列附邮箱前缀消歧、悬停显示完整邮箱；依次点击 6 个列头排序（含“最近提交”列升序/降序下时间“未知”固定排在最后，三次点击恢复默认序）；在设置页切换时区或格式后确认“最近提交”同步更新。
 3. **T11 下钻与 ①“修改筛选”**：先在 P3 设定“近 30 天”和关键词（或“包含合并提交”），再切到 P4；分别点击 ③ 柱状图、⑤ 堆叠条形图、⑥ 明细表中的某位作者，确认均回到 P3 且只有作者条件替换为该作者、其余条件不变；确认“其他”在 ③ 与 ⑤ 上不可点击；再切回 P4 点击“修改筛选”，确认回到 P3 且光标聚焦在关键词输入框。
-4. **`lastActiveTab` 子页记忆**：停留在 P4 时分别执行（a）点“首页”后再打开该仓库、（b）下拉框切换到另一仓库再切回、（c）关闭窗口后重启程序再打开该仓库，确认均直接进入 P4；切回 P3 再返回首页/关窗后重开确认回到 P3；在空仓库停留在 P4 后重开确认直接进入 P4 空状态；在工作区切库失败或取消后确认原记录未被修改。
+4. **`lastActiveTab` 子页记忆**：停留在 P4 时分别执行（a）点“首页”后再打开该仓库、（b）下拉框切换到另一仓库再切回、（c）关闭窗口后重启程序再打开该仓库、（d）工作区按 `Ctrl+O` 重新打开当前仓库或其子目录，确认均保持/回到 P4；切回 P3 再返回首页/关窗后重开确认回到 P3；在空仓库停留在 P4 后重开确认直接进入 P4 空状态；在工作区切库失败或取消后确认原记录未被修改。
+
+---
+
+## 代码审查与整改（`/code-review` 双轴并行审查）
+
+- 审查基准：`main`（`8294836`）`...HEAD`（涵盖小任务 1～4）。
+- **Standards 轴结论**：无违反 `AGENTS.md`、`docs/agents/domain.md` 或 `docs/design/system-design.md` 的硬性违例；提出 3 项可清理的重复逻辑（`StatsView` 点击下钻与提示绑定重复、`StatsView.sizedTableColumn` 与 `HistoryView.sized` 重复、`StatsView.bindStackedWidths` 重复绑定及布尔参数）与 1 项扁平数据记录权衡说明（`AuthorBar`/`AuthorDetail` 保持扁平以利调用可读性）。
+- **Spec 轴结论**：无范围蔓延，全部变更均对应 Issue `#12` 与补充确认约定；发现 2 项真实边界缺陷：
+  1. [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java)：`AuthorDetail` 不含 `TimeDisplay`，当仅切换时区或时间格式且命中集合不变时，`authorTable.getItems().setAll(...)` 会因条目 `equals` 相同而跳过重绘“最近提交”列；
+  2. [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java)：在工作区停留于 `STATS` 时按 `Ctrl+O` 重新打开当前仓库（含子目录）会因 `repoId` 相同跳过保存，被旧盘面记录重置回 `HISTORY`。
+- **整改提交内容**：
+  1. 在 [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java) 的 `renderAuthorTable()` 末尾补充 `authorTable.refresh()`，同时提取 `attachAuthorDrilldown`、`isPrimarySingleClick`、`installChartTooltip` 与 `SegmentWidths` / `computeSegmentWidths`（用单个 `ObjectBinding` 替代布尔选择与双份绑定）。
+  2. 在 [UiSupport.java](../../src/main/java/edu/pbl/gitviz/ui/UiSupport.java) 提取 `sizedColumn(...)`，统一替换 [HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java) 与 [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java) 的重复列宽配置。
+  3. 在 [RepositorySession.java](../../src/main/java/edu/pbl/gitviz/service/RepositorySession.java) 新增 `withLastActiveTab(ActiveTab)` 并在 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java) 的加载成功回调中于 `countsAsOpen && sameRepoId` 时保留当前 `workspaceView.activeTab()`；在 [RepositorySessionTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositorySessionTest.java) 补充 1 例验证。
+- **最终全量验证**：整改后运行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`，`-Xlint:all`），91 个主类与 53 个测试类零警告编译通过，**372 个测试全部通过（0 失败、0 错误、0 跳过）**。
+
 
 
 

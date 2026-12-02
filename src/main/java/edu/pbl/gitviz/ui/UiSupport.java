@@ -6,6 +6,7 @@ import javafx.animation.PauseTransition;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.TableColumn;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -77,5 +78,12 @@ public final class UiSupport {
         errorLabel.setWrapText(true);
         return new Node[]{errorLabel,
                 MessageDialog.technicalDetailsPane(MessageDialog.technicalDetailsText(error), 5, true)};
+    }
+
+    /** 统一配置 TableView 列宽范围，避免 P3/P4 表格重复设置 min/pref/max。 */
+    public static void sizedColumn(TableColumn<?, ?> column, double min, double pref, double max) {
+        column.setMinWidth(min);
+        column.setPrefWidth(pref);
+        column.setMaxWidth(max);
     }
 }

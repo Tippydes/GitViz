@@ -525,7 +525,14 @@ public final class MainWindow {
             }
             finishLoading();
             RepositorySession loaded = task.getValue();
-            savePreviousTabOnSwitch(loaded, countsAsOpen);
+            if (session != null && countsAsOpen) {
+                if (session.record().repoId().equals(loaded.record().repoId())) {
+                    // 工作区通过 Ctrl+O 重开当前仓库（含子目录）时，保留内存中的当前子页（#12）
+                    loaded = loaded.withLastActiveTab(workspaceView.activeTab());
+                } else {
+                    saveCurrentActiveTab();
+                }
+            }
             // 写 repositories.json 是"打开仓库"的最后一步（§2.3.2 ③）：只有成功打开才会走到这里。
             // 在 JavaFX 应用线程序列化快照，写线程只处理字符串。
             context.registry().recordOpened(loaded.record());
@@ -749,13 +756,6 @@ public final class MainWindow {
     private void saveCurrentActiveTab() {
         if (session != null) {
             context.registry().updateLastActiveTab(session.record().repoId(), workspaceView.activeTab());
-        }
-    }
-
-    /** T21：在工作区成功切换到另一个仓库时，先保存旧仓库的 lastActiveTab；失败或取消不会走到这里。 */
-    private void savePreviousTabOnSwitch(RepositorySession loaded, boolean countsAsOpen) {
-        if (session != null && countsAsOpen && !session.record().repoId().equals(loaded.record().repoId())) {
-            saveCurrentActiveTab();
         }
     }
 
