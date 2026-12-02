@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -229,8 +230,8 @@ class RepositoryStoreTest {
                 "后台查找（打开仓库、重新定位的检查）当场解析真实路径，按链接写法也要命中");
 
         store.refreshRealKeyIndex();
-        assertEquals(record.repoId(), store.findByPath(link).orElseThrow().repoId(),
-                "后台刷新过别名索引后，界面线程按链接写法查找也能命中");
+        assertEquals(record.repoId(), store.findByPath(target.toRealPath()).orElseThrow().repoId(),
+                "后台刷新过别名索引后，界面线程按真实路径查找也能命中（链接写法由记录自身的路径键覆盖）");
     }
 
     @Test
@@ -342,13 +343,39 @@ class RepositoryStoreTest {
                 "按链接写法也命中失效记录");
     }
 
-    /** 创建指向目录的符号链接；Windows 没有管理员权限或开发者模式时跳过整个测试。 */
+    /**
+     * 创建一个指向目录的链接：先试符号链接，没有权限时在 Windows 上退回目录联接（junction）。
+     * 目录联接不需要管理员权限或开发者模式，正是 #31 复审建议的手工验证方式，这里直接自动化。
+     * 两种都做不出来（例如受限的 CI 容器）才跳过整个测试。
+     */
     private static Path linkTo(Path link, Path target) {
         try {
             return Files.createSymbolicLink(link, target);
-        } catch (IOException | UnsupportedOperationException | SecurityException e) {
-            Assumptions.assumeTrue(false, "当前环境不能创建符号链接，跳过：" + e.getMessage());
+        } catch (IOException | UnsupportedOperationException | SecurityException symbolLinkFailed) {
+            if (Platform.isWindows() && createJunction(link, target)) {
+                return link;
+            }
+            Assumptions.assumeTrue(false, "当前环境不能创建链接，跳过：" + symbolLinkFailed.getMessage());
             return link;
+        }
+    }
+
+    /** Windows 的 {@code mklink /J}：普通用户也能建的目录联接。 */
+    private static boolean createJunction(Path link, Path target) {
+        try {
+            Process process = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+                    .redirectErrorStream(true)
+                    .start();
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return false;
+            }
+            return process.exitValue() == 0;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

@@ -257,7 +257,7 @@ public final class RepositoryStore {
         if (resolved.isEmpty()) {
             return findByPath(path);
         }
-        String key = realKey(resolved.get());
+        String key = foldedKey(resolved.get());
         Optional<RepositoryRecord> hit = findByPath(resolved.get());
         return hit.isPresent() ? hit : scanRecordsByRealKey(key);
     }
@@ -301,14 +301,25 @@ public final class RepositoryStore {
     /** 记录路径的真实路径键；路径无法解析（手工改坏）时为 null。 */
     private static String realKeyOrNull(RepositoryRecord record) {
         try {
-            return realKey(record.repoPath());
+            return realKeyOf(record.repoPath());
         } catch (InvalidPathException e) {
             return null;
         }
     }
 
-    /** 真实路径的比较键：解析到真实路径后按平台折叠大小写。 */
-    static String realKey(Path realPath) {
+    /**
+     * 任意路径的真实路径键：先 {@link #resolveRealPath 解析}（含最深存在祖先回溯），再折叠大小写。
+     *
+     * <p>别名索引与逐条比较都必须用这个口径——只折叠字符串（不解析）的话，记录里存的链接写法
+     * 永远不会等于真实路径，别名索引就白建了（CI 上的 Linux 用例正好抓到了这一点）。
+     * 解析不出来（断开的网络盘）时退回内存键。
+     */
+    private static String realKeyOf(Path path) {
+        return resolveRealPath(path).map(RepositoryStore::foldedKey).orElseGet(() -> memoryKey(path));
+    }
+
+    /** 已经解析过的真实路径 → 比较键：只折叠大小写。 */
+    private static String foldedKey(Path realPath) {
         return caseFold(realPath.toString());
     }
 
