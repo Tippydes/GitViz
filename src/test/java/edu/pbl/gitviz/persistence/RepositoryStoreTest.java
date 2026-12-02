@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class RepositoryStoreTest {
 
@@ -356,6 +357,53 @@ class RepositoryStoreTest {
     }
 
     @Test
+    void aCompletedAliasIndexFindsLegacyLinkRecordsWithoutScanningTheTable() throws IOException {
+        // #31 三轮复审：后台刷新跑完后别名表已覆盖全部可解析记录，findByPathResolved 不再逐条扫描。
+        // 这里断言“跳过扫描之后仍然命中”——AC3/AC5 的老数据命中能力不能因此丢掉
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        Path real = target.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord legacy = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(legacy);
+        store.refreshRealKeyIndex();
+
+        assertEquals(legacy.repoId(), store.findByPathResolved(real).orElseThrow().repoId(),
+                "别名表已完整，按真实路径仍要命中链接写法的老记录");
+        assertEquals(legacy.repoId(), store.findByPathResolved(link).orElseThrow().repoId(),
+                "按记录里的链接写法同样命中");
+    }
+
+    @Test
+    void aNewRecordInvalidatesTheAliasIndexSoTheScanFallbackStillCatchesLegacyData() throws IOException {
+        // 写入新记录会打破“索引已完整”：那一刻起 findByPathResolved 必须退回逐条扫描，
+        // 否则链接写法的老记录要等到下次后台刷新才找得到（#31 三轮复审）
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        Path real = target.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord legacy = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(legacy);
+        store.refreshRealKeyIndex();
+
+        RepositoryRecord fresh = store.prepareOpen(temp.resolve("另一个仓库"), "b".repeat(40), 2);
+        store.commit(fresh);
+
+        assertEquals(legacy.repoId(), store.findByPathResolved(real).orElseThrow().repoId(),
+                "索引失效后要退回扫描，老记录照样命中");
+        assertEquals(fresh.repoId(), store.findByPathResolved(temp.resolve("另一个仓库")).orElseThrow().repoId(),
+                "新记录自己的路径由内存键覆盖，不需要扫描");
+    }
+
+    @Test
     void resolvingAPathWalksUpToTheDeepestExistingAncestor() throws IOException {
         // AC3 的核心机制（#31 复审）：整条路径 toRealPath() 失败不能直接判定“查不到”，
         // 要取最深存在的祖先再拼回剩下的相对段，否则 P9 拿不到“重新定位…”。
@@ -403,7 +451,10 @@ class RepositoryStoreTest {
     /**
      * 创建一个指向目录的链接：先试符号链接，没有权限时在 Windows 上退回目录联接（junction）。
      * 目录联接不需要管理员权限或开发者模式，正是 #31 复审建议的手工验证方式，这里直接自动化。
-     * 两种都做不出来（例如受限的 CI 容器）才跳过整个测试。
+     *
+     * <p>Windows 上两种都建不出来时<b>让用例失败</b>，不再静默跳过：那几条链接用例是 AC1/AC3/AC4/AC5
+     * 的唯一自动化覆盖，跳过会让“0 skipped”的结论名不副实（#31 三轮复审）。其他平台（受限容器里
+     * 确实没有创建链接的权限）才跳过。
      */
     private static Path linkTo(Path link, Path target) {
         try {
@@ -411,6 +462,10 @@ class RepositoryStoreTest {
         } catch (IOException | UnsupportedOperationException | SecurityException symbolLinkFailed) {
             if (Platform.isWindows() && createJunction(link, target)) {
                 return link;
+            }
+            if (Platform.isWindows()) {
+                fail("Windows 上符号链接与 junction 都建不出来，链接用例无法执行（不应静默跳过）："
+                        + symbolLinkFailed);
             }
             Assumptions.assumeTrue(false, "当前环境不能创建链接，跳过：" + symbolLinkFailed.getMessage());
             return link;

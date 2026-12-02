@@ -179,7 +179,13 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
                 lastOpenedAt, openCount, commitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
-    /** 记录中的路径；文件被手工改坏时可能无法解析，由调用方决定如何处理。 */
+    /**
+     * 记录中的路径。
+     *
+     * <p>构造器已经保证它可以被 {@link Path#of} 解析（{@link #pathProblem(String)} 是界面与加载端
+     * 共用的同一条规则，§3.4.1），因此这里不会再抛 {@link InvalidPathException}，
+     * 调用方不必为了坏数据包一层 try。
+     */
     public Path repoPath() {
         return Path.of(path);
     }
@@ -197,6 +203,8 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
      * @return 不合格时的中文说明；合格时返回 null
      */
     public static String pathProblem(String path) {
+        // null / 空白在这里是纯防御：加载端已由 JsonFieldReader.requireString 拦过，
+        // 构造器也不会拿 null 进来。留着是因为这是公开的共用规则，调用方不保证先做这一步。
         if (path == null || path.isBlank()) {
             return "path 不能为空白";
         }

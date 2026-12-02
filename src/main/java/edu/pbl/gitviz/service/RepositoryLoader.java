@@ -359,16 +359,22 @@ public final class RepositoryLoader {
         if (commits.isEmpty()) {
             return null;
         }
-        List<CommitRecord> roots = commits.stream().filter(CommitRecord::isRoot).toList();
+        // 自己先排一遍：earliest 依赖“靠后即更早”，把它留给调用方就太容易踩空——本方法唯一
+        // 的调用方传的确实是新到旧，但单测与以后的复用者不保证。排序成本是一次 N log N，可忽略。
+        List<CommitRecord> ordered = sortedByAuthorTime(commits);
+        List<CommitRecord> roots = ordered.stream().filter(CommitRecord::isRoot).toList();
         // 日志里一条无父提交都没有（浅克隆、replace/graft）时，退回整份日志里最早的一条
-        return earliest(roots.isEmpty() ? commits : roots)
+        return earliest(roots.isEmpty() ? ordered : roots)
                 .map(CommitRecord::hash)
                 .orElse(null);
     }
 
     /**
      * 最早的一条提交。{@code commits} 按"新到旧"排好（{@link #NEWEST_FIRST} 的稳定排序），所以
-     * "列表靠后"就是"更早"。
+     * "列表靠后"就是"更早"。{@link #rootCommitHash} 在调用前自己排一遍，不依赖外部顺序。
+     *
+     * <p>作者时间能分出先后的部分与入参顺序无关；同秒或都未知时"靠后即更早"是唯一的判据，
+     * 那正是 git log 的新到旧顺序——这种情形下调用方必须按日志顺序传入，无法从别处补出来。
      *
      * <p>不能直接用 {@code max(NEWEST_FIRST)}：那个比较器把作者时间未知的提交排在最后，
      * 于是 {@code max} 会挑出最新的一条（含时间未知的 HEAD），而不是最早的一条；

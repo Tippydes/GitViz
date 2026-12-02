@@ -129,7 +129,13 @@ public final class RepositoryRegistry implements AutoCloseable {
         return RepositoryStore.memoryKey(first).equals(RepositoryStore.memoryKey(second));
     }
 
-    /** 按路径查找记录，只查内存索引：用于判断一个路径是不是已经在最近列表中（界面线程）。 */
+    /**
+     * 按路径查找记录，只查内存索引，可以在 JavaFX 应用线程上调用。
+     *
+     * <p>界面层读“这个路径是不是已经在最近列表中”的只读入口。当前界面流程都由后台预查
+     * （{@link #findKnownRecord}）先给出结论，因此生产代码里暂时没有调用方，留着给视图直接读
+     * 内存结论用；需要解析链接 / 8.3 短名的场合请改用 {@link #findKnownRecord}（后台线程）。
+     */
     public Optional<RepositoryRecord> findByPath(Path path) {
         return store.findByPath(path);
     }
@@ -174,7 +180,7 @@ public final class RepositoryRegistry implements AutoCloseable {
                     missing.add(record.repoId());
                 }
             } catch (InvalidPathException | SecurityException e) {
-                // 记录被手工改坏：同样按失效显示，而不是让整个列表崩掉
+                // 纯防御（构造器已拒绝不可解析的路径）：万一有坏记录，按失效显示，而不是让列表崩掉
                 missing.add(record.repoId());
             }
         }

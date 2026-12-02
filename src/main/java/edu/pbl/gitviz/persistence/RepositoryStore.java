@@ -76,8 +76,24 @@ public final class RepositoryStore {
     /**
      * 记录解析后的真实路径 → 记录，键是 {@link #realKeyOf} 的结果。只由 {@link #refreshRealKeyIndex}
      * 在后台填，让界面线程的 {@link #findByPath} 也能识破“记录里存的是链接 / 8.3 短名”的老数据。
+     *
+     * <p>刷新时整表换引用而不是原地 {@code clear() + putAll()}：换引用在一个同步块里一步完成，
+     * 读到的要么是旧的完整一版、要么是新的完整一版。
      */
-    private final Map<String, RepositoryRecord> byRealKey = new HashMap<>();
+    private Map<String, RepositoryRecord> byRealKey = new HashMap<>();
+
+    /**
+     * 别名表是否覆盖了当前全部记录——刷新跑完置位，路径发生变动就失效。
+     *
+     * <p>成立时，“按真实路径查不到”就是真的没有：别名表的建表口径与逐条比较完全相同
+     * （都走 {@link #realKeyOrNull}），既然每条记录都登记过，再逐条解析一遍不会多出任何命中。
+     * {@link #findByPathResolved} 因此可以跳过全表扫描——打开任何一个新仓库都不必为全部记录
+     * （可能包含断开的网络盘）付一次 {@code toRealPath()}（#31 三轮复审）。
+     *
+     * <p>失效后回到“扫描兜底”，由下一次后台刷新重新置位。写入路径变化时不做保守解析：
+     * {@code commit} / {@code update} 在界面线程上跑，那里不能碰磁盘。
+     */
+    private volatile boolean realKeyIndexComplete;
 
     private RepositoryStore(Consumer<String> writeSink, Clock clock, int schemaVersion, boolean persistent) {
         this.writeSink = Objects.requireNonNull(writeSink, "writeSink");
@@ -251,15 +267,22 @@ public final class RepositoryStore {
      * 否则 P9 不会给出“重新定位…”），再在内存里查；仍然落空才逐条解析记录路径做老数据兼容。
      *
      * <p>整条路径连根都解析不到（断开的网络盘）时退回字符串比较：这类查询本来也指不到任何记录。
+     *
+     * <p>内存两条线索都落空时，只有别名表<b>尚未覆盖全部记录</b>才做全表扫描（{@link #scanRecordsByRealKey}）。
+     * 后台刷新跑完之后扫描是冗余的：刷新用的就是同一套 {@link #realKeyOrNull} 口径，能解析出来的记录
+     * 都已经在别名表里了。这样新仓库的首次打开不必为每条老记录付一次 {@code toRealPath()}，
+     * 记录里存着断开的网络盘时也不会把 P2 拖住（#31 三轮复审）。
      */
     public Optional<RepositoryRecord> findByPathResolved(Path path) {
         Optional<Path> resolved = resolveRealPath(path);
         if (resolved.isEmpty()) {
             return findByPath(path);
         }
-        String key = foldedKey(resolved.get());
         Optional<RepositoryRecord> hit = findByPath(resolved.get());
-        return hit.isPresent() ? hit : scanRecordsByRealKey(key);
+        if (hit.isPresent() || realKeyIndexComplete) {
+            return hit;
+        }
+        return scanRecordsByRealKey(foldedKey(resolved.get()));
     }
 
     /**
@@ -274,7 +297,8 @@ public final class RepositoryStore {
      * 刷新期间变过的条目一律丢弃；仍然有效的条目改指 {@code byRepoId} 里的最新对象，
      * 并发新增的别名也保留下来（下一轮刷新再补解析结果）。
      *
-     * <p>解析不出来的记录（手工改坏、断开的网络盘）不进这张表，不影响其他记录。
+     * <p>解析不出来的记录（断开的网络盘）不进这张表，不影响其他记录：它们的真实路径本来就无从得知，
+     * 逐条比较也解析不出来，因此不影响 {@link #realKeyIndexComplete} 的成立。
      */
     public void refreshRealKeyIndex() {
         List<RepositoryRecord> snapshot = records();
@@ -301,8 +325,8 @@ public final class RepositoryStore {
                     next.putIfAbsent(entry.getKey(), current);
                 }
             }
-            byRealKey.clear();
-            byRealKey.putAll(next);
+            byRealKey = next;
+            realKeyIndexComplete = true;
         }
     }
 
@@ -321,7 +345,12 @@ public final class RepositoryStore {
         return Optional.empty();
     }
 
-    /** 记录路径的真实路径键；路径无法解析（手工改坏）时为 null。 */
+    /**
+     * 记录路径的真实路径键。
+     *
+     * <p>正常情况不会失败：构造器已经拒绝不可解析的路径。{@code null} 只是给“加载时被手工改坏、
+     * 校验又恰好放过”的极端情况留的出口，让一条坏记录不至于连累整张表（#31 三轮复审）。
+     */
     private static String realKeyOrNull(RepositoryRecord record) {
         try {
             return realKeyOf(record.repoPath());
@@ -500,21 +529,27 @@ public final class RepositoryStore {
         indexRecord(record);
     }
 
-    /** 建立内存路径索引。手工改坏的路径不影响其他记录，只是查不到。 */
+    /**
+     * 建立内存路径索引。
+     *
+     * <p>{@code catch} 不可达（构造器已拒绝不可解析的路径），保留为纯防御：一条坏记录只该导致它自己
+     * 查不到，不该让整个存储构造失败（#31 三轮复审）。
+     */
     private void indexRecord(RepositoryRecord record) {
         try {
             byMemoryKey.put(memoryKey(record.repoPath()), record);
         } catch (InvalidPathException e) {
-            // 路径无法解析：记录仍保留在列表中，只是无法通过路径打开
+            // 纯防御：坏记录仍留在列表中，只是无法通过路径打开
         }
     }
 
     /**
-     * 新路径当前被哪条记录占着；路径无法解析时返回 null（记录被手工改坏）。
+     * 新路径当前被哪条记录占着。
      *
-     * <p>参数收整个记录而不是 {@code Path}：{@code record.repoPath()} 自己就会抛
-     * {@link InvalidPathException}，如果它在进方法前求值，这个 try 就形同虚设——置顶或重命名
-     * 一条坏记录会直接把异常甩到 JavaFX 应用线程上（#6 三轮审查 P2）。
+     * <p>参数收整个记录而不是 {@code Path}：{@code record.repoPath()} 会先于方法体求值，收 {@code Path}
+     * 的话调用方就得多写一次 try。历史上记录可能存着无法解析的路径（#6 三轮审查 P2 加固），
+     * 现在构造器已拦住这类数据，{@code catch} 是纯防御——置顶或重命名一条坏记录不该把异常甩到
+     * JavaFX 应用线程上。
      */
     private RepositoryRecord occupantOf(RepositoryRecord record) {
         try {
@@ -530,6 +565,10 @@ public final class RepositoryStore {
      * <p>路径没变（置顶、改名、更新子页、同一位置重新打开）时别名键仍然有效，只需把值换成新对象：
      * 无条件清空会让链接写法的老记录在下一次后台刷新之前失去占用保护，重新定位时可能漏判
      * “这个位置已经是另一条记录”（#31 复审）。路径变了才丢弃旧别名——旧路径不该再命中已经搬走的记录。
+     *
+     * <p>路径变了或是新记录时，新路径的别名要等下一次后台刷新才补得上，在那之前
+     * {@link #realKeyIndexComplete} 不再成立，{@link #findByPathResolved} 会退回逐条扫描。
+     * 不在这里补解析：本方法跑在界面线程（打开成功、置顶、重新定位），那里不能碰磁盘。
      */
     private void syncRealAliases(RepositoryRecord previous, RepositoryRecord record) {
         if (previous != null && previous.path().equals(record.path())) {
@@ -537,6 +576,7 @@ public final class RepositoryStore {
             return;
         }
         dropRealAliases(record.repoId());
+        realKeyIndexComplete = false;
     }
 
     /**
@@ -550,12 +590,16 @@ public final class RepositoryStore {
         byRealKey.values().removeIf(record -> record.repoId().equals(repoId));
     }
 
-    /** 移除旧路径的索引；路径改坏时同样忽略。 */
+    /**
+     * 移除旧路径的索引。
+     *
+     * <p>{@code catch} 是纯防御：构造器已拒绝不可解析的路径，正常不会有记录没建过索引。
+     */
     private void removeRecordIndex(RepositoryRecord record) {
         try {
             byMemoryKey.remove(memoryKey(record.repoPath()));
         } catch (InvalidPathException e) {
-            // 原本就没能建立索引，无需移除
+            // 纯防御：原本就没能建立索引，无需移除
         }
     }
 }
