@@ -24,7 +24,6 @@ import javafx.scene.layout.VBox;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.Executor;
-import java.util.function.Consumer;
 
 /**
  * P5 差异子面板（§2.2.4 ④⑤）：路径栏、差异选项栏、提示横幅、差异内容区与按需异步读取。
@@ -38,6 +37,10 @@ final class DiffPane extends VBox {
     private static final String DIFF_READ_FALLBACK_MESSAGE =
             "读取文件差异时发生了意外错误。请点击其他文件或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
 
+    private static final String ENCODING_BANNER_TEXT = "文件可能不是 UTF-8 编码，部分字符可能显示异常";
+    private static final int MIN_DIFF_FONT_SIZE = 10;
+    private static final int MAX_DIFF_FONT_SIZE = 24;
+
     private final DiffService diffService;
 
     // 差异区控件
@@ -45,9 +48,9 @@ final class DiffPane extends VBox {
     private final CheckBox ignoreWhitespaceCheck = new CheckBox("忽略空白");
     private final Label contextLinesLabel = new Label("上下文");
     private final ComboBox<Integer> contextLinesBox = new ComboBox<>();
-    private final HBox mergeDiffBanner = new HBox(6);
+    private final HBox mergeDiffBanner = createBanner("merge-diff-notice");
     private final Label mergeDiffBannerLabel = new Label();
-    private final HBox encodingBanner = new HBox(6);
+    private final HBox encodingBanner = createBanner("diff-encoding-notice");
     private final Label encodingBannerLabel = new Label();
     private final StackPane diffContentStack = new StackPane();
     private final ListView<DiffLine> diffListView = new ListView<>();
@@ -58,7 +61,9 @@ final class DiffPane extends VBox {
     /** 选项改动后请求重读当前文件，由父视图用列表选中项响应。 */
     private final Runnable onOptionsChangedRequest;
 
-    /** 本次浏览的差异选项。离开 P5 时复位成默认值，不改写设置（§2.2.4 ⑤）。 */
+    /** 设置页注入的默认值（§3.4.2），离开 P5 时回到它；未注入前是设计默认值。 */
+    private DiffOptions defaultOptions = DiffOptions.DEFAULTS;
+    /** 本次浏览的差异选项，改动不改写设置（§2.2.4 ⑤）。 */
     private DiffOptions diffOptions = DiffOptions.DEFAULTS;
     /** 大差异折叠阈值；#19 之后来自设置（§3.4.2）。 */
     private int largeDiffThreshold = DiffFold.DEFAULT_THRESHOLD_LINES;
@@ -66,10 +71,10 @@ final class DiffPane extends VBox {
     private boolean syncingDiffOptions;
     private FileDiff currentDiff;
 
-    private RepositorySession session;
-    private String targetHash;
-
     DiffPane(DiffService diffService, Executor backgroundExecutor, Runnable onOptionsChangedRequest) {
+        // 原 CommitDetailView.createDiffPane() 用 new VBox(8, ...) 构造，.detail-card-pane 未定义 -fx-spacing，
+        // 子面板必须显式带上 8px 间距，否则路径栏、横幅与内容区的垂直间距会丢失（AC 3）。
+        super(8);
         this.diffService = Objects.requireNonNull(diffService, "diffService");
         Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         this.onOptionsChangedRequest = Objects.requireNonNull(onOptionsChangedRequest, "onOptionsChangedRequest");
@@ -87,17 +92,8 @@ final class DiffPane extends VBox {
         pathBar.setAlignment(Pos.CENTER_LEFT);
         pathBar.getStyleClass().add("panel-header-bar");
 
-        mergeDiffBannerLabel.setWrapText(true);
-        mergeDiffBanner.getChildren().add(mergeDiffBannerLabel);
-        mergeDiffBanner.getStyleClass().add("merge-diff-notice");
-        mergeDiffBanner.setAlignment(Pos.CENTER_LEFT);
-        hideMergeBanner();
-
-        encodingBannerLabel.setWrapText(true);
-        encodingBanner.getChildren().add(encodingBannerLabel);
-        encodingBanner.getStyleClass().add("diff-encoding-notice");
-        encodingBanner.setAlignment(Pos.CENTER_LEFT);
-        hideEncodingBanner();
+        configureBanner(mergeDiffBanner, mergeDiffBannerLabel);
+        configureBanner(encodingBanner, encodingBannerLabel);
 
         diffListView.setCellFactory(list -> new DiffLineCell(UiSupport::tooltip));
         diffListView.getStyleClass().add("diff-lines-list");
@@ -111,10 +107,39 @@ final class DiffPane extends VBox {
         getChildren().addAll(pathBar, mergeDiffBanner, encodingBanner, diffContentStack);
     }
 
+    /** 两处横幅的统一样式配置与初始隐藏（§2.2.4 ④）。 */
+    private static HBox createBanner(String styleClass) {
+        HBox banner = new HBox(6);
+        banner.getStyleClass().add(styleClass);
+        return banner;
+    }
+
+    private static void configureBanner(HBox banner, Label label) {
+        label.setWrapText(true);
+        banner.getChildren().add(label);
+        banner.setAlignment(Pos.CENTER_LEFT);
+        UiSupport.setShown(banner, false);
+    }
+
+    private static void showBanner(HBox banner, Label label, String text) {
+        label.setText(text);
+        UiSupport.setShown(banner, true);
+    }
+
+    private static void hideBanner(HBox banner, Label label) {
+        label.setText("");
+        UiSupport.setShown(banner, false);
+    }
+
     /** 合并提交提示条：相对第一父提交的差异。 */
     void showMergeBanner(String firstParentShort) {
-        mergeDiffBannerLabel.setText("合并提交：以下显示相对第一父提交（" + firstParentShort + "）的差异");
-        setShown(mergeDiffBanner, true);
+        showBanner(mergeDiffBanner, mergeDiffBannerLabel,
+                "合并提交：以下显示相对第一父提交（" + firstParentShort + "）的差异");
+    }
+
+    /** 非合并提交时收起横幅。 */
+    void hideMergeBanner() {
+        hideBanner(mergeDiffBanner, mergeDiffBannerLabel);
     }
 
     /** 切换提交时取消未完成的差异读取，避免过期回调覆盖新提交的内容。 */
@@ -125,12 +150,10 @@ final class DiffPane extends VBox {
     /** 离开 P5 或切换仓库：取消读取、复位选项、清空状态。 */
     void clear() {
         diffLoadSlot.cancel();
-        session = null;
-        targetHash = null;
         diffPathLabel.setText("");
         diffPathLabel.setTooltip(null);
-        hideMergeBanner();
-        hideEncodingBanner();
+        hideBanner(mergeDiffBanner, mergeDiffBannerLabel);
+        hideBanner(encodingBanner, encodingBannerLabel);
         resetDiffOptions();
         currentDiff = null;
         diffListView.getItems().clear();
@@ -141,7 +164,7 @@ final class DiffPane extends VBox {
     void resetDiffArea(String pathText, String message) {
         diffPathLabel.setText(pathText);
         diffPathLabel.setTooltip(null);
-        hideEncodingBanner();
+        hideBanner(encodingBanner, encodingBannerLabel);
         currentDiff = null;
         showDiffMessage(message);
     }
@@ -150,8 +173,6 @@ final class DiffPane extends VBox {
     void loadDiffFor(RepositorySession session, String targetHash, FileChange change) {
         diffLoadSlot.cancel();
         currentDiff = null;
-        this.session = session;
-        this.targetHash = targetHash;
         if (session == null || targetHash == null) {
             return;
         }
@@ -160,7 +181,7 @@ final class DiffPane extends VBox {
         diffPathLabel.setTooltip(UiSupport.tooltip(fullPath));
 
         if (change.binary()) {
-            hideEncodingBanner();
+            hideBanner(encodingBanner, encodingBannerLabel);
             showDiffMessage("二进制文件，不显示文本差异");
             return;
         }
@@ -171,7 +192,7 @@ final class DiffPane extends VBox {
         loadingLabel.getStyleClass().add("muted");
         showDiffStatusNodes(spinner, loadingLabel);
         // 新的一次读取开始后，上一条文件的编码提示不再适用
-        hideEncodingBanner();
+        hideBanner(encodingBanner, encodingBannerLabel);
 
         // 在 JavaFX 应用线程先取出不可变的值，避免后台线程访问可变字段
         Path repoRoot = session.repoRoot();
@@ -183,24 +204,38 @@ final class DiffPane extends VBox {
                         DIFF_READ_FALLBACK_MESSAGE, error)));
     }
 
-    /** 选项改变后供父视图重读当前选中文件；选项状态留在子面板内。 */
-    DiffOptions options() {
-        return diffOptions;
-    }
-
-    /** #19 注入入口：设置页初始值到来前，仅影响本次浏览，不写盘。 */
-    void setOptions(DiffOptions options) {
-        diffOptions = Objects.requireNonNull(options, "options");
+    /**
+     * #19 注入入口：设置页默认值（§3.4.2）。传入后 {@link #clear()} 回到该默认值，
+     * 当前浏览选项同时更新为新默认值；不写任何设置文件。
+     */
+    void setDefaultOptions(DiffOptions options) {
+        defaultOptions = Objects.requireNonNull(options, "options");
+        diffOptions = defaultOptions;
         syncControlsFromOptions();
     }
 
-    /** #19 注入入口：折叠阈值。 */
+    /** #19 注入入口：折叠阈值，取值 1000～50000（§3.4.2）。 */
     void setLargeDiffThreshold(int lines) {
+        if (lines < 1000 || lines > 50000) {
+            throw new IllegalArgumentException("大差异折叠阈值必须在 1000～50000 之间: " + lines);
+        }
         largeDiffThreshold = lines;
     }
 
+    /**
+     * #19 注入入口：差异字号，取值 10～24（§3.4.2）。只改本子面板的 ListView，
+     * 不动 gitviz.css，#19 之前保持现状。
+     */
+    void setDiffFontSize(int size) {
+        if (size < MIN_DIFF_FONT_SIZE || size > MAX_DIFF_FONT_SIZE) {
+            throw new IllegalArgumentException(
+                    "差异区字号必须在 " + MIN_DIFF_FONT_SIZE + "～" + MAX_DIFF_FONT_SIZE + " 之间: " + size);
+        }
+        diffListView.setStyle("-fx-font-size: " + size + "px;");
+    }
+
     private HBox createDiffOptionsBar() {
-        ignoreWhitespaceCheck.setSelected(DiffOptions.DEFAULTS.ignoreWhitespace());
+        ignoreWhitespaceCheck.setSelected(defaultOptions.ignoreWhitespace());
         ignoreWhitespaceCheck.getStyleClass().add("diff-option");
         ignoreWhitespaceCheck.setTooltip(UiSupport.tooltip("对应 git 的 -w：忽略空格和缩进的变化，只看实际内容改动"));
         ignoreWhitespaceCheck.selectedProperty().addListener((obs, prev, curr) -> onDiffOptionsChanged());
@@ -210,7 +245,7 @@ final class DiffPane extends VBox {
         for (int lines = DiffOptions.MIN_CONTEXT_LINES; lines <= DiffOptions.MAX_CONTEXT_LINES; lines++) {
             contextLinesBox.getItems().add(lines);
         }
-        contextLinesBox.setValue(DiffOptions.DEFAULTS.contextLines());
+        contextLinesBox.setValue(defaultOptions.contextLines());
         contextLinesBox.setVisibleRowCount(11);
         contextLinesBox.getStyleClass().add("diff-context-combo");
         contextLinesBox.setTooltip(UiSupport.tooltip("上下文行数（0～10），只影响本次浏览"));
@@ -224,11 +259,15 @@ final class DiffPane extends VBox {
     private void renderFileDiff(FileDiff diff) {
         currentDiff = diff;
         if (diff.binary()) {
-            hideEncodingBanner();
+            hideBanner(encodingBanner, encodingBannerLabel);
             showDiffMessage("二进制文件，不显示文本差异");
             return;
         }
-        setEncodingBanner(diff.nonUtf8());
+        if (diff.nonUtf8()) {
+            showBanner(encodingBanner, encodingBannerLabel, ENCODING_BANNER_TEXT);
+        } else {
+            hideBanner(encodingBanner, encodingBannerLabel);
+        }
         if (diff.lines().isEmpty()) {
             String notice = diff.emptyNotice() == null ? "没有文本内容差异" : diff.emptyNotice();
             showDiffMessage(notice);
@@ -256,8 +295,8 @@ final class DiffPane extends VBox {
         }
         diffListView.getItems().setAll(currentDiff.lines());
         diffListView.scrollTo(0);
-        setShown(diffListView, true);
-        setShown(diffStatusBox, false);
+        UiSupport.setShown(diffListView, true);
+        UiSupport.setShown(diffStatusBox, false);
     }
 
     /** 选项改变后只对本次浏览生效：更新选项状态，再请父视图重读当前文件。 */
@@ -272,7 +311,7 @@ final class DiffPane extends VBox {
     private DiffOptions readOptionsFromControls() {
         Integer lines = contextLinesBox.getValue();
         return new DiffOptions(ignoreWhitespaceCheck.isSelected(),
-                lines == null ? DiffOptions.DEFAULTS.contextLines() : lines);
+                lines == null ? defaultOptions.contextLines() : lines);
     }
 
     private void syncControlsFromOptions() {
@@ -285,25 +324,10 @@ final class DiffPane extends VBox {
         }
     }
 
-    /** 离开 P5 时把选项恢复成设置里的初始值（目前是默认值）。 */
+    /** 离开 P5 时把选项恢复成设置里的初始值（未注入时为设计默认值）。 */
     private void resetDiffOptions() {
-        diffOptions = DiffOptions.DEFAULTS;
+        diffOptions = defaultOptions;
         syncControlsFromOptions();
-    }
-
-    private void setEncodingBanner(boolean shown) {
-        encodingBannerLabel.setText("文件可能不是 UTF-8 编码，部分字符可能显示异常");
-        setShown(encodingBanner, shown);
-    }
-
-    private void hideEncodingBanner() {
-        encodingBannerLabel.setText("");
-        setShown(encodingBanner, false);
-    }
-
-    void hideMergeBanner() {
-        mergeDiffBannerLabel.setText("");
-        setShown(mergeDiffBanner, false);
     }
 
     private void showDiffMessage(String text) {
@@ -315,13 +339,8 @@ final class DiffPane extends VBox {
 
     private void showDiffStatusNodes(Node... nodes) {
         diffListView.getItems().clear();
-        setShown(diffListView, false);
+        UiSupport.setShown(diffListView, false);
         diffStatusBox.getChildren().setAll(nodes);
-        setShown(diffStatusBox, true);
-    }
-
-    private static void setShown(Node node, boolean shown) {
-        node.setVisible(shown);
-        node.setManaged(shown);
+        UiSupport.setShown(diffStatusBox, true);
     }
 }

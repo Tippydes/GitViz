@@ -1,6 +1,7 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.service.CommitNavigation;
 import edu.pbl.gitviz.service.DiffService;
@@ -136,6 +137,16 @@ public final class CommitDetailView extends VBox {
         updatingFileList = false;
     }
 
+    /**
+     * #19 设置透传入口：把默认差异选项、折叠阈值与差异字号注入差异子面板。
+     * 只影响后续浏览，本 ticket 不接入设置页，也不写盘。
+     */
+    public void applyDiffSettings(DiffOptions options, int largeDiffThreshold, int diffFontSize) {
+        diffPane.setDefaultOptions(options);
+        diffPane.setLargeDiffThreshold(largeDiffThreshold);
+        diffPane.setDiffFontSize(diffFontSize);
+    }
+
     /** 当前正在查看的提交哈希；未打开时为 null（供 T09 返回列表定位）。 */
     public String currentHash() {
         return currentCommit == null ? null : currentCommit.hash();
@@ -186,7 +197,7 @@ public final class CommitDetailView extends VBox {
 
         returnToSnapshotButton.setTooltip(UiSupport.tooltip("回到进入父提交链接前正在查看的那条提交"));
         returnToSnapshotButton.setOnAction(e -> returnToSnapshot());
-        setShown(returnToSnapshotButton, false);
+        UiSupport.setShown(returnToSnapshotButton, false);
 
         previousButton.setTooltip(UiSupport.tooltip("上一条提交（Alt+↑）"));
         previousButton.setOnAction(e -> goPrevious());
@@ -289,7 +300,7 @@ public final class CommitDetailView extends VBox {
         positionLabel.setText("（" + navigation.positionText() + "）");
         previousButton.setDisable(!navigation.canPrevious());
         nextButton.setDisable(!navigation.canNext());
-        setShown(returnToSnapshotButton, navigation.canReturnToSnapshot());
+        UiSupport.setShown(returnToSnapshotButton, navigation.canReturnToSnapshot());
     }
 
     private void renderHeaderMetadata(CommitRecord commit) {
@@ -488,23 +499,18 @@ public final class CommitDetailView extends VBox {
                 error -> {
                     bodyContainer.getChildren().setAll(
                             UiSupport.inlineErrorNodes("未能读取完整提交说明：", BODY_READ_FALLBACK_MESSAGE, error));
-                    setShown(bodyContainer, true);
+                    UiSupport.setShown(bodyContainer, true);
                 });
     }
 
     private void showBodyNode(Node node) {
         bodyContainer.getChildren().setAll(node);
-        setShown(bodyContainer, true);
+        UiSupport.setShown(bodyContainer, true);
     }
 
     private void hideBody() {
         bodyContainer.getChildren().clear();
-        setShown(bodyContainer, false);
-    }
-
-    private static void setShown(Node node, boolean shown) {
-        node.setVisible(shown);
-        node.setManaged(shown);
+        UiSupport.setShown(bodyContainer, false);
     }
 
 }

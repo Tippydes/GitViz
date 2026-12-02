@@ -28,11 +28,17 @@
 - 提交信息头与说明正文异步读取（`bodyLoadSlot`）；
 - 左侧变更文件列表、过滤框与选中协调。
 
-与差异子面板只通过四个包内方法通信：`loadDiffFor(session, hash, change)`、`cancelLoad()`、`resetDiffArea(pathText, message)`、`showMergeBanner(firstParentShort)` / `hideMergeBanner()`；选项改动通过构造时注入的 `onOptionsChangedRequest` 回调回到父视图用列表选中项重读，不引入跨层依赖（§1.3 表 1）。
+与差异子面板只通过少量包内方法协调：`loadDiffFor(session, hash, change)`、`cancelLoad()`、`resetDiffArea(pathText, message)`、`showMergeBanner(firstParentShort)`、`hideMergeBanner()`、`clear()`，以及 #19 的 `applyDiffSettings(...)`；选项改动通过构造时注入的 `onOptionsChangedRequest` 回调回到父视图用列表选中项重读，不引入跨层依赖（§1.3 表 1）。
 
 ### 3. 为 #19 预留注入点
 
-`DiffPane` 暴露 `setOptions(DiffOptions)` 与 `setLargeDiffThreshold(int)`，设置页（P8）接入默认值、折叠阈值与差异字号时只需注入子面板，不必再改 `CommitDetailView` 主体。`options()` 供父视图读取当前选项。本 ticket 不实现设置页，也不改持久化。
+`CommitDetailView.applyDiffSettings(options, threshold, fontSize)` 是唯一透传入口，内部转发给 `DiffPane` 的三个注入方法：
+
+- `setDefaultOptions(DiffOptions)`：保存设置页默认值，离开 P5 时回到它而不是硬编码的 `DiffOptions.DEFAULTS`；当前浏览选项同时更新为新默认值。
+- `setLargeDiffThreshold(int)`：校验 1000～50000（§3.4.2）。
+- `setDiffFontSize(int)`：校验 10～24（§3.4.2），只作用于子面板的 ListView，不改 `gitviz.css`。
+
+#19 之后只需从外部调用这一个透传方法，不必再改 `CommitDetailView` 主体。本 ticket 不实现设置页，也不改持久化。
 
 ### 4. 保持的行为不变量
 
