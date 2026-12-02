@@ -124,6 +124,17 @@ final class StatsChartFormat {
     }
 
     /**
+     * 返回可下钻的作者邮箱；合并项“其他”不可点击，返回 empty（§2.3.1 T11、#12）。
+     */
+    static Optional<String> drilldownEmail(StatsService.AuthorBar bar) {
+        Objects.requireNonNull(bar, "bar");
+        if (bar.other() || bar.email() == null) {
+            return Optional.empty();
+        }
+        return Optional.of(bar.email());
+    }
+
+    /**
      * 按最近提交时间比较：无论升序还是降序，时间未知（empty）固定排在最后（#12）。
      */
     static int compareAuthorTimeUnknownLast(Optional<AuthorTime> first, Optional<AuthorTime> second,

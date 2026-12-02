@@ -123,4 +123,18 @@ class StatsChartFormatTest {
         assertEquals(0, StatsChartFormat.compareAuthorTimeUnknownLast(unknown, unknown, false));
         assertEquals(0, StatsChartFormat.compareAuthorTimeUnknownLast(unknown, unknown, true));
     }
+
+    @Test
+    void drilldownEmailReturnsEmptyForOtherAndEmailForRealAuthors() {
+        StatsService.AuthorBar real = new StatsService.AuthorBar(
+                "张同学", "张同学", "zhang@x.com", 5, 50.0, false, 1, 10, 2);
+        StatsService.AuthorBar emptyEmail = new StatsService.AuthorBar(
+                "匿名", "匿名", "", 2, 20.0, false, 1, 4, 1);
+        StatsService.AuthorBar other = new StatsService.AuthorBar(
+                "其他", "其他", null, 3, 30.0, true, 3, 8, 2);
+
+        assertEquals(Optional.of("zhang@x.com"), StatsChartFormat.drilldownEmail(real));
+        assertEquals(Optional.of(""), StatsChartFormat.drilldownEmail(emptyEmail));
+        assertEquals(Optional.empty(), StatsChartFormat.drilldownEmail(other), "“其他”柱不可点击下钻");
+    }
 }

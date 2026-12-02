@@ -53,3 +53,24 @@
 - [StatsChartFormatTest.java](../../src/test/java/edu/pbl/gitviz/ui/StatsChartFormatTest.java)：新增 2 个用例（共 7 例），覆盖柱状图/堆叠图/明细表悬停提示文案以及 `compareAuthorTimeUnknownLast` 升降序下未知时间始终排在末尾的边界。
 - 运行 `.\mvnw.cmd test -Dtest=StatsChartFormatTest,StatsServiceTest`：19 个用例全部通过，91 个主类与 52 个测试类零警告编译通过。
 
+---
+
+## 小任务 3：T11 下钻回到 P3 与 ①“修改筛选”聚焦
+
+### 完成内容
+1. **“只看该作者”口径加固（[FilterState.java](../../src/main/java/edu/pbl/gitviz/service/FilterState.java)）**
+   - `onlyAuthor(String)` 保持时间范围、包含合并提交、关键词等其他条件不变，支持无邮箱作者（`""`），并在已仅选中该作者时直接返回，避免无意义的重复重筛。
+2. **可点击判断与点击态（[StatsChartFormat.java](../../src/main/java/edu/pbl/gitviz/ui/StatsChartFormat.java)、[StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java)、[gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css)）**
+   - `StatsChartFormat.drilldownEmail(AuthorBar)` 统一判定可下钻作者，“其他”合并项返回 `empty`。
+   - ③ 作者提交次数柱状图、⑤ 作者增删行堆叠条形图均对真实作者启用手形光标与单击下钻，“其他”不可点击；⑥ 作者明细表点击任意非空行同样触发下钻。
+   - ① 统计范围条右侧新增“修改筛选”按钮，点击后回到 P3 并把焦点放到 `FilterBar` 的关键词输入框。
+3. **工作区跳转接线（[WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)）**
+   - `drillDownToAuthor(email)` 先切回 P3（`showHistoryPanel()`）再调用 `filterState.onlyAuthor(email)`，避免在隐藏状态下多余重算统计；
+   - `editFiltersFromStats()` 切回 P3 后通过 `Platform.runLater(historyView::focusKeyword)` 将光标置于关键词输入框。
+
+### 自动化测试（TDD）
+- [FilterStateTest.java](../../src/test/java/edu/pbl/gitviz/service/FilterStateTest.java)：新增 1 例（共 12 例），验证 `onlyAuthor` 保留自定义起止日期、合并提交与关键词并支持空邮箱作者。
+- [StatsChartFormatTest.java](../../src/test/java/edu/pbl/gitviz/ui/StatsChartFormatTest.java)：新增 1 例（共 8 例），验证 `drilldownEmail` 对真实作者、无邮箱作者与“其他”的判定。
+- 运行 `.\mvnw.cmd test -Dtest=FilterStateTest,StatsChartFormatTest`：20 个用例全部通过，编译零警告。
+
+

@@ -11,6 +11,7 @@ import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.animation.PauseTransition;
+import javafx.application.Platform;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -106,7 +107,7 @@ public final class WorkspaceView extends BorderPane {
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
                 this::openCommitDetail, this::showStatusHint);
-        statsView = new StatsView(historyView::resetFilters);
+        statsView = new StatsView(historyView::resetFilters, this::editFiltersFromStats, this::drillDownToAuthor);
         historyView.visibleCountProperty().addListener((observable, previous, current) -> {
             if (activeTab == ActiveTab.HISTORY && !showingDetail) {
                 updateHistoryStatus();
@@ -328,6 +329,18 @@ public final class WorkspaceView extends BorderPane {
         if (activeTab == ActiveTab.HISTORY && !showingDetail) {
             historyView.focusKeyword();
         }
+    }
+
+    /** ① "修改筛选"：回到 P3 并把焦点放到筛选栏的关键词输入框（§2.2.3 ①、#12）。 */
+    private void editFiltersFromStats() {
+        showHistoryPanel();
+        Platform.runLater(historyView::focusKeyword);
+    }
+
+    /** T11：在 P4 单击作者柱子 / 堆叠条 / 明细表行，回到 P3 并仅替换作者条件，其余条件不变。 */
+    private void drillDownToAuthor(String email) {
+        showHistoryPanel();
+        filterState.onlyAuthor(email);
     }
 
     /** 状态栏（P3）：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */

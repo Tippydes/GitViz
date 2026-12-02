@@ -24,11 +24,13 @@ import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -76,6 +78,8 @@ public final class StatsView extends ScrollPane {
                     + "合并提交不计入增删行与变更文件数，避免重复统计。";
 
     private final Runnable onResetFilters;
+    private final Runnable onEditFilters;
+    private final Consumer<String> onSelectAuthor;
 
     // ① 统计范围
     private final Label scopeLabel = new Label();
@@ -140,8 +144,10 @@ public final class StatsView extends ScrollPane {
     private Boolean compactCards;
     private Boolean compactCharts;
 
-    public StatsView(Runnable onResetFilters) {
+    public StatsView(Runnable onResetFilters, Runnable onEditFilters, Consumer<String> onSelectAuthor) {
         this.onResetFilters = Objects.requireNonNull(onResetFilters, "onResetFilters");
+        this.onEditFilters = Objects.requireNonNull(onEditFilters, "onEditFilters");
+        this.onSelectAuthor = Objects.requireNonNull(onSelectAuthor, "onSelectAuthor");
         getStyleClass().add("stats-scroll");
         setFitToWidth(true);
         setHbarPolicy(ScrollBarPolicy.NEVER);
@@ -254,13 +260,20 @@ public final class StatsView extends ScrollPane {
 
         scopeLabel.getStyleClass().add("stats-scope-text");
         scopeLabel.setWrapText(true);
+        scopeLabel.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(scopeLabel, Priority.ALWAYS);
 
         Label sharedHint = new Label("与提交历史页共享筛选条件");
         sharedHint.getStyleClass().addAll("muted", "stats-scope-hint");
         sharedHint.setMinWidth(Region.USE_PREF_SIZE);
 
-        HBox row = new HBox(10, badge, scopeLabel, sharedHint);
+        Button editFiltersButton = new Button("修改筛选");
+        editFiltersButton.getStyleClass().add("stats-edit-filters");
+        editFiltersButton.setMinWidth(Region.USE_PREF_SIZE);
+        editFiltersButton.setTooltip(UiSupport.tooltip("回到提交历史页并聚焦筛选栏"));
+        editFiltersButton.setOnAction(event -> onEditFilters.run());
+
+        HBox row = new HBox(10, badge, scopeLabel, sharedHint, editFiltersButton);
         row.setAlignment(Pos.CENTER_LEFT);
 
         VBox box = new VBox(row);
@@ -496,6 +509,19 @@ public final class StatsView extends ScrollPane {
         authorTable.setMinHeight(240);
         authorTable.setPlaceholder(new Label("没有作者统计数据"));
         authorTable.getStyleClass().add("stats-author-table");
+        authorTable.setRowFactory(tv -> {
+            TableRow<StatsService.AuthorDetail> row = new TableRow<>();
+            row.setOnMouseClicked(event -> {
+                if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1 && !row.isEmpty()) {
+                    StatsService.AuthorDetail detail = row.getItem();
+                    if (detail != null) {
+                        event.consume();
+                        onSelectAuthor.accept(detail.email());
+                    }
+                }
+            });
+            return row;
+        });
         configureAuthorTableSortPolicy();
     }
 
@@ -652,10 +678,21 @@ public final class StatsView extends ScrollPane {
         barChart.getData().setAll(List.of(series));
     }
 
-    private static void decorateBarNode(Node node, StatsService.AuthorBar bar) {
-        node.getStyleClass().remove("stats-bar-other");
+    private void decorateBarNode(Node node, StatsService.AuthorBar bar) {
+        node.getStyleClass().removeAll("stats-bar-other", "stats-clickable-bar");
+        node.setOnMouseClicked(null);
         if (bar.other()) {
             node.getStyleClass().add("stats-bar-other");
+        } else {
+            StatsChartFormat.drilldownEmail(bar).ifPresent(email -> {
+                node.getStyleClass().add("stats-clickable-bar");
+                node.setOnMouseClicked(event -> {
+                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1) {
+                        event.consume();
+                        onSelectAuthor.accept(email);
+                    }
+                });
+            });
         }
         Tooltip tooltip = new Tooltip(StatsChartFormat.formatCommitBarTooltip(bar));
         tooltip.setShowDelay(Duration.millis(150));
@@ -780,6 +817,16 @@ public final class StatsView extends ScrollPane {
         row.getStyleClass().add("stats-stacked-row");
         if (bar.other()) {
             row.getStyleClass().add("stats-stacked-row-other");
+        } else {
+            StatsChartFormat.drilldownEmail(bar).ifPresent(email -> {
+                row.getStyleClass().add("stats-stacked-clickable");
+                row.setOnMouseClicked(event -> {
+                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1) {
+                        event.consume();
+                        onSelectAuthor.accept(email);
+                    }
+                });
+            });
         }
         Tooltip tooltip = new Tooltip(StatsChartFormat.formatStackedLinesTooltip(bar));
         tooltip.setShowDelay(Duration.millis(150));
