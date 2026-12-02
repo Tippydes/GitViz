@@ -15,7 +15,7 @@ import java.util.Locale;
  */
 public final class RecentRepos {
 
-    /** §3.4.2 的 {@code maxRecentRepos} 默认值；#18 之后可在设置中修改。 */
+    /** §3.4.2 的 {@code maxRecentRepos} 默认值；实际值来自设置，可在 P8 中修改。 */
     public static final int DEFAULT_MAX_RECENT = 10;
 
     private static final Comparator<RepositoryRecord> PINNED_FIRST_THEN_NEWEST =

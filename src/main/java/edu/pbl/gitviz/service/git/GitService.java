@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -46,6 +47,18 @@ public final class GitService {
 
     public GitService(GitRunner runner) {
         this.runner = Objects.requireNonNull(runner, "runner");
+    }
+
+    /**
+     * 按设置里的可执行文件创建服务；{@code executable} 为 null 或空白时从 PATH 查找。
+     *
+     * <p>应用的默认服务与设置页的"检测"按钮共用这一处，避免两边各拼一遍 {@link GitRunner}。
+     */
+    public static GitService forExecutable(String executable) {
+        if (executable == null || executable.isBlank()) {
+            return new GitService();
+        }
+        return new GitService(new GitRunner(executable.strip(), GitRunner.DEFAULT_TIMEOUT, Map.of()));
     }
 
     /**
