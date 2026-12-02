@@ -155,6 +155,12 @@ public final class BookmarkService {
         return new SaveResult(bookmark, persisted);
     }
 
+    /** 把 P7 的笔记与标签写入编辑副本，并立即尝试持久化。 */
+    public SaveResult saveEdits(CommitBookmark draft, String note, java.util.List<String> tags) {
+        Objects.requireNonNull(draft, "draft");
+        return save(draft.edited(note, tags, OffsetDateTime.now(clock)));
+    }
+
     /** 删除书签并立即排队写盘。 */
     public DeleteResult delete(String repoId, String bookmarkId) {
         Objects.requireNonNull(repoId, "repoId");
