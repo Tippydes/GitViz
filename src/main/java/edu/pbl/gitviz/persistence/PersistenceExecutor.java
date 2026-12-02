@@ -41,7 +41,10 @@ public final class PersistenceExecutor implements AutoCloseable {
     private final Deque<Job> jobs = new ArrayDeque<>();
     private final Object lock = new Object();
 
-    private boolean draining;
+    /** 写线程是否已收到 drain 调度且尚未退出循环（防重复投递）。 */
+    private boolean scheduled;
+    /** 写线程当前是否正在执行某一项工作体（工作结束后立即清零，早于通知 future 完成）。 */
+    private boolean busy;
     private boolean closed;
     /** 退出时已放弃排队的工作：写线程此后不会再从队列里取任何东西。 */
     private boolean aborted;
@@ -77,8 +80,8 @@ public final class PersistenceExecutor implements AutoCloseable {
                 throw new IllegalStateException("持久化线程已关闭，不能再写入: " + target);
             }
             pending.put(target, content);
-            if (!draining) {
-                draining = true;
+            if (!scheduled) {
+                scheduled = true;
                 worker.execute(this::drain);
             }
         }
@@ -102,8 +105,8 @@ public final class PersistenceExecutor implements AutoCloseable {
                 throw new IllegalStateException("持久化线程已关闭，不能再写入");
             }
             jobs.addLast(new Job(job, completion));
-            if (!draining) {
-                draining = true;
+            if (!scheduled) {
+                scheduled = true;
                 worker.execute(this::drain);
             }
         }
@@ -113,7 +116,7 @@ public final class PersistenceExecutor implements AutoCloseable {
     /** 是否还有排队的或正在进行的写入。 */
     public boolean isIdle() {
         synchronized (lock) {
-            return !draining && pending.isEmpty() && jobs.isEmpty();
+            return !busy && pending.isEmpty() && jobs.isEmpty();
         }
     }
 
@@ -129,7 +132,7 @@ public final class PersistenceExecutor implements AutoCloseable {
     /** 与 {@link #awaitIdle} 相同，但用绝对截止时间，便于多段等待共享同一个总预算。 */
     private boolean awaitIdleUntil(long deadlineNanos) throws InterruptedException {
         synchronized (lock) {
-            while (draining || !pending.isEmpty() || !jobs.isEmpty()) {
+            while (busy || !pending.isEmpty() || !jobs.isEmpty()) {
                 long remainingNanos = deadlineNanos - System.nanoTime();
                 if (remainingNanos <= 0) {
                     return false;
@@ -194,7 +197,8 @@ public final class PersistenceExecutor implements AutoCloseable {
             leftover = new ArrayDeque<>(jobs);
             jobs.clear();
             pending.clear();
-            draining = false;
+            busy = false;
+            scheduled = false;
             lock.notifyAll();
         }
         worker.shutdownNow();
@@ -217,15 +221,34 @@ public final class PersistenceExecutor implements AutoCloseable {
                     writer.write(snapshot.target(), snapshot.content());
                 } catch (IOException e) {
                     onFailure.accept(e);
+                } finally {
+                    finishWork();
                 }
             } else if (next instanceof Job job) {
+                Throwable failure = null;
                 try {
                     job.body().run();
-                    job.completion().complete(null);
                 } catch (RuntimeException | Error e) {
                     // 任务自己的失败只报告给等待它的调用方，写线程继续处理后面的任务
-                    job.completion().completeExceptionally(e);
+                    failure = e;
+                } finally {
+                    finishWork();
                 }
+                if (failure == null) {
+                    job.completion().complete(null);
+                } else {
+                    job.completion().completeExceptionally(failure);
+                }
+            }
+        }
+    }
+
+    /** 一项工作完成后先置空闲再唤醒等待方：done.join() 返回时 isIdle() 必须立即为 true。 */
+    private void finishWork() {
+        synchronized (lock) {
+            busy = false;
+            if (pending.isEmpty() && jobs.isEmpty()) {
+                lock.notifyAll();
             }
         }
     }
@@ -238,7 +261,8 @@ public final class PersistenceExecutor implements AutoCloseable {
         synchronized (lock) {
             if (aborted) {
                 // 已经放弃队列：正在执行的任务收尾后直接退出，不再碰剩下的工作
-                draining = false;
+                busy = false;
+                scheduled = false;
                 lock.notifyAll();
                 return null;
             }
@@ -246,13 +270,17 @@ public final class PersistenceExecutor implements AutoCloseable {
             if (iterator.hasNext()) {
                 Map.Entry<Path, String> next = iterator.next();
                 iterator.remove();
+                busy = true;
                 return new PendingSnapshot(next.getKey(), next.getValue());
             }
             Work job = jobs.pollFirst();
             if (job == null) {
-                draining = false;
+                busy = false;
+                scheduled = false;
                 lock.notifyAll();
+                return null;
             }
+            busy = true;
             return job;
         }
     }
