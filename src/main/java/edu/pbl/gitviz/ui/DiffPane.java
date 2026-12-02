@@ -38,8 +38,15 @@ final class DiffPane extends VBox {
             "读取文件差异时发生了意外错误。请点击其他文件或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
 
     private static final String ENCODING_BANNER_TEXT = "文件可能不是 UTF-8 编码，部分字符可能显示异常";
+    private static final String BINARY_NOTICE = "二进制文件，不显示文本差异";
+
+    /** 设置项范围（§3.4.2）。 */
+    private static final int MIN_LARGE_DIFF_THRESHOLD = 1000;
+    private static final int MAX_LARGE_DIFF_THRESHOLD = 50000;
     private static final int MIN_DIFF_FONT_SIZE = 10;
     private static final int MAX_DIFF_FONT_SIZE = 24;
+    /** 差异字号默认 13px，与 {@code gitviz.css} 中 {@code .diff-code-text} 一致（§3.4.2）。 */
+    private static final int DEFAULT_DIFF_FONT_SIZE = 13;
 
     private final DiffService diffService;
 
@@ -67,8 +74,12 @@ final class DiffPane extends VBox {
     private DiffOptions diffOptions = DiffOptions.DEFAULTS;
     /** 大差异折叠阈值；#19 之后来自设置（§3.4.2）。 */
     private int largeDiffThreshold = DiffFold.DEFAULT_THRESHOLD_LINES;
+    /** 差异字号；#19 之后来自设置（§3.4.2），由差异行单元格读取。 */
+    private int diffFontSize = DEFAULT_DIFF_FONT_SIZE;
     /** 正在把控件同步回默认值时，忽略控件监听器，避免误触发重新读取。 */
     private boolean syncingDiffOptions;
+    /** 是否正在浏览某次提交的差异；浏览期间注入默认选项不立即改动当前选项（见 {@link #setDefaultOptions}）。 */
+    private boolean browsing;
     private FileDiff currentDiff;
 
     DiffPane(DiffService diffService, Executor backgroundExecutor, Runnable onOptionsChangedRequest) {
@@ -95,7 +106,7 @@ final class DiffPane extends VBox {
         configureBanner(mergeDiffBanner, mergeDiffBannerLabel);
         configureBanner(encodingBanner, encodingBannerLabel);
 
-        diffListView.setCellFactory(list -> new DiffLineCell(UiSupport::tooltip));
+        diffListView.setCellFactory(list -> new DiffLineCell(UiSupport::tooltip, () -> diffFontSize));
         diffListView.getStyleClass().add("diff-lines-list");
 
         diffStatusBox.setAlignment(Pos.CENTER);
@@ -150,6 +161,7 @@ final class DiffPane extends VBox {
     /** 离开 P5 或切换仓库：取消读取、复位选项、清空状态。 */
     void clear() {
         diffLoadSlot.cancel();
+        browsing = false;
         diffPathLabel.setText("");
         diffPathLabel.setTooltip(null);
         hideBanner(mergeDiffBanner, mergeDiffBannerLabel);
@@ -174,15 +186,16 @@ final class DiffPane extends VBox {
         diffLoadSlot.cancel();
         currentDiff = null;
         if (session == null || targetHash == null) {
+            browsing = false;
             return;
         }
+        browsing = true;
         String fullPath = FileChangeFormat.fullDisplay(change);
         diffPathLabel.setText(fullPath);
         diffPathLabel.setTooltip(UiSupport.tooltip(fullPath));
 
         if (change.binary()) {
-            hideBanner(encodingBanner, encodingBannerLabel);
-            showDiffMessage("二进制文件，不显示文本差异");
+            showBinaryNotice();
             return;
         }
 
@@ -205,33 +218,42 @@ final class DiffPane extends VBox {
     }
 
     /**
-     * #19 注入入口：设置页默认值（§3.4.2）。传入后 {@link #clear()} 回到该默认值，
-     * 当前浏览选项同时更新为新默认值；不写任何设置文件。
+     * #19 注入入口：设置页的默认差异选项（§3.4.2）。
+     *
+     * <p>只记录默认值，{@link #clear()} 时用它复位；若当前没有在浏览某次提交（例如设置页改了默认值
+     * 但还没打开过差异），同时把控件与当前选项同步成新默认值。正在浏览时不改动当前选项，
+     * 否则工具栏显示的选项会与已经渲染出来的差异内容不一致。
      */
     void setDefaultOptions(DiffOptions options) {
         defaultOptions = Objects.requireNonNull(options, "options");
-        diffOptions = defaultOptions;
-        syncControlsFromOptions();
+        if (!browsing) {
+            diffOptions = defaultOptions;
+            syncControlsFromOptions();
+        }
     }
 
-    /** #19 注入入口：折叠阈值，取值 1000～50000（§3.4.2）。 */
+    /** #19 注入入口：折叠阈值，取值 1000～50000（§3.4.2）。只影响之后读取的差异。 */
     void setLargeDiffThreshold(int lines) {
-        if (lines < 1000 || lines > 50000) {
-            throw new IllegalArgumentException("大差异折叠阈值必须在 1000～50000 之间: " + lines);
+        if (lines < MIN_LARGE_DIFF_THRESHOLD || lines > MAX_LARGE_DIFF_THRESHOLD) {
+            throw new IllegalArgumentException("大差异折叠阈值必须在 " + MIN_LARGE_DIFF_THRESHOLD + "～"
+                    + MAX_LARGE_DIFF_THRESHOLD + " 之间: " + lines);
         }
         largeDiffThreshold = lines;
     }
 
     /**
-     * #19 注入入口：差异字号，取值 10～24（§3.4.2）。只改本子面板的 ListView，
-     * 不动 gitviz.css，#19 之前保持现状。
+     * #19 注入入口：差异字号，取值 10～24（§3.4.2）。字号由 {@link DiffLineCell} 写到行标签的内联样式上
+     * （{@code gitviz.css} 的子节点字号规则会盖住列表继承的字号），这里只需让单元格重画一次。
      */
     void setDiffFontSize(int size) {
         if (size < MIN_DIFF_FONT_SIZE || size > MAX_DIFF_FONT_SIZE) {
             throw new IllegalArgumentException(
                     "差异区字号必须在 " + MIN_DIFF_FONT_SIZE + "～" + MAX_DIFF_FONT_SIZE + " 之间: " + size);
         }
-        diffListView.setStyle("-fx-font-size: " + size + "px;");
+        if (diffFontSize != size) {
+            diffFontSize = size;
+            diffListView.refresh();
+        }
     }
 
     private HBox createDiffOptionsBar() {
@@ -259,8 +281,7 @@ final class DiffPane extends VBox {
     private void renderFileDiff(FileDiff diff) {
         currentDiff = diff;
         if (diff.binary()) {
-            hideBanner(encodingBanner, encodingBannerLabel);
-            showDiffMessage("二进制文件，不显示文本差异");
+            showBinaryNotice();
             return;
         }
         if (diff.nonUtf8()) {
@@ -328,6 +349,12 @@ final class DiffPane extends VBox {
     private void resetDiffOptions() {
         diffOptions = defaultOptions;
         syncControlsFromOptions();
+    }
+
+    /** 二进制文件不渲染文本差异；上一条文件的编码提示同时失效。 */
+    private void showBinaryNotice() {
+        hideBanner(encodingBanner, encodingBannerLabel);
+        showDiffMessage(BINARY_NOTICE);
     }
 
     private void showDiffMessage(String text) {

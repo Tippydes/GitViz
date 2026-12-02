@@ -22,7 +22,7 @@
 
 ### 2. CommitDetailView 收敛为协调者
 
-`CommitDetailView` 从 745 行减到 510 行，只保留：
+`CommitDetailView` 从 745 行减到 516 行，只保留：
 
 - 顶部导航栏与提交快照导航（`CommitNavigation`）；
 - 提交信息头与说明正文异步读取（`bodyLoadSlot`）；
@@ -34,11 +34,11 @@
 
 `CommitDetailView.applyDiffSettings(options, threshold, fontSize)` 是唯一透传入口，内部转发给 `DiffPane` 的三个注入方法：
 
-- `setDefaultOptions(DiffOptions)`：保存设置页默认值，离开 P5 时回到它而不是硬编码的 `DiffOptions.DEFAULTS`；当前浏览选项同时更新为新默认值。
-- `setLargeDiffThreshold(int)`：校验 1000～50000（§3.4.2）。
-- `setDiffFontSize(int)`：校验 10～24（§3.4.2），只作用于子面板的 ListView，不改 `gitviz.css`。
+- `setDefaultOptions(DiffOptions)`：只记录设置页的默认值，`clear()` 时回到它而不是硬编码的 `DiffOptions.DEFAULTS`。当前没有在浏览提交时（例如刚启动、设置页改完还没打开差异），同时把控件与当前选项同步成新默认值；正在浏览某次提交时只更新默认值、不动当前选项，否则工具栏显示的选项会与已经渲染出来的差异内容不一致。
+- `setLargeDiffThreshold(int)`：校验 1000～50000（§3.4.2），只影响之后读取的差异。
+- `setDiffFontSize(int)`：校验 10～24（§3.4.2）。字号由 `DiffLineCell` 写到行标签的内联样式上——`gitviz.css` 对 `.diff-code-text`（13px）与 `.diff-gutter`（12px）有直接命中子节点的字号规则，靠列表继承会被盖掉；行号列宽度按字号等比缩放，默认 13px 时与改造前完全一致。
 
-#19 之后只需从外部调用这一个透传方法，不必再改 `CommitDetailView` 主体。本 ticket 不实现设置页，也不改持久化。
+#19 之后只需从外部调用这一个透传方法，不必再改 `CommitDetailView` 主体。本 ticket 不实现设置页，也不改持久化；三个注入方法目前没有界面入口，因此无法纳入人工走查，只能靠代码路径确认。
 
 ### 4. 保持的行为不变量
 
