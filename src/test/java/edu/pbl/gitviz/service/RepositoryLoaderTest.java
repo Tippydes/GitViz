@@ -461,6 +461,48 @@ class RepositoryLoaderTest {
         assertNull(RepositoryLoader.rootCommitHash(List.of()), "空仓库仍然没有根提交");
     }
 
+    @Test
+    void rootCommitHashSkipsCommitsWithUnknownAuthorTime() {
+        // #44 复审：NEWEST_FIRST 把"作者时间未知"排在最后，旧实现的 max 会把它挑成根提交——
+        // 只要日志里有任意一条时间未知的提交（常见于手工构造或导入的历史），哪怕它是 HEAD
+        CommitRecord unknownTime = TestCommits.commit("c".repeat(40), "李同学", "li@example.com", "时间未知",
+                null, 1);
+        CommitRecord earlier = TestCommits.commit("a".repeat(40), "李同学", "li@example.com", "第一次",
+                "2026-11-01T09:00:00+08:00", 1);
+        CommitRecord later = TestCommits.commit("b".repeat(40), "李同学", "li@example.com", "第二次",
+                "2026-11-02T09:00:00+08:00", 1);
+
+        assertEquals("a".repeat(40), RepositoryLoader.rootCommitHash(List.of(unknownTime, later, earlier)),
+                "有时间的最早一条才算根提交");
+        assertEquals("a".repeat(40), RepositoryLoader.rootCommitHash(List.of(later, earlier, unknownTime)),
+                "顺序换了结论不变");
+    }
+
+    @Test
+    void rootCommitHashTakesTheOlderEntryWhenTimestampsTie() {
+        // 同秒提交时排序比较返回 0，List.sort 保持 git log 的顺序（新到旧），
+        // 所以列表靠后的那条才是更早的；旧实现的 max 会保留靠前的（较新的）那条
+        CommitRecord newerEntry = TestCommits.commit("b".repeat(40), "李同学", "li@example.com", "后写的一条",
+                "2026-11-01T09:00:00+08:00", 1);
+        CommitRecord olderEntry = TestCommits.commit("a".repeat(40), "李同学", "li@example.com", "先写的一条",
+                "2026-11-01T09:00:00+08:00", 1);
+
+        // 参数按 git log 的顺序（新到旧）传入
+        assertEquals("a".repeat(40), RepositoryLoader.rootCommitHash(List.of(newerEntry, olderEntry)));
+    }
+
+    @Test
+    void rootCommitHashPrefersRealRootsOverTheFallback() {
+        // 有真正的根提交时不能被"最早的普通提交"顶掉：根提交本身最早才可能重合
+        CommitRecord root = TestCommits.commit("a".repeat(40), "李同学", "li@example.com", "根", 
+                "2026-11-01T09:00:00+08:00", 0);
+        CommitRecord child = TestCommits.commit("b".repeat(40), "李同学", "li@example.com", "子", 
+                "2026-10-01T09:00:00+08:00", 1);
+
+        assertEquals("a".repeat(40), RepositoryLoader.rootCommitHash(List.of(child, root)),
+                "只在一棵树里，根提交的父数仍以无父提交为准");
+    }
+
     private static List<String> hashes(List<CommitRecord> commits) {
         return commits.stream().map(CommitRecord::hash).toList();
     }

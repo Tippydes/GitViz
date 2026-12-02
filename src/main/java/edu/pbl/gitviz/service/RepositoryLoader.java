@@ -238,7 +238,8 @@ public final class RepositoryLoader {
         if (!cache.isEnabled()) {
             return AnalysisCache.Lookup.disabled();
         }
-        return store.findByPath(root)
+        // 本方法在后台线程：用能当场解析真实路径的那一版，老记录存的是链接写法也能命中缓存
+        return store.findByPathResolved(root)
                 .map(record -> cache.inspect(record.repoId(), head.hash()))
                 .orElseGet(AnalysisCache.Lookup::notAvailable);
     }
@@ -358,11 +359,40 @@ public final class RepositoryLoader {
         if (commits.isEmpty()) {
             return null;
         }
-        return commits.stream()
-                .filter(CommitRecord::isRoot)
-                .max(NEWEST_FIRST)
-                .or(() -> commits.stream().max(NEWEST_FIRST))
+        List<CommitRecord> roots = commits.stream().filter(CommitRecord::isRoot).toList();
+        // 日志里一条无父提交都没有（浅克隆、replace/graft）时，退回整份日志里最早的一条
+        return earliest(roots.isEmpty() ? commits : roots)
                 .map(CommitRecord::hash)
                 .orElse(null);
+    }
+
+    /**
+     * 最早的一条提交。{@code commits} 按"新到旧"排好（{@link #NEWEST_FIRST} 的稳定排序），所以
+     * "列表靠后"就是"更早"。
+     *
+     * <p>不能直接用 {@code max(NEWEST_FIRST)}：那个比较器把作者时间未知的提交排在最后，
+     * 于是 {@code max} 会挑出最新的一条（含时间未知的 HEAD），而不是最早的一条；
+     * 同秒提交互相比较返回 0，{@code Stream.max} 又保留靠前的（较新的）那条。
+     * 这里按三条规则显式取最早：有时间优先于没时间；都有时间取较早；同时间或都没时间取靠后的。
+     */
+    private static Optional<CommitRecord> earliest(List<CommitRecord> commits) {
+        CommitRecord best = null;
+        for (CommitRecord candidate : commits) {
+            if (best == null) {
+                best = candidate;
+                continue;
+            }
+            Optional<AuthorTime> bestTime = best.authorTime();
+            Optional<AuthorTime> candidateTime = candidate.authorTime();
+            if (candidateTime.isPresent() && bestTime.isPresent()) {
+                if (candidateTime.get().epochSecond() <= bestTime.get().epochSecond()) {
+                    best = candidate;
+                }
+            } else if (candidateTime.isPresent() || bestTime.isEmpty()) {
+                // 候选有时间（best 没有）→ 换；两边都没时间 → 靠后的更早
+                best = candidate;
+            }
+        }
+        return Optional.ofNullable(best);
     }
 }
