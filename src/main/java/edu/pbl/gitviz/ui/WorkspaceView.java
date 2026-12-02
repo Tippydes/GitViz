@@ -318,7 +318,8 @@ public final class WorkspaceView extends BorderPane {
                 result.dateRange(), result.criteria(), currentSession.authors());
         currentStatsReport = report;
         statsView.update(report, scopeSummary, !currentSession.hasCommits(),
-                new StatsView.DateScope(result.dateRange(), result.criteria().from(), result.criteria().to()));
+                new StatsView.DateScope(result.dateRange(), result.criteria().from(), result.criteria().to()),
+                result.timeDisplay());
         statsDirty = false;
     }
 

@@ -1,10 +1,14 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeGranularity;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -71,5 +75,52 @@ class StatsChartFormatTest {
                 new StatsService.AuthorBar("其他 (无邮箱)", "其他", "", 3, 10.0, false, 1)));
         assertEquals("其他（合并 5 位作者）：10 次（33.3%）", StatsChartFormat.formatAuthorTooltip(
                 new StatsService.AuthorBar("其他", "其他", null, 10, 33.33, true, 5)));
+    }
+
+    @Test
+    void formatsStackedBarAndAuthorDetailTooltipsWithDrilldownHints() {
+        StatsService.AuthorBar normal = new StatsService.AuthorBar(
+                "张同学", "张同学", "zhang@x.com", 15, 35.7, false, 1, 1486, 402);
+        StatsService.AuthorBar disambiguated = new StatsService.AuthorBar(
+                "李同学 (alice)", "李同学", "alice@x.com", 6, 20.0, false, 1, 100, 20);
+        StatsService.AuthorBar other = new StatsService.AuthorBar(
+                "其他", "其他", null, 10, 25.0, true, 4, 300, 50);
+
+        assertEquals("张同学：15 次（35.7%）\n单击 → 查看其提交列表",
+                StatsChartFormat.formatCommitBarTooltip(normal));
+        assertEquals("其他（合并 4 位作者）：10 次（25.0%）",
+                StatsChartFormat.formatCommitBarTooltip(other));
+
+        assertEquals("张同学：+1,486 / −402（合计 1,888 行）\n单击 → 查看其提交列表",
+                StatsChartFormat.formatStackedLinesTooltip(normal));
+        assertEquals("李同学 <alice@x.com>：+100 / −20（合计 120 行）\n单击 → 查看其提交列表",
+                StatsChartFormat.formatStackedLinesTooltip(disambiguated));
+        assertEquals("其他（合并 4 位作者）：+300 / −50（合计 350 行）",
+                StatsChartFormat.formatStackedLinesTooltip(other));
+
+        StatsService.AuthorDetail detailWithEmail = new StatsService.AuthorDetail(
+                "李同学 (alice)", "李同学", "alice@x.com", 6, 20.0, 100, 20, Optional.empty());
+        StatsService.AuthorDetail detailNoEmail = new StatsService.AuthorDetail(
+                "匿名", "匿名", "", 1, 5.0, 10, 0, Optional.empty());
+        assertEquals("李同学 <alice@x.com>", StatsChartFormat.formatAuthorDetailTooltip(detailWithEmail));
+        assertEquals("匿名", StatsChartFormat.formatAuthorDetailTooltip(detailNoEmail));
+    }
+
+    @Test
+    void compareAuthorTimeKeepsUnknownLastInBothAscendingAndDescendingOrder() {
+        Optional<AuthorTime> earlier = Optional.of(new AuthorTime(1_700_000_000L, 480));
+        Optional<AuthorTime> later = Optional.of(new AuthorTime(1_700_100_000L, 480));
+        Optional<AuthorTime> unknown = Optional.empty();
+
+        List<Optional<AuthorTime>> asc = new ArrayList<>(List.of(unknown, later, earlier));
+        asc.sort((a, b) -> StatsChartFormat.compareAuthorTimeUnknownLast(a, b, false));
+        assertEquals(List.of(earlier, later, unknown), asc, "升序时时间未知排在最后");
+
+        List<Optional<AuthorTime>> desc = new ArrayList<>(List.of(unknown, earlier, later));
+        desc.sort((a, b) -> StatsChartFormat.compareAuthorTimeUnknownLast(a, b, true));
+        assertEquals(List.of(later, earlier, unknown), desc, "降序时时间未知仍然排在最后");
+
+        assertEquals(0, StatsChartFormat.compareAuthorTimeUnknownLast(unknown, unknown, false));
+        assertEquals(0, StatsChartFormat.compareAuthorTimeUnknownLast(unknown, unknown, true));
     }
 }

@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeGranularity;
 
@@ -7,6 +8,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * P4 贡献统计图的纯文本与坐标刻度辅助工具（脱离 JavaFX 界面可独立单测）。
@@ -94,13 +96,61 @@ final class StatsChartFormat {
         if (bar.other()) {
             return "其他（合并 " + bar.mergedAuthorCount() + " 位作者）：" + count + " 次（" + pct + "）";
         }
+        return formatBarAuthorPrefix(bar) + "：" + count + " 次（" + pct + "）";
+    }
+
+    static String formatCommitBarTooltip(StatsService.AuthorBar bar) {
+        String base = formatAuthorTooltip(bar);
+        return bar.other() ? base : base + "\n单击 → 查看其提交列表";
+    }
+
+    static String formatStackedLinesTooltip(StatsService.AuthorBar bar) {
+        Objects.requireNonNull(bar, "bar");
+        String linesSummary = "+" + formatInteger(bar.additions())
+                + " / −" + formatInteger(bar.deletions())
+                + "（合计 " + formatInteger(bar.totalChangedLines()) + " 行）";
+        if (bar.other()) {
+            return "其他（合并 " + bar.mergedAuthorCount() + " 位作者）：" + linesSummary;
+        }
+        return formatBarAuthorPrefix(bar) + "：" + linesSummary + "\n单击 → 查看其提交列表";
+    }
+
+    static String formatAuthorDetailTooltip(StatsService.AuthorDetail detail) {
+        Objects.requireNonNull(detail, "detail");
+        if (detail.email().isEmpty()) {
+            return detail.displayName();
+        }
+        return detail.displayName() + " <" + detail.email() + ">";
+    }
+
+    /**
+     * 按最近提交时间比较：无论升序还是降序，时间未知（empty）固定排在最后（#12）。
+     */
+    static int compareAuthorTimeUnknownLast(Optional<AuthorTime> first, Optional<AuthorTime> second,
+                                            boolean descending) {
+        Objects.requireNonNull(first, "first");
+        Objects.requireNonNull(second, "second");
+        if (first.isEmpty() && second.isEmpty()) {
+            return 0;
+        }
+        if (first.isEmpty()) {
+            return 1;
+        }
+        if (second.isEmpty()) {
+            return -1;
+        }
+        int cmp = Long.compare(first.get().epochSecond(), second.get().epochSecond());
+        return descending ? -cmp : cmp;
+    }
+
+    private static String formatBarAuthorPrefix(StatsService.AuthorBar bar) {
         if (!bar.label().equals(bar.displayName())) {
             if (bar.email() != null && !bar.email().isEmpty()) {
-                return bar.displayName() + " <" + bar.email() + ">：" + count + " 次（" + pct + "）";
+                return bar.displayName() + " <" + bar.email() + ">";
             }
-            return bar.label() + "：" + count + " 次（" + pct + "）";
+            return bar.label();
         }
-        return bar.displayName() + "：" + count + " 次（" + pct + "）";
+        return bar.displayName();
     }
 
     /** 点数较多时稀释 X 轴刻度文字间隔，避免类目轴标签互相挤压成省略号。 */

@@ -33,3 +33,23 @@
 - [TimeDisplayTest.java](../../src/test/java/edu/pbl/gitviz/service/TimeDisplayTest.java)：新增 1 例（共 7 例），验证 `Optional<AuthorTime>` 在 `COMMIT` / `LOCAL` 模式及 `empty` 下的格式化。
 - [StatsServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/StatsServiceTest.java)：新增 2 例并补充 1 万条用例断言（共 12 例），覆盖合并提交/二进制排除、0 变更作者保留、未知时间 `empty`、前 10 + “其他”增删行汇总与按提交数排序、明细表展示全部作者并跨全部作者重名消歧。
 - 运行 `.\mvnw.cmd test -Dtest=TimeDisplayTest,StatsServiceTest`：19 个用例全部通过，编译零警告。
+
+---
+
+## 小任务 2：`StatsChartFormat` 辅助方法与 P4 ⑤堆叠条形图、⑥作者明细表
+
+### 完成内容
+1. **文本与排序辅助（[StatsChartFormat.java](../../src/main/java/edu/pbl/gitviz/ui/StatsChartFormat.java)）**
+   - 新增 `formatCommitBarTooltip(AuthorBar)` 与 `formatStackedLinesTooltip(AuthorBar)`：展示提交次数 / `+增 −删（合计）`，对真实作者附带“单击 → 查看其提交列表”提示，“其他”显示合并人数。
+   - 新增 `formatAuthorDetailTooltip(AuthorDetail)`：悬停作者单元格时显示完整 `显示名 <邮箱>`（无邮箱时仅显示名称）。
+   - 新增 `compareAuthorTimeUnknownLast(Optional<AuthorTime>, Optional<AuthorTime>, boolean)`：确保“最近提交”列无论是升序还是降序，时间未知（`empty`）均固定排在末尾。
+2. **⑤ 作者增删行堆叠条形图与 ⑥ 作者明细表（[StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java)、[WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)、[gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css)）**
+   - ⑤ **作者增删行堆叠条形图**：与 ③ 共用前 10 名及合并“其他”分组、按提交数降序展示；绿色为新增行、红色为删除行，末尾标注千分位合计（0 变更作者保留一行并标注 `0`），右上角展示“增加 / 删除”图例；外层包 `ScrollPane` 防止高字号下裁剪。
+   - ⑥ **作者明细表**：展示全部作者的“作者（重名已附邮箱前缀消歧，悬停看完整邮箱）、提交、占比、增加、删除、最近提交（统一走 `TimeDisplay`）”；支持点击任意列头排序（数值列按原始数值排序，最近提交列按时间戳排序且未知时间固定置后，三次点击恢复默认提交数降序）。
+   - 响应式网格由 1×2 扩展为 2×2（宽度 `< 860px` 时自动堆叠为 4×1，不出现水平滚动条）；[WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java) 刷新统计页时透传当前 `TimeDisplay`。
+   - [gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css) 补充 `.stats-legend-*`、`.stats-stacked-*` 与 `.stats-author-table` 样式，全部沿用 `.root` 颜色变量。
+
+### 自动化测试（TDD）
+- [StatsChartFormatTest.java](../../src/test/java/edu/pbl/gitviz/ui/StatsChartFormatTest.java)：新增 2 个用例（共 7 例），覆盖柱状图/堆叠图/明细表悬停提示文案以及 `compareAuthorTimeUnknownLast` 升降序下未知时间始终排在末尾的边界。
+- 运行 `.\mvnw.cmd test -Dtest=StatsChartFormatTest,StatsServiceTest`：19 个用例全部通过，91 个主类与 52 个测试类零警告编译通过。
+
