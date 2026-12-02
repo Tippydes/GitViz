@@ -123,7 +123,7 @@ public final class AnalysisCache {
             VERSION_MISMATCH,
             /** meta.json 里的 repoId 与目录名不同：目录被手工复制过。 */
             REPO_ID_MISMATCH,
-            /** HEAD 与构建时不同：本 ticket 一律全量重建，增量由 #14 加入。 */
+            /** HEAD 与构建时不同：需由服务层进一步用 merge-base --is-ancestor 判定增量还是全量。 */
             HEAD_CHANGED,
             /** 命中，可以直接读 CSV。 */
             HIT
@@ -166,6 +166,33 @@ public final class AnalysisCache {
             commits = List.copyOf(commits);
             if (commits.isEmpty()) {
                 throw new IllegalArgumentException("空仓库不建缓存");
+            }
+        }
+    }
+
+    /**
+     * 一次增量构建的结果，交给 {@link #writeIncremental} 落盘（§2.3.2②、§3.4.6、§3.4.7）。
+     *
+     * <p>调用方已通过 {@code git merge-base --is-ancestor} 确认旧 head 是新 HEAD 的祖先并校验过旧缓存；
+     * 写线程先把 {@code newCommits} 写入临时文件，再逐行复制旧 CSV 的数据行，保持从新到旧顺序。
+     *
+     * @param newCommits   本次新增的提交列表（不可为空，从新到旧）
+     * @param previousMeta 旧缓存的元信息，用于核对旧 CSV 行数并累加总计数
+     */
+    public record IncrementalRequest(String repoId, String headRef, String headHash, String gitVersion,
+                                     List<CommitRecord> newCommits, CacheMeta previousMeta) {
+
+        public IncrementalRequest {
+            String id = CacheMeta.requireCanonicalUuid(repoId);
+            Objects.requireNonNull(headHash, "headHash");
+            Objects.requireNonNull(gitVersion, "gitVersion");
+            newCommits = List.copyOf(newCommits);
+            if (newCommits.isEmpty()) {
+                throw new IllegalArgumentException("增量构建必须至少包含一条新增提交");
+            }
+            Objects.requireNonNull(previousMeta, "previousMeta");
+            if (!previousMeta.repoId().equals(id)) {
+                throw new IllegalArgumentException("previousMeta.repoId 与 repoId 不一致");
             }
         }
     }
@@ -278,6 +305,23 @@ public final class AnalysisCache {
     }
 
     /**
+     * 增量构建的结果写盘（§2.3.2②、§3.4.7）。与全量写入走相同的原子顺序（先删旧 {@code meta.json}，
+     * 两个 CSV 先写新行再逐行复制旧文件的数据行到 {@code .tmp} 并原子替换，最后写新 {@code meta.json}，
+     * {@code buildMode = INCREMENTAL}）。
+     *
+     * @param cancelled 写入与复制过程中轮询的取消标志；取消时删除 {@code .tmp}、不写 {@code meta.json}
+     */
+    public WriteOutcome writeIncremental(IncrementalRequest request, BooleanSupplier cancelled) {
+        Objects.requireNonNull(request, "request");
+        Objects.requireNonNull(cancelled, "cancelled");
+        if (!enabled) {
+            return WriteOutcome.SKIPPED;
+        }
+        return runQueued(() -> writeIncrementalNow(request, cancelled), WriteOutcome.SKIPPED,
+                () -> cancelled.getAsBoolean() ? WriteOutcome.CANCELLED : WriteOutcome.FAILED);
+    }
+
+    /**
      * 删除一个仓库的整个缓存目录（#19"清除全部缓存"、#20 移除仓库时使用）。
      *
      * <p>与写 CSV 排在同一条写线程队列上：并发删除与写入不会互相踩到"删了一半的目录"（§3.6）。
@@ -374,7 +418,45 @@ public final class AnalysisCache {
     // ---------------------------------------------------------------- 写入
 
     private WriteOutcome writeAll(BuildRequest request, BooleanSupplier cancelled) {
+        return writeFiles(
+                request.repoId(),
+                out -> writeCommits(out, request.commits(), cancelled),
+                out -> writeChanges(out, request.commits(), cancelled),
+                () -> new CacheMeta(SCHEMA_VERSION, request.repoId(), request.headRef(),
+                        request.headHash(), request.commits().size(), countFileChanges(request.commits()),
+                        request.gitVersion(), OffsetDateTime.now(clock), CacheMeta.BuildMode.FULL),
+                cancelled);
+    }
+
+    private WriteOutcome writeIncrementalNow(IncrementalRequest request, BooleanSupplier cancelled) {
         Path dir = data.cacheDirectory(CacheMeta.requireCanonicalUuid(request.repoId()));
+        Path commitsFile = dir.resolve(COMMITS_FILE);
+        Path changesFile = dir.resolve(CHANGES_FILE);
+        int totalCommits = Math.addExact(request.previousMeta().commitCount(), request.newCommits().size());
+        int totalChanges = Math.addExact(request.previousMeta().fileChangeCount(),
+                countFileChanges(request.newCommits()));
+        return writeFiles(
+                request.repoId(),
+                out -> writeCommitsIncremental(out, request.newCommits(), commitsFile,
+                        request.previousMeta().commitCount(), cancelled),
+                out -> writeChangesIncremental(out, request.newCommits(), changesFile,
+                        request.previousMeta().fileChangeCount(), cancelled),
+                () -> new CacheMeta(SCHEMA_VERSION, request.repoId(), request.headRef(),
+                        request.headHash(), totalCommits, totalChanges,
+                        request.gitVersion(), OffsetDateTime.now(clock), CacheMeta.BuildMode.INCREMENTAL),
+                cancelled);
+    }
+
+    /**
+     * 全量与增量共用同一套原子写入顺序（§2.3.2②）：先删旧 {@code meta.json} → 写两个 CSV 的 {@code .tmp} →
+     * 原子替换两个 CSV → 最后写新 {@code meta.json}。任意环节取消或异常都清掉 {@code .tmp} 且不留 {@code meta.json}。
+     */
+    private WriteOutcome writeFiles(String repoId,
+                                    AtomicFileWriter.ContentWriter commitsWriter,
+                                    AtomicFileWriter.ContentWriter changesWriter,
+                                    Supplier<CacheMeta> metaSupplier,
+                                    BooleanSupplier cancelled) {
+        Path dir = data.cacheDirectory(CacheMeta.requireCanonicalUuid(repoId));
         Path metaFile = dir.resolve(META_FILE);
         Path commitsFile = dir.resolve(COMMITS_FILE);
         Path changesFile = dir.resolve(CHANGES_FILE);
@@ -382,12 +464,10 @@ public final class AnalysisCache {
             Files.createDirectories(dir);
             // 第一步：先让旧缓存作废。此后任何时刻中断，读到的都是"没有 meta"→ 下次全量重建
             Files.deleteIfExists(metaFile);
-            Path commitsTemp = writer.writeTemp(commitsFile,
-                    out -> writeCommits(out, request.commits(), cancelled));
+            Path commitsTemp = writer.writeTemp(commitsFile, commitsWriter);
             Path changesTemp;
             try {
-                changesTemp = writer.writeTemp(changesFile,
-                        out -> writeChanges(out, request.commits(), cancelled));
+                changesTemp = writer.writeTemp(changesFile, changesWriter);
             } catch (IOException | RuntimeException e) {
                 AtomicFileWriter.deleteQuietly(commitsTemp);
                 throw e;
@@ -399,9 +479,7 @@ public final class AnalysisCache {
             // 最后写 meta.json：它一出现，缓存就是完整的。写之前再查一次取消，
             // 否则"CSV 已就位、meta 也写了"就说明取消被吞掉了（§2.3.2 取消、§3.7 表 18）
             checkCancelled(cancelled);
-            CacheMeta meta = new CacheMeta(SCHEMA_VERSION, request.repoId(), request.headRef(),
-                    request.headHash(), request.commits().size(), countFileChanges(request.commits()),
-                    request.gitVersion(), OffsetDateTime.now(clock), CacheMeta.BuildMode.FULL);
+            CacheMeta meta = metaSupplier.get();
             writer.writeStreaming(metaFile, out -> out.write(meta.toJson()));
             return WriteOutcome.WRITTEN;
         } catch (WriteCancelled cancelledWrite) {
@@ -423,14 +501,24 @@ public final class AnalysisCache {
     /** 提交说明、作者名等按 §3.4.7 截断；按字符数算，一个汉字算一个字符。 */
     private static void writeCommits(Writer out, List<CommitRecord> commits, BooleanSupplier cancelled)
             throws IOException {
+        writeCsv(out, COMMIT_COLUMNS, printer -> printCommits(printer, commits, cancelled));
+    }
+
+    /** 增量写 commits.csv：先写新增行，再逐行复制旧文件的数据行（§3.4.7）。 */
+    private static void writeCommitsIncremental(Writer out, List<CommitRecord> newCommits, Path oldFile,
+                                                int expectedOldRows, BooleanSupplier cancelled) throws IOException {
         writeCsv(out, COMMIT_COLUMNS, printer -> {
-            for (CommitRecord commit : commits) {
-                if (cancelled.getAsBoolean()) {
-                    throw new WriteCancelled();
-                }
-                printer.printRecord(commitValues(commit));
-            }
+            printCommits(printer, newCommits, cancelled);
+            copyOldCsvRows(printer, oldFile, COMMIT_COLUMNS, expectedOldRows, cancelled);
         });
+    }
+
+    private static void printCommits(CSVPrinter printer, List<CommitRecord> commits, BooleanSupplier cancelled)
+            throws IOException {
+        for (CommitRecord commit : commits) {
+            checkCancelled(cancelled);
+            printer.printRecord(commitValues(commit));
+        }
     }
 
     private static List<Object> commitValues(CommitRecord commit) {
@@ -457,23 +545,64 @@ public final class AnalysisCache {
 
     private static void writeChanges(Writer out, List<CommitRecord> commits, BooleanSupplier cancelled)
             throws IOException {
+        writeCsv(out, CHANGE_COLUMNS, printer -> printChanges(printer, commits, cancelled));
+    }
+
+    /** 增量写 file_changes.csv：先写新增行，再逐行复制旧文件的数据行（§3.4.7、§3.4.8）。 */
+    private static void writeChangesIncremental(Writer out, List<CommitRecord> newCommits, Path oldFile,
+                                                int expectedOldRows, BooleanSupplier cancelled) throws IOException {
         writeCsv(out, CHANGE_COLUMNS, printer -> {
-            for (CommitRecord commit : commits) {
-                for (FileChange change : commit.fileChanges()) {
-                    if (cancelled.getAsBoolean()) {
-                        throw new WriteCancelled();
-                    }
-                    printer.printRecord(List.of(
-                            commit.hash(),
-                            truncate(change.path(), MAX_PATH),
-                            change.oldPath() == null ? "" : truncate(change.oldPath(), MAX_PATH),
-                            change.changeType().name(),
-                            change.additions(),
-                            change.deletions(),
-                            change.binary()));
-                }
-            }
+            printChanges(printer, newCommits, cancelled);
+            copyOldCsvRows(printer, oldFile, CHANGE_COLUMNS, expectedOldRows, cancelled);
         });
+    }
+
+    private static void printChanges(CSVPrinter printer, List<CommitRecord> commits, BooleanSupplier cancelled)
+            throws IOException {
+        for (CommitRecord commit : commits) {
+            for (FileChange change : commit.fileChanges()) {
+                checkCancelled(cancelled);
+                printer.printRecord(List.of(
+                        commit.hash(),
+                        truncate(change.path(), MAX_PATH),
+                        change.oldPath() == null ? "" : truncate(change.oldPath(), MAX_PATH),
+                        change.changeType().name(),
+                        change.additions(),
+                        change.deletions(),
+                        change.binary()));
+            }
+        }
+    }
+
+    /**
+     * 逐行流式复制旧 CSV 的数据行并核对表头、列数与行数。旧文件在本方法返回前关闭，
+     * 避免 Windows 上随后原子替换时出现文件句柄占用。
+     */
+    private static void copyOldCsvRows(CSVPrinter printer, Path oldFile, List<String> columns,
+                                       int expectedRows, BooleanSupplier cancelled) throws IOException {
+        int copied = 0;
+        try (Reader reader = readerWithoutBom(oldFile);
+             CSVParser parser = CSVParser.parse(reader, READ_FORMAT)) {
+            List<String> header = parser.getHeaderNames();
+            if (!header.equals(columns)) {
+                throw new IOException(oldFile.getFileName() + " 的表头与约定不符：" + header);
+            }
+            for (CSVRecord row : parser) {
+                checkCancelled(cancelled);
+                if (row.size() != columns.size()) {
+                    throw new IOException(oldFile.getFileName() + " 第 " + (copied + 2)
+                            + " 行有 " + row.size() + " 列，应为 " + columns.size() + " 列");
+                }
+                printer.printRecord(row);
+                copied++;
+            }
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+        if (copied != expectedRows) {
+            throw new IOException(oldFile.getFileName() + " 有 " + copied
+                    + " 行，旧 meta.json 记录的是 " + expectedRows + " 行");
+        }
     }
 
     /** 两个 CSV 的骨架完全一样：BOM、表头、若干行、flush（不能 close，见 {@link AtomicFileWriter}）。 */

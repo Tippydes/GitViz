@@ -22,3 +22,17 @@
 ### 自动化测试（TDD）
 - **[GitServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/git/GitServiceTest.java)**：新增 5 个用例（共 23 例），覆盖直接/间接祖先及自身判定、反向及分叉分支判定、旧提交哈希不存在时返回 `false`、非 Git 目录仍抛出 `NON_ZERO_EXIT`、非法 revision 拒绝与取消传播。
 - 运行 `.\mvnw.cmd test -Dtest=GitServiceTest`：**Tests run: 23, Failures: 0, Errors: 0, Skipped: 0**。
+
+---
+
+## 小任务 2：持久化层增量写入 `AnalysisCache.writeIncremental`
+
+### 完成内容
+1. **[AnalysisCache.java](../../src/main/java/edu/pbl/gitviz/persistence/AnalysisCache.java)** & **[CacheMeta.java](../../src/main/java/edu/pbl/gitviz/persistence/CacheMeta.java)**
+   - 新增不可变请求 `AnalysisCache.IncrementalRequest(repoId, headRef, headHash, gitVersion, newCommits, previousMeta)`，构造时校验规范 UUID、非空 `newCommits` 以及 `previousMeta.repoId` 一致性。
+   - 新增 `writeIncremental(IncrementalRequest, BooleanSupplier)`，经单线程 `PersistenceExecutor` 排队执行，与全量 `write` 共用 `writeFiles(...)` 原子协议：先删旧 `meta.json` → 两个 CSV 先写新行到 `.tmp` 再通过 `CSVParser` 流式逐行复制旧 CSV 数据行并核对表头/列数/行数 → 原子替换两个 CSV → 最后写新 `meta.json`（`buildMode = INCREMENTAL`，`commitCount` 与 `fileChangeCount` 累加上新计数）。
+   - 流式复制在写入每条旧行前均检查取消标志；旧文件句柄在 `writeTemp` 内关闭后再执行原子替换，避免 Windows 文件占用；取消或旧 CSV 损坏/缺行时清理所有 `.tmp` 且不保留 `meta.json`。
+
+### 自动化测试（TDD）
+- **[AnalysisCacheTest.java](../../src/test/java/edu/pbl/gitviz/persistence/AnalysisCacheTest.java)**：新增 4 个用例（共 31 例），覆盖增量写入保持“新在前、旧在后”顺序且与全量构建 CSV 逐字节一致（含 BOM/CRLF/特殊字符/未知时间）、复制旧行阶段取消不留 `meta.json` 与 `.tmp`、旧 CSV 篡改/缺行安全失败、禁用/只读跳过及参数校验。
+- 运行 `.\mvnw.cmd test -Dtest=AnalysisCacheTest`：**Tests run: 31, Failures: 0, Errors: 0, Skipped: 0**。

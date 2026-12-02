@@ -403,6 +403,135 @@ class AnalysisCacheTest {
         assertThrows(IllegalArgumentException.class, () -> request(List.of()));
     }
 
+    @Test
+    void incrementalWritePrependsNewRowsBeforeOldRowsAndMatchesFullBuild() throws IOException {
+        List<CommitRecord> oldCommits = List.of(
+                commit("2".repeat(40), "旧提交二", change("old/b.txt", ChangeType.M, 2, 1)),
+                commit("1".repeat(40), "旧提交一, \"带引号\"", change("old/a.txt", ChangeType.A, 1, 0)));
+        assertEquals(AnalysisCache.WriteOutcome.WRITTEN, cache.write(request(oldCommits), () -> false));
+        CacheMeta oldMeta = cache.inspect(repoId, HEAD).meta();
+
+        String newHead = "4".repeat(40);
+        List<CommitRecord> newCommits = List.of(
+                commit("4".repeat(40), "新增二 🎉", change("src/中文/新.java", ChangeType.R, 5, 2)),
+                new CommitRecord("3".repeat(40), List.of("2".repeat(40)), "李同学", "li@example.com",
+                        Optional.empty(), "新增一（时间未知）",
+                        List.of(new FileChange("assets/img.png", null, ChangeType.A, 0, 0, true))));
+
+        AnalysisCache.WriteOutcome outcome = cache.writeIncremental(
+                new AnalysisCache.IncrementalRequest(repoId, "refs/heads/feature", newHead, "2.45.2",
+                        newCommits, oldMeta),
+                () -> false);
+
+        assertEquals(AnalysisCache.WriteOutcome.WRITTEN, outcome);
+        AnalysisCache.Lookup lookup = cache.inspect(repoId, newHead);
+        assertEquals(AnalysisCache.Lookup.Kind.HIT, lookup.kind());
+        assertEquals(CacheMeta.BuildMode.INCREMENTAL, lookup.meta().buildMode());
+        assertEquals("refs/heads/feature", lookup.meta().headRef());
+        assertEquals(newHead, lookup.meta().headHash());
+        assertEquals(4, lookup.meta().commitCount());
+        assertEquals(4, lookup.meta().fileChangeCount());
+        assertEquals("2.45.2", lookup.meta().gitVersion());
+
+        List<CommitRecord> expected = List.of(
+                newCommits.get(0), newCommits.get(1), oldCommits.get(0), oldCommits.get(1));
+        assertEquals(expected, readAll(), "增量写入后顺序应保持从新到旧：新提交在前、旧提交在后");
+
+        // 两个 CSV 都必须保持 UTF-8 BOM + CRLF，且内容与全量构建完全一致
+        byte[] incCommitsBytes = Files.readAllBytes(data.cacheDirectory(repoId).resolve(AnalysisCache.COMMITS_FILE));
+        byte[] incChangesBytes = Files.readAllBytes(data.cacheDirectory(repoId).resolve(AnalysisCache.CHANGES_FILE));
+        for (byte[] bytes : List.of(incCommitsBytes, incChangesBytes)) {
+            assertEquals((byte) 0xEF, bytes[0]);
+            assertEquals((byte) 0xBB, bytes[1]);
+            assertEquals((byte) 0xBF, bytes[2]);
+            assertTrue(new String(bytes, StandardCharsets.UTF_8).contains("\r\n"));
+        }
+
+        String fullRepoId = UUID.randomUUID().toString();
+        assertEquals(AnalysisCache.WriteOutcome.WRITTEN, cache.write(
+                new AnalysisCache.BuildRequest(fullRepoId, "refs/heads/feature", newHead, "2.45.2", expected),
+                () -> false));
+        assertEquals(Files.readString(data.cacheDirectory(fullRepoId).resolve(AnalysisCache.COMMITS_FILE),
+                        StandardCharsets.UTF_8),
+                new String(incCommitsBytes, StandardCharsets.UTF_8));
+        assertEquals(Files.readString(data.cacheDirectory(fullRepoId).resolve(AnalysisCache.CHANGES_FILE),
+                        StandardCharsets.UTF_8),
+                new String(incChangesBytes, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void cancellingDuringIncrementalWriteDeletesOldMetaAndLeavesNoTempFiles() throws IOException {
+        cache.write(request(twoCommits()), () -> false);
+        CacheMeta oldMeta = cache.inspect(repoId, HEAD).meta();
+        String newHead = "9".repeat(40);
+        List<CommitRecord> newCommits = List.of(
+                commit(newHead, "新增一条", change("new.txt", ChangeType.A, 1, 0)));
+
+        // 写完新增 1 条后、复制旧 CSV 数据行时触发取消
+        AtomicInteger polls = new AtomicInteger();
+        AnalysisCache.WriteOutcome outcome = cache.writeIncremental(
+                new AnalysisCache.IncrementalRequest(repoId, "refs/heads/main", newHead, "2.45.1",
+                        newCommits, oldMeta),
+                () -> polls.incrementAndGet() > 2);
+
+        assertEquals(AnalysisCache.WriteOutcome.CANCELLED, outcome);
+        Path dir = data.cacheDirectory(repoId);
+        assertFalse(Files.exists(dir.resolve(AnalysisCache.META_FILE)), "增量写入被取消时旧 meta 也已作废");
+        try (var files = Files.list(dir)) {
+            assertEquals(List.of(), files.map(path -> path.getFileName().toString())
+                    .filter(name -> name.endsWith(DataDirectory.TEMP_SUFFIX)).toList(), "残留的 .tmp 要删掉");
+        }
+    }
+
+    @Test
+    void incrementalWriteFailsCleanlyWhenOldCsvIsTamperedOrMissing() throws IOException {
+        cache.write(request(twoCommits()), () -> false);
+        CacheMeta oldMeta = cache.inspect(repoId, HEAD).meta();
+        // 旧 commits.csv 少了一行，行数与 oldMeta 不符
+        removeLastDataRow(data.cacheDirectory(repoId).resolve(AnalysisCache.COMMITS_FILE));
+
+        String newHead = "9".repeat(40);
+        AnalysisCache.WriteOutcome outcome = cache.writeIncremental(
+                new AnalysisCache.IncrementalRequest(repoId, "refs/heads/main", newHead, "2.45.1",
+                        List.of(commit(newHead, "新增", change("new.txt", ChangeType.A, 1, 0))), oldMeta),
+                () -> false);
+
+        assertEquals(AnalysisCache.WriteOutcome.FAILED, outcome);
+        Path dir = data.cacheDirectory(repoId);
+        assertFalse(Files.exists(dir.resolve(AnalysisCache.META_FILE)), "失败后不能留下旧 meta");
+        try (var files = Files.list(dir)) {
+            assertEquals(List.of(), files.map(path -> path.getFileName().toString())
+                    .filter(name -> name.endsWith(DataDirectory.TEMP_SUFFIX)).toList());
+        }
+    }
+
+    @Test
+    void incrementalWriteRespectsDisabledReadOnlyAndRequestValidation() {
+        cache.write(request(twoCommits()), () -> false);
+        CacheMeta oldMeta = cache.inspect(repoId, HEAD).meta();
+        String newHead = "9".repeat(40);
+        List<CommitRecord> one = List.of(commit(newHead, "新增", change("n.txt", ChangeType.A, 1, 0)));
+
+        assertThrows(IllegalArgumentException.class, () -> new AnalysisCache.IncrementalRequest(
+                repoId, "refs/heads/main", newHead, "2.45.1", List.of(), oldMeta));
+        assertThrows(IllegalArgumentException.class, () -> new AnalysisCache.IncrementalRequest(
+                UUID.randomUUID().toString(), "refs/heads/main", newHead, "2.45.1", one, oldMeta));
+
+        AnalysisCache.IncrementalRequest req = new AnalysisCache.IncrementalRequest(
+                repoId, "refs/heads/main", newHead, "2.45.1", one, oldMeta);
+
+        cache.setEnabled(false);
+        assertEquals(AnalysisCache.WriteOutcome.SKIPPED, cache.writeIncremental(req, () -> false));
+        cache.setEnabled(true);
+        assertTrue(Files.exists(data.cacheDirectory(repoId).resolve(AnalysisCache.META_FILE)),
+                "禁用时跳过写入，不应删除现有文件");
+
+        AnalysisCache readOnly = new AnalysisCache(data, CLOCK, null);
+        assertEquals(AnalysisCache.WriteOutcome.SKIPPED, readOnly.writeIncremental(req, () -> false));
+        assertTrue(Files.exists(data.cacheDirectory(repoId).resolve(AnalysisCache.META_FILE)),
+                "只读模式跳过写入，不应修改磁盘");
+    }
+
     // ---------------------------------------------------------------- 辅助
 
     private AnalysisCache.BuildRequest request(List<CommitRecord> commits) {
