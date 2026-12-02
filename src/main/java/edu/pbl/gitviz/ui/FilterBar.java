@@ -1,13 +1,17 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.FilterPreset;
 import edu.pbl.gitviz.service.Authors;
 import edu.pbl.gitviz.service.DateRange;
 import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.FilterState;
 import javafx.animation.PauseTransition;
+import javafx.application.Platform;
+import javafx.beans.InvalidationListener;
 import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
+import javafx.event.Event;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -16,12 +20,19 @@ import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 import javafx.util.StringConverter;
 
@@ -30,23 +41,29 @@ import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * P3 的筛选栏（§2.2.2 ③）：作者（多选）、时间范围、起止日期、"包含合并提交"、关键词与"重置"。
+ * P3 的筛选栏（§2.2.2 ③）：作者（多选）、时间范围、起止日期、"包含合并提交"、关键词、"重置"、
+ * 筛选方案下拉框与"保存方案…"按钮。
  *
  * <p>本类只负责把控件与 {@link FilterState} 双向对齐，筛选规则全部在服务层
- * （{@link edu.pbl.gitviz.service.CommitFilter}），界面不做判断，P4 之后复用同一个状态也不会出现两套规则。
+ * （{@link edu.pbl.gitviz.service.CommitFilter}），界面不做判断，P4 复用同一个状态也不会出现两套规则。
  *
  * <p>关键词输入后延迟 300 毫秒生效，避免每敲一个字就重排一次列表；其余条件修改后立即生效。
  */
-public final class FilterBar extends HBox {
+public final class FilterBar extends VBox {
 
     /** 关键词的防抖时间（§2.2.2 ③）。 */
     static final Duration KEYWORD_DELAY = Duration.millis(300);
 
     private final FilterState state;
     private final Supplier<LocalDate> today;
+    private final Runnable onSavePreset;
+    private final Consumer<FilterPreset> onApplyPreset;
+    private final Consumer<FilterPreset> onDeletePreset;
+
     private final MenuButton authorsButton = new MenuButton();
     private final Label dateSeparator = new Label("~");
     private final ComboBox<DateRange> rangeBox = new ComboBox<>();
@@ -56,31 +73,61 @@ public final class FilterBar extends HBox {
     private final TextField keywordField = new TextField();
     private final PauseTransition keywordDelay = new PauseTransition(KEYWORD_DELAY);
 
+    private final PresetDropdownState presetState = new PresetDropdownState();
+    private final ComboBox<FilterPreset> presetBox = new ComboBox<>();
+    private final ListCell<FilterPreset> presetButtonCell = createButtonCell();
+    private final Button savePresetButton = new Button("保存方案…");
+
     private List<Authors.Summary> authors = List.of();
     /** 程序化修改控件时置位，避免把"同步"误当成"用户操作"再写回状态。 */
     private boolean syncing;
+    /** 程序化切换方案下拉框时置位，避免重复触发应用逻辑。 */
+    private boolean syncingPresets;
+    /** 正在应用方案或整体重置：期间对 {@link FilterState} 的修改不记为"（已修改）"。 */
+    private boolean applyingPreset;
 
-    public FilterBar(FilterState state, Supplier<LocalDate> today) {
+    public FilterBar(FilterState state, Supplier<LocalDate> today,
+                     Runnable onSavePreset, Consumer<FilterPreset> onApplyPreset,
+                     Consumer<FilterPreset> onDeletePreset) {
         this.state = Objects.requireNonNull(state, "state");
         this.today = Objects.requireNonNull(today, "today");
+        this.onSavePreset = Objects.requireNonNull(onSavePreset, "onSavePreset");
+        this.onApplyPreset = Objects.requireNonNull(onApplyPreset, "onApplyPreset");
+        this.onDeletePreset = Objects.requireNonNull(onDeletePreset, "onDeletePreset");
+
         getStyleClass().add("filter-bar");
-        setSpacing(10);
-        setAlignment(Pos.CENTER_LEFT);
+        setSpacing(8);
         setPadding(new Insets(10, 12, 10, 12));
 
         configureAuthors();
         configureDateRange();
         configureKeyword();
         Button resetButton = createResetButton();
+        configurePresets();
 
+        Label authorLabel = filterLabel("作者");
+        Label timeLabel = filterLabel("时间");
+        HBox row1 = new HBox(8, authorLabel, authorsButton, timeLabel, rangeBox,
+                startPicker, dateSeparator, endPicker, mergesBox);
+        row1.setAlignment(Pos.CENTER_LEFT);
+
+        Label keywordLabel = filterLabel("关键词");
+        Label presetLabel = filterLabel("筛选方案");
+        Region row2Spacer = new Region();
+        row2Spacer.setMinWidth(12);
         HBox.setHgrow(keywordField, Priority.ALWAYS);
-        getChildren().addAll(authorsButton, rangeBox, startPicker, dateSeparator, endPicker, mergesBox,
-                keywordField, resetButton);
+        HBox.setHgrow(row2Spacer, Priority.SOMETIMES);
+        HBox row2 = new HBox(8, keywordLabel, keywordField, resetButton,
+                row2Spacer, presetLabel, presetBox, savePresetButton);
+        row2.setAlignment(Pos.CENTER_LEFT);
+
+        getChildren().addAll(row1, row2);
 
         listenToState();
         // 状态可能在界面创建之前就有值（例如复用筛选栏或从"重置"恢复），先整体对齐一次
         syncFromState();
         updateAuthorsButtonText();
+        refreshPresetButtonCellText();
     }
 
     /** 打开仓库后传入作者列表：每位作者后面显示其提交数（§2.2.2 ③）。 */
@@ -109,10 +156,70 @@ public final class FilterBar extends HBox {
         updateAuthorsButtonText();
     }
 
+    /** 刷新筛选方案下拉列表与默认方案 ★ 标记；若当前激活方案仍在列表中则保持选中状态。 */
+    public void setPresets(List<FilterPreset> presets, String defaultPresetId) {
+        Objects.requireNonNull(presets, "presets");
+        syncingPresets = true;
+        try {
+            presetState.syncPresets(presets, defaultPresetId);
+            presetBox.getItems().setAll(presets);
+            presetBox.setValue(presetState.activePreset());
+            presetBox.setDisable(presets.isEmpty());
+        } finally {
+            syncingPresets = false;
+        }
+        refreshPresetButtonCellText();
+    }
+
+    /** 程序化应用一个方案（如打开仓库时自动应用默认方案 T03）：写入状态但不标记"（已修改）"。 */
+    public void applyPreset(FilterPreset preset) {
+        applySelectedPreset(preset);
+    }
+
+    /** P10 保存或覆盖成功后，直接选中新方案并清除"（已修改）"标记（T17）。 */
+    public void selectSavedPreset(FilterPreset preset, List<FilterPreset> allPresets, String defaultPresetId) {
+        Objects.requireNonNull(preset, "preset");
+        syncingPresets = true;
+        try {
+            presetState.selectPreset(preset);
+            presetState.setDefaultPresetId(defaultPresetId);
+            presetBox.getItems().setAll(allPresets);
+            presetBox.setValue(preset);
+            presetBox.setDisable(allPresets.isEmpty());
+        } finally {
+            syncingPresets = false;
+        }
+        refreshPresetButtonCellText();
+    }
+
+    /** 清空方案选中态，回到"(未选择)"。 */
+    public void clearPresetSelection() {
+        syncingPresets = true;
+        try {
+            presetState.clearSelection();
+            presetBox.getSelectionModel().clearSelection();
+            presetBox.setValue(null);
+        } finally {
+            syncingPresets = false;
+        }
+        refreshPresetButtonCellText();
+    }
+
+    /** 当前激活的方案（可能处于已修改态），无方案选中时为 null。 */
+    public FilterPreset activePreset() {
+        return presetState.activePreset();
+    }
+
     /** Ctrl+F：把光标移到关键词框（§2.2.2 ③）。 */
     public void focusKeyword() {
         keywordField.requestFocus();
         keywordField.selectAll();
+    }
+
+    private static Label filterLabel(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("filter-label");
+        return label;
     }
 
     private void configureAuthors() {
@@ -184,7 +291,7 @@ public final class FilterBar extends HBox {
 
     private void configureKeyword() {
         keywordField.setPromptText("搜索提交说明或 4 位以上哈希前缀（Ctrl+F）");
-        keywordField.setPrefWidth(260);
+        keywordField.setPrefWidth(240);
         keywordField.textProperty().addListener((observable, previous, current) -> {
             if (!syncing) {
                 keywordDelay.playFromStart();
@@ -212,6 +319,77 @@ public final class FilterBar extends HBox {
         return resetButton;
     }
 
+    private void configurePresets() {
+        presetBox.setPrefWidth(190);
+        presetBox.getStyleClass().add("preset-selector");
+        presetBox.setTooltip(UiSupport.tooltip("选择并应用已保存的筛选方案；默认方案标有 ★，每项右侧 × 可删除"));
+        presetBox.setButtonCell(presetButtonCell);
+        presetBox.setCellFactory(listView -> new PresetListCell());
+        presetBox.setDisable(true);
+        presetBox.valueProperty().addListener((observable, previous, current) -> {
+            if (syncingPresets || current == null) {
+                return;
+            }
+            applySelectedPreset(current);
+        });
+        // 在"方案A（已修改）"状态下展开下拉框并用键盘 Enter 再次确认同一项时，value 不变也要重新应用
+        presetBox.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ENTER && presetBox.isShowing()) {
+                FilterPreset selected = presetBox.getValue();
+                if (selected != null && selected.equals(presetState.activePreset()) && presetState.isModified()) {
+                    applySelectedPreset(selected);
+                    presetBox.hide();
+                    event.consume();
+                }
+            }
+        });
+
+        savePresetButton.setTooltip(UiSupport.tooltip("将当前筛选条件保存为筛选方案（条件为\"全部\"时不可用）"));
+        savePresetButton.setOnAction(event -> onSavePreset.run());
+        // 维持关键词 300 ms 防抖：从"全部"状态输入关键词未满 300 ms 时，FilterState 仍为全部，按钮保持禁用
+        savePresetButton.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> state.isDefault(today.get()),
+                state.dependencies()));
+    }
+
+    private ListCell<FilterPreset> createButtonCell() {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(FilterPreset item, boolean empty) {
+                super.updateItem(item, empty);
+                refreshPresetButtonCellText();
+            }
+        };
+    }
+
+    private void applySelectedPreset(FilterPreset preset) {
+        if (preset == null) {
+            return;
+        }
+        applyingPreset = true;
+        try {
+            presetState.selectPreset(preset);
+            syncingPresets = true;
+            try {
+                presetBox.setValue(preset);
+            } finally {
+                syncingPresets = false;
+            }
+            onApplyPreset.accept(preset);
+        } finally {
+            applyingPreset = false;
+        }
+        refreshPresetButtonCellText();
+    }
+
+    private void refreshPresetButtonCellText() {
+        presetButtonCell.setText(presetState.buttonText());
+        presetButtonCell.getStyleClass().remove("muted");
+        if (presetState.activePreset() == null) {
+            presetButtonCell.getStyleClass().add("muted");
+        }
+    }
+
     /** 状态的全部可观察属性，再加上关键词输入框里的文字（未生效的输入也算"有改动"）。 */
     private Observable[] stateDependenciesWithKeywordField() {
         Observable[] stateDependencies = state.dependencies();
@@ -236,7 +414,21 @@ public final class FilterBar extends HBox {
      */
     void resetFilters() {
         discardPendingKeyword();
-        state.reset();
+        applyingPreset = true;
+        try {
+            syncingPresets = true;
+            try {
+                presetState.clearSelection();
+                presetBox.getSelectionModel().clearSelection();
+                presetBox.setValue(null);
+            } finally {
+                syncingPresets = false;
+            }
+            state.reset();
+        } finally {
+            applyingPreset = false;
+        }
+        refreshPresetButtonCellText();
     }
 
     /** 重新换算只读日期（跨天后按 F5 刷新时调用，§2.2.2 ③）。 */
@@ -271,6 +463,16 @@ public final class FilterBar extends HBox {
                 state.includeMergesProperty().set(current);
             }
         });
+
+        InvalidationListener markModifiedListener = observable -> {
+            if (!applyingPreset) {
+                presetState.markModifiedIfActive();
+                refreshPresetButtonCellText();
+            }
+        };
+        for (Observable dependency : state.dependencies()) {
+            dependency.addListener(markModifiedListener);
+        }
     }
 
     /**
@@ -335,6 +537,59 @@ public final class FilterBar extends HBox {
             change.run();
         } finally {
             syncing = false;
+        }
+    }
+
+    /** 下拉列表中的每一项：方案名称（默认加 ★）与右侧删除按钮，点击已选中的"（已修改）"项也能重新应用。 */
+    private final class PresetListCell extends ListCell<FilterPreset> {
+
+        private final Label nameLabel = new Label();
+        private final Button deleteButton = new Button("×");
+        private final HBox row = new HBox(8, nameLabel, deleteButton);
+
+        PresetListCell() {
+            nameLabel.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(nameLabel, Priority.ALWAYS);
+            deleteButton.getStyleClass().add("preset-delete-button");
+            deleteButton.setTooltip(UiSupport.tooltip("删除此筛选方案"));
+            deleteButton.setFocusTraversable(false);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("preset-row");
+
+            // 拦截鼠标事件，防止点删除按钮时连带选中或应用该方案
+            deleteButton.addEventFilter(MouseEvent.MOUSE_PRESSED, Event::consume);
+            deleteButton.addEventFilter(MouseEvent.MOUSE_CLICKED, Event::consume);
+            deleteButton.addEventFilter(MouseEvent.MOUSE_RELEASED, event -> {
+                event.consume();
+                FilterPreset item = getItem();
+                if (item != null) {
+                    presetBox.hide();
+                    Platform.runLater(() -> onDeletePreset.accept(item));
+                }
+            });
+
+            // 处于"方案A（已修改）"时再次点击"方案A"：valueProperty 不变，需在这里显式重新应用
+            addEventHandler(MouseEvent.MOUSE_CLICKED, event -> {
+                if (event.getButton() == MouseButton.PRIMARY && !isEmpty() && getItem() != null) {
+                    FilterPreset clicked = getItem();
+                    if (clicked.equals(presetState.activePreset()) && presetState.isModified()) {
+                        applySelectedPreset(clicked);
+                    }
+                }
+            });
+        }
+
+        @Override
+        protected void updateItem(FilterPreset preset, boolean empty) {
+            super.updateItem(preset, empty);
+            if (empty || preset == null) {
+                setText(null);
+                setGraphic(null);
+            } else {
+                setText(null);
+                nameLabel.setText(presetState.itemText(preset));
+                setGraphic(row);
+            }
         }
     }
 

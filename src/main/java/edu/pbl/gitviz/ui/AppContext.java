@@ -4,6 +4,7 @@ import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.service.AppAlreadyRunningException;
 import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.DiffService;
+import edu.pbl.gitviz.service.FilterPresetService;
 import edu.pbl.gitviz.service.PersistenceService;
 import edu.pbl.gitviz.service.RepositoryLoader;
 import edu.pbl.gitviz.service.RepositoryRegistry;
@@ -34,6 +35,7 @@ public final class AppContext {
     private final RepositoryRegistry registry;
     private final SettingsService settingsService;
     private final BookmarkService bookmarkService;
+    private final FilterPresetService filterPresetService;
     private final DiffService diffService;
     private final ObjectProperty<AppSettings> settings;
     private final ObjectProperty<TimeDisplay> timeDisplay;
@@ -45,12 +47,13 @@ public final class AppContext {
 
     private AppContext(GitService gitService, PersistenceService persistence,
                        RepositoryRegistry registry, SettingsService settingsService,
-                       BookmarkService bookmarkService) {
+                       BookmarkService bookmarkService, FilterPresetService filterPresetService) {
         this.gitService = Objects.requireNonNull(gitService, "gitService");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
         this.registry = Objects.requireNonNull(registry, "registry");
         this.settingsService = Objects.requireNonNull(settingsService, "settingsService");
         this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
+        this.filterPresetService = Objects.requireNonNull(filterPresetService, "filterPresetService");
         this.repositoryLoader = registry.newLoader(gitService);
         this.diffService = new DiffService(() -> this.gitService);
 
@@ -77,7 +80,9 @@ public final class AppContext {
             GitService gitService = newGitService(settingsService.settings());
             RepositoryRegistry registry = RepositoryRegistry.open(persistence);
             BookmarkService bookmarkService = BookmarkService.open(persistence, registry);
-            return new AppContext(gitService, persistence, registry, settingsService, bookmarkService);
+            FilterPresetService filterPresetService = FilterPresetService.open(persistence, registry);
+            return new AppContext(gitService, persistence, registry, settingsService,
+                    bookmarkService, filterPresetService);
         } catch (RuntimeException e) {
             persistence.close();
             throw e;
@@ -140,6 +145,10 @@ public final class AppContext {
 
     public BookmarkService bookmarkService() {
         return bookmarkService;
+    }
+
+    public FilterPresetService filterPresetService() {
+        return filterPresetService;
     }
 
     public RepositoryLoader repositoryLoader() {

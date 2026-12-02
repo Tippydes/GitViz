@@ -90,7 +90,7 @@ public final class MainWindow {
                 this::openGeneralSettings, this::openGitSettings);
         this.workspaceView = new WorkspaceView(
                 context.timeDisplayProperty(), context.diffService(), context.bookmarkService(),
-                context.backgroundExecutor(),
+                context.filterPresetService(), context.backgroundExecutor(),
                 this::goHome, this::refresh, this::switchRepository, this::openOther,
                 this::openGeneralSettings);
         this.noticeBoard = new PersistenceNoticeBoard(java.util.List.of());

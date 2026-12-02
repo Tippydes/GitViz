@@ -84,3 +84,25 @@
 ### 测试
 - `SavePresetStateTest`（4 例）：重名覆盖与改名复位、20 个上限拦截新增与放行覆盖、自定义缺日期与只读模式拦截、相对时间标注摘要生成。
 - 单测命令：`.\mvnw.cmd -o "-Dtest=SavePresetStateTest" test`，4 例通过。
+
+---
+
+## 小任务 5：P3 筛选栏、工作区接线与自动应用默认方案
+
+### 完成内容
+1. **`AppContext` & `MainWindow`**：启动时创建 `FilterPresetService` 并传入 `WorkspaceView`。
+2. **`PresetDropdownState`**：维护筛选方案下拉框选中态、默认方案 `★` 星号前缀、“（已修改）”状态流转与缺失作者邮箱状态栏提示文案。
+3. **`FilterBar`**：
+   - 按原型图（图 3）改为两行布局：第一行放作者、时间范围、起止日期、包含合并提交；第二行放关键词、重置与右侧“筛选方案”下拉框 + “保存方案…”按钮；
+   - “保存方案…”绑定 `state.isDefault(today)`，在条件为“全部”（含关键词 300 ms 防抖未到期前）时保持禁用（T16）；
+   - 下拉框每项右侧提供 `×` 删除按钮（拦截鼠标事件，不误选中方案），处于“方案A（已修改）”时再次选中同一方案会重新应用并消除“（已修改）”；点击“重置”回到 `(未选择)`。
+4. **`HistoryView` & `WorkspaceView`**：
+   - 打开非空仓库时（`resetFilters == true && session.hasCommits()`）自动应用默认方案（T03），空仓库跳过；F5 刷新保留当前筛选条件与方案状态（T22）；
+   - P10 保存/覆盖后选中新方案并刷新下拉列表（T17）；
+   - 下拉框删除方案经 P9 确认（只读模式提示并阻止），删除当前激活方案时连同 `FilterState` 重置为“全部”；
+   - 应用方案若存在仓库中已没有的作者邮箱，忽略该作者并在状态栏提示。
+5. **样式（`gitviz.css`）**：补充 `.filter-label`、`.preset-row`、`.preset-delete-button` 样式。
+
+### 测试
+- `PresetDropdownStateTest`（3 例）：`(未选择)` / 默认 `★` / `（已修改）` / 再次选中消除 / 重置状态流转、`syncPresets` 仅在激活方案被删时清空、缺失作者邮箱状态栏提示拼接。
+- 单测命令：`.\mvnw.cmd -o "-Dtest=PresetDropdownStateTest,SavePresetStateTest,HistoryViewTest" test`，8 例通过。

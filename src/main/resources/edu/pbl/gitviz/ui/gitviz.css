@@ -1487,3 +1487,26 @@
     -fx-padding: 0 0 0 24;
     -fx-font-size: 0.857em;
 }
+
+.filter-label {
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+}
+
+.preset-row {
+    -fx-padding: 1 0;
+}
+
+.preset-delete-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0 5;
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+    -fx-background-radius: 4;
+}
+
+.preset-delete-button:hover {
+    -fx-text-fill: -gv-deletion;
+    -fx-background-color: -gv-del-bg;
+}
