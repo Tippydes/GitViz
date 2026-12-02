@@ -4,6 +4,10 @@ import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.DateTimeFormats;
 import edu.pbl.gitviz.model.Theme;
 import edu.pbl.gitviz.model.TimeZoneMode;
+import edu.pbl.gitviz.service.CacheClearResult;
+import edu.pbl.gitviz.service.CacheUsage;
+import edu.pbl.gitviz.service.PersistenceService;
+import edu.pbl.gitviz.service.RepositoryRegistry;
 import edu.pbl.gitviz.service.git.GitEnvironment;
 import edu.pbl.gitviz.service.git.GitException;
 import edu.pbl.gitviz.service.git.GitService;
@@ -22,11 +26,14 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar.ButtonData;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Control;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
 import javafx.scene.control.TextField;
@@ -52,11 +59,11 @@ import java.util.Optional;
 import java.util.concurrent.Executor;
 
 /**
- * P8 设置对话框（§2.2.7(a)）：本 ticket 只有"常规"与"Git 环境"两个分组，
- * "差异显示"与"缓存与数据"留给 #19。
+ * P8 设置对话框（§2.2.7(a)）：四个分组——常规、Git 环境、差异显示、缓存与数据。
  *
  * <p>对话框只改<b>副本</b>：{@link AppSettings} 不可变，控件里的值在点"保存"之前不影响界面（T18）。
  * 点"保存"时逐项校验，任何一项不合法就红框提示并禁用保存（T19）；"恢复默认"只重置控件，仍需保存。
+ * "立即清除全部缓存"是唯一例外：P9 确认后马上执行，不等待保存（§2.2.7 ④）。
  */
 final class SettingsDialog {
 
@@ -80,8 +87,31 @@ final class SettingsDialog {
     private final Label detectResult = new Label();
     private final Button detectButton = new Button("检测");
 
+    // 差异显示（§2.2.7 ③）
+    private final Spinner<Integer> diffFontSpinner = new Spinner<>();
+    private final Spinner<Integer> contextLinesSpinner = new Spinner<>();
+    private final CheckBox ignoreWhitespaceCheck = new CheckBox("默认忽略空白变化");
+    private final Spinner<Integer> largeDiffSpinner = new Spinner<>();
+    private final Label diffFontHint = new Label();
+    private final Label contextLinesHint = new Label();
+    private final Label largeDiffHint = new Label();
+
+    // 缓存与数据（§2.2.7 ④）
+    private final CheckBox cacheEnabledCheck = new CheckBox("启用分析缓存");
+    private final Label cacheUsageLabel = new Label();
+    private final Label cacheStatusLabel = new Label();
+    private final Button clearCacheButton = new Button("立即清除全部缓存…");
+    private final Hyperlink openDataDirectoryLink = new Hyperlink("打开数据目录");
+
+    private final RepositoryRegistry registry;
+    private final PersistenceService persistence;
     private final Executor background;
     private Button saveButton;
+
+    /** 最后一次统计到的占用，清除确认框里要说明"将删除多少"。 */
+    private CacheUsage lastUsage = new CacheUsage(0, 0);
+    /** 对话框关闭后丢弃仍在路上的后台回调，避免往已销毁的控件写文字。 */
+    private boolean closed;
 
     /** git 路径的文件系统校验状态；只有语法检查在 FX 线程上做（见 {@link #gitPathProblem()}）。 */
     private enum GitPathState {
@@ -104,8 +134,11 @@ final class SettingsDialog {
     /** 每发起一次版本检测（或重置/关窗）就加一，避免旧结果覆写已清空的提示。 */
     private int detectGeneration;
 
-    private SettingsDialog(AppSettings current, Executor background) {
+    private SettingsDialog(AppSettings current, RepositoryRegistry registry, PersistenceService persistence,
+                           Executor background) {
         this.current = Objects.requireNonNull(current, "current");
+        this.registry = Objects.requireNonNull(registry, "registry");
+        this.persistence = Objects.requireNonNull(persistence, "persistence");
         this.background = Objects.requireNonNull(background, "background");
     }
 
@@ -114,8 +147,10 @@ final class SettingsDialog {
      *
      * @return 用户点"保存"且校验通过时为新设置；取消、关闭或按 Esc 时为空
      */
-    static Optional<AppSettings> show(Window owner, AppSettings current, Section section, Executor background) {
-        return new SettingsDialog(current, background).open(owner, section);
+    static Optional<AppSettings> show(Window owner, AppSettings current, Section section,
+                                      RepositoryRegistry registry, PersistenceService persistence,
+                                      Executor background) {
+        return new SettingsDialog(current, registry, persistence, background).open(owner, section);
     }
 
     private Optional<AppSettings> open(Window owner, Section section) {
@@ -140,6 +175,9 @@ final class SettingsDialog {
                         gitField.textProperty(),
                         fontSpinner.getEditor().textProperty(),
                         recentSpinner.getEditor().textProperty(),
+                        diffFontSpinner.getEditor().textProperty(),
+                        contextLinesSpinner.getEditor().textProperty(),
+                        largeDiffSpinner.getEditor().textProperty(),
                         gitPathState,
                         gitPathIssue));
 
@@ -155,15 +193,22 @@ final class SettingsDialog {
         // 输入一变就更新红框与提示；保存按钮的可用性由上面的绑定控制
         fontSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
         recentSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
+        diffFontSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
+        contextLinesSpinner.getEditor().textProperty()
+                .addListener((observable, previous, value) -> refreshValidity());
+        largeDiffSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
         gitField.textProperty().addListener((observable, previous, value) -> scheduleGitPathCheck());
 
         loadValues(current);
         refreshValidity();
+        // 打开对话框时统计一次缓存占用（§2.2.7 ④）：大目录不能卡住界面，放后台算
+        refreshCacheUsage();
         if (section == Section.GIT) {
             Platform.runLater(gitField::requestFocus);
         }
         Optional<AppSettings> result = dialog.showAndWait();
         // 关掉对话框后不要再让排队的检查跑起来，也丢弃尚未返回的异步回调
+        closed = true;
         gitCheckDebounce.stop();
         gitCheckGeneration++;
         detectGeneration++;
@@ -175,10 +220,20 @@ final class SettingsDialog {
         general.setCollapsible(false);
         TitledPane git = new TitledPane("Git 环境", buildGitGrid());
         git.setCollapsible(false);
+        TitledPane diff = new TitledPane("差异显示", buildDiffGrid());
+        diff.setCollapsible(false);
+        TitledPane cache = new TitledPane("缓存与数据", buildCacheGrid());
+        cache.setCollapsible(false);
 
-        VBox content = new VBox(12, general, git);
+        VBox content = new VBox(12, general, git, diff, cache);
         content.setPadding(new Insets(4, 0, 0, 0));
-        return content;
+        // 四组在小屏上会超出对话框高度：放进滚动区，保证底部的保存按钮始终能点到
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.getStyleClass().add("settings-scroll");
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(560);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        return scroll;
     }
 
     private GridPane buildGeneralGrid() {
@@ -264,6 +319,154 @@ final class SettingsDialog {
         return grid;
     }
 
+    /** 差异显示（§2.2.7 ③）：这四项作为 P5 的初始值，在 P5 中临时改动不改写这里。 */
+    private GridPane buildDiffGrid() {
+        diffFontSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
+                AppSettings.MIN_DIFF_FONT_SIZE, AppSettings.MAX_DIFF_FONT_SIZE,
+                AppSettings.DEFAULT_DIFF_FONT_SIZE));
+        diffFontSpinner.setEditable(true);
+        diffFontSpinner.setMaxWidth(110);
+        diffFontSpinner.setTooltip(new Tooltip("可直接输入 " + AppSettings.MIN_DIFF_FONT_SIZE
+                + "～" + AppSettings.MAX_DIFF_FONT_SIZE + " 之间的整数；实际字号随界面字号等比缩放"));
+        diffFontHint.getStyleClass().add("form-hint");
+
+        contextLinesSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
+                AppSettings.MIN_DIFF_CONTEXT_LINES, AppSettings.MAX_DIFF_CONTEXT_LINES,
+                AppSettings.DEFAULT_DIFF_CONTEXT_LINES));
+        contextLinesSpinner.setEditable(true);
+        contextLinesSpinner.setMaxWidth(110);
+        contextLinesHint.getStyleClass().add("form-hint");
+
+        ignoreWhitespaceCheck.setTooltip(new Tooltip("对应 git 的 -w：忽略空格和缩进的变化，只看实际内容改动"));
+
+        largeDiffSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
+                AppSettings.MIN_LARGE_DIFF, AppSettings.MAX_LARGE_DIFF, AppSettings.DEFAULT_LARGE_DIFF, 1000));
+        largeDiffSpinner.setEditable(true);
+        largeDiffSpinner.setMaxWidth(150);
+        largeDiffSpinner.setTooltip(new Tooltip("超过这个行数的差异先折叠，点击后再展开，避免界面卡顿"));
+        largeDiffHint.getStyleClass().add("form-hint");
+
+        GridPane grid = grid();
+        addRow(grid, 0, "差异字号", diffFontSpinner, diffFontHint);
+        addRow(grid, 1, "上下文行数", contextLinesSpinner, contextLinesHint);
+        addRow(grid, 2, "忽略空白", ignoreWhitespaceCheck, hint("默认勾选后，P5 打开时即忽略空白变化"));
+        addRow(grid, 3, "大差异阈值", largeDiffSpinner, largeDiffHint);
+        return grid;
+    }
+
+    /** 缓存与数据（§2.2.7 ④）：开关随"保存"生效；"立即清除"确认后马上执行。 */
+    private GridPane buildCacheGrid() {
+        cacheEnabledCheck.setTooltip(new Tooltip("关闭后打开仓库既不读也不写缓存，已有缓存文件保留"));
+
+        cacheUsageLabel.setText("正在统计…");
+        cacheStatusLabel.getStyleClass().add("form-hint");
+        cacheStatusLabel.setWrapText(true);
+        cacheStatusLabel.setText("确认后立即删除，不必点保存");
+
+        clearCacheButton.setTooltip(new Tooltip("确认后立即删除所有仓库的分析缓存，不需要再点保存"));
+        clearCacheButton.setOnAction(event -> clearAllCaches());
+
+        openDataDirectoryLink.getStyleClass().add("footer-link");
+        openDataDirectoryLink.setTooltip(new Tooltip(persistence.dataDirectory().toString()));
+        openDataDirectoryLink.setOnAction(event -> openDataDirectory());
+
+        Label directoryText = hint(persistence.dataDirectory().toString());
+        // 路径可能很长：限制宽度让它换行，否则会把整个对话框撑开
+        directoryText.setMaxWidth(240);
+
+        GridPane grid = grid();
+        addRow(grid, 0, "分析缓存", cacheEnabledCheck, hint("关闭后打开仓库既不读也不写缓存，已有文件保留"));
+        addRow(grid, 1, "当前占用", cacheUsageLabel, hint("打开对话框时统计 cache 目录得到"));
+        addRow(grid, 2, "清除缓存", clearCacheButton, cacheStatusLabel);
+        addRow(grid, 3, "数据目录", openDataDirectoryLink, directoryText);
+        return grid;
+    }
+
+    /** 统计缓存占用（#19）：遍历 cache 目录，必须在后台线程做；关窗后丢弃回调。 */
+    private void refreshCacheUsage() {
+        cacheUsageLabel.setText("正在统计…");
+        clearCacheButton.setDisable(true);
+        Task<CacheUsage> task = new Task<>() {
+            @Override
+            protected CacheUsage call() {
+                return registry.cacheUsage();
+            }
+        };
+        task.setOnSucceeded(event -> {
+            if (closed) {
+                return;
+            }
+            lastUsage = task.getValue();
+            cacheUsageLabel.setText(lastUsage.describe());
+            clearCacheButton.setDisable(persistence.isReadOnly());
+            if (persistence.isReadOnly()) {
+                cacheStatusLabel.setText("只读模式下不能删除缓存");
+            }
+        });
+        task.setOnFailed(event -> {
+            if (closed) {
+                return;
+            }
+            cacheUsageLabel.setText("无法统计");
+            cacheStatusLabel.setText("缓存占用统计失败，不影响其他设置");
+        });
+        background.execute(task);
+    }
+
+    /** "立即清除全部缓存"：P9 确认后执行，不等待"保存"（§2.2.7 ④）。 */
+    private void clearAllCaches() {
+        if (persistence.isReadOnly()) {
+            return;
+        }
+        String message = "将删除所有仓库的分析缓存（" + lastUsage.describe() + "）。\n\n"
+                + "缓存只是打开仓库时的加速文件：删除后下次打开仓库要重新读取全部提交，"
+                + "书签、笔记、筛选方案与设置都不受影响。";
+        // 以设置对话框为 owner：确认框叠在它上面，关闭后回到设置页，而不是回到主窗口
+        Window owner = dialog.getDialogPane().getScene().getWindow();
+        if (!MessageDialog.confirm(owner, "清除全部缓存", message, "立即清除")) {
+            return;
+        }
+        cacheStatusLabel.setText("正在清除…");
+        clearCacheButton.setDisable(true);
+        Task<CacheClearResult> task = new Task<>() {
+            @Override
+            protected CacheClearResult call() {
+                return registry.clearAllCaches();
+            }
+        };
+        task.setOnSucceeded(event -> {
+            if (closed) {
+                return;
+            }
+            CacheClearResult result = task.getValue();
+            cacheStatusLabel.setText(result.skipped()
+                    ? "未能清除：当前为只读模式，或程序正在退出"
+                    : "已清除 " + result.repos() + " 个仓库的缓存（释放 "
+                            + CacheUsage.formatBytes(result.bytes()) + "）");
+            refreshCacheUsage();
+        });
+        task.setOnFailed(event -> {
+            if (closed) {
+                return;
+            }
+            cacheStatusLabel.setText("清除失败，缓存会在下次打开仓库时重新构建");
+            refreshCacheUsage();
+        });
+        background.execute(task);
+    }
+
+    /** 在系统文件管理器中打开数据目录；启动进程可能阻塞，放后台（与 P1 底部的链接一致）。 */
+    private void openDataDirectory() {
+        Path directory = persistence.dataDirectory();
+        background.execute(new Task<>() {
+            @Override
+            protected Void call() {
+                FileManager.open(directory);
+                return null;
+            }
+        });
+    }
+
     private static GridPane grid() {
         GridPane grid = new GridPane();
         grid.setHgap(12);
@@ -308,6 +511,14 @@ final class SettingsDialog {
         zoneBox.getSelectionModel().select(settings.timeZoneMode());
         recentSpinner.getValueFactory().setValue(settings.maxRecentRepos());
         recentSpinner.getEditor().setText(Integer.toString(settings.maxRecentRepos()));
+        diffFontSpinner.getValueFactory().setValue(settings.diffFontSize());
+        diffFontSpinner.getEditor().setText(Integer.toString(settings.diffFontSize()));
+        contextLinesSpinner.getValueFactory().setValue(settings.diffContextLines());
+        contextLinesSpinner.getEditor().setText(Integer.toString(settings.diffContextLines()));
+        ignoreWhitespaceCheck.setSelected(settings.ignoreWhitespace());
+        largeDiffSpinner.getValueFactory().setValue(settings.largeDiffThreshold());
+        largeDiffSpinner.getEditor().setText(Integer.toString(settings.largeDiffThreshold()));
+        cacheEnabledCheck.setSelected(settings.cacheEnabled());
         gitField.setText(settings.gitExecutable() == null ? "" : settings.gitExecutable());
         detectGeneration++;
         detectButton.setDisable(false);
@@ -482,8 +693,21 @@ final class SettingsDialog {
         return AppSettings.maxRecentProblem(recentSpinner.getEditor().getText());
     }
 
+    private String diffFontProblem() {
+        return AppSettings.diffFontSizeProblem(diffFontSpinner.getEditor().getText());
+    }
+
+    private String contextLinesProblem() {
+        return AppSettings.diffContextLinesProblem(contextLinesSpinner.getEditor().getText());
+    }
+
+    private String largeDiffProblem() {
+        return AppSettings.largeDiffThresholdProblem(largeDiffSpinner.getEditor().getText());
+    }
+
     private boolean hasProblem() {
         return fontSizeProblem() != null || recentProblem() != null
+                || diffFontProblem() != null || contextLinesProblem() != null || largeDiffProblem() != null
                 || gitPathState.get() == GitPathState.CHECKING
                 || gitPathProblem() != null;
     }
@@ -492,6 +716,13 @@ final class SettingsDialog {
     private void refreshValidity() {
         showProblem(fontSpinner, fontHint, fontSizeProblem(), "12～20");
         showProblem(recentSpinner, recentHint, recentProblem(), "1～30");
+        showProblem(diffFontSpinner, diffFontHint, diffFontProblem(),
+                AppSettings.MIN_DIFF_FONT_SIZE + "～" + AppSettings.MAX_DIFF_FONT_SIZE + "，随界面字号等比缩放");
+        showProblem(contextLinesSpinner, contextLinesHint, contextLinesProblem(),
+                AppSettings.MIN_DIFF_CONTEXT_LINES + "～" + AppSettings.MAX_DIFF_CONTEXT_LINES
+                        + "，差异块上下各显示几行");
+        showProblem(largeDiffSpinner, largeDiffHint, largeDiffProblem(),
+                AppSettings.MIN_LARGE_DIFF + "～" + AppSettings.MAX_LARGE_DIFF + " 行，超过时先折叠");
         showProblem(gitField, gitHint, gitPathProblem(), "留空表示从 PATH 查找");
         if (gitPathProblem() == null && gitPathState.get() == GitPathState.CHECKING) {
             // 还在检查，不是错误：只换提示文字，不标红框
@@ -521,11 +752,11 @@ final class SettingsDialog {
                 patternBox.getValue(),
                 zoneBox.getValue(),
                 Integer.parseInt(recentSpinner.getEditor().getText().strip()),
-                current.diffFontSize(),
-                current.diffContextLines(),
-                current.ignoreWhitespace(),
-                current.largeDiffThreshold(),
-                current.cacheEnabled(),
+                Integer.parseInt(diffFontSpinner.getEditor().getText().strip()),
+                Integer.parseInt(contextLinesSpinner.getEditor().getText().strip()),
+                ignoreWhitespaceCheck.isSelected(),
+                Integer.parseInt(largeDiffSpinner.getEditor().getText().strip()),
+                cacheEnabledCheck.isSelected(),
                 current.lastBrowseDir(),
                 current.window());
     }
