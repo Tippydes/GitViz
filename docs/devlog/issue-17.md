@@ -35,3 +35,18 @@
 - `FilterPresetRulesTest`（3 例）：名称首尾空白与 30/31 字边界、作者邮箱小写去重与 50/51 项上限、条件必填日期与关键词 100/101 字边界。
 - `FilterPresetTest`（3 例）：空白关键词规范化为 `null` 与不可变作者列表、`CUSTOM` 缺日期/日期倒挂/时间倒挂拒绝、`overwritten` 保留主键与创建时间。
 - 单测命令：`.\mvnw.cmd -o "-Dtest=FilterPresetRulesTest,FilterPresetTest" test`，6 例通过。
+
+---
+
+## 小任务 2：filter_presets.json 持久化与默认方案修复支撑
+
+### 完成内容
+1. **`DataDirectory.filterPresetsFile()`**：新增 `~/.gitviz/filter_presets.json` 路径入口（§3.4.4）。
+2. **`JsonFieldReader.optionalLocalDate()`**：新增可选 `yyyy-MM-dd` 日期解析与格式校验，供 `dateFrom` / `dateTo` 共用。
+3. **`FilterPresetStore`**：复用 `JsonDocumentLoader`（`ValidationMode.LIST`）实现损坏隔离、`.bak` 恢复、版本检查与逐条校验；加载时跳过 `CUSTOM` 缺日期、`dateTo < dateFrom`、同仓库同名（去空白后）以及超过每仓库 20 个上限的记录（未知 `rangeType` 枚举回退 `ALL` 并清空日期）；写入时校验全局主键唯一、同仓库名称唯一与 20 个上限（同名覆盖复用原 `presetId` 在上限内允许）。
+4. **`RepositoryRecord.withDefaultPresetId()` & `RepositoryStore.replaceInMemory()`**：支持设置/清除默认方案，以及启动加载阶段先在内存中修复悬空 `defaultPresetId` 为 `null`（留待下次保存 `repositories.json` 时写回）。
+
+### 测试
+- `FilterPresetStoreTest`（4 例）：相对/自定义方案 JSON 往返、跳过 `CUSTOM` 缺日期/日期倒挂/同名记录与未知枚举回退、`20` 个上限拦截第 21 个与上限处同名覆盖、损坏后从 `.bak` 恢复。
+- `RepositoryRecordTest` 新增 `withDefaultPresetId` 校验与不可变性测试。
+- 单测命令：`.\mvnw.cmd -o "-Dtest=RepositoryRecordTest,FilterPresetStoreTest,RepositoryStoreTest" test`，31 例通过。

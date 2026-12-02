@@ -297,6 +297,25 @@ public final class RepositoryStore {
     }
 
     /**
+     * 仅在内存中替换一条已有记录，不立即写盘（§3.3.3 第 3 步：启动时修复悬空 {@code defaultPresetId}
+     * 为 null，等到下次正常保存 repositories.json 时一并写回）。
+     */
+    public synchronized void replaceInMemory(RepositoryRecord record) {
+        Objects.requireNonNull(record, "record");
+        RepositoryRecord previous = byRepoId.get(record.repoId());
+        if (previous == null) {
+            return;
+        }
+        int index = records.indexOf(previous);
+        if (index >= 0) {
+            records.set(index, record);
+        }
+        byRepoId.put(record.repoId(), record);
+        removePathIndex(previous);
+        indexPath(record);
+    }
+
+    /**
      * 把内存中的完整数据序列化成字符串快照，交给写线程整文件重写。在调用线程（JavaFX 应用线程）上序列化。
      *
      * <p>只读模式或文件版本高于当前程序时直接返回，绝不覆写磁盘上的高版本字段或用户数据。
