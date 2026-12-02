@@ -27,6 +27,21 @@ class LoadTaskTest {
     }
 
     @Test
+    void incrementalReadStepShowsNewCommitProgress() {
+        assertEquals("读取新增提交", LoadTask.describe(LoadProgress.startingIncremental()));
+        assertEquals("读取新增提交 0 / 16", LoadTask.describe(LoadProgress.countingIncremental(16)));
+        assertEquals("读取新增提交 12 / 16", LoadTask.describe(LoadProgress.readingIncremental(12, 16)));
+    }
+
+    @Test
+    void cacheCheckConclusionsRenderForIncrementalAndHistoryRewritten() {
+        assertEquals("检查缓存（HEAD 已前进，增量更新）",
+                LoadTask.describe(LoadProgress.conclusion(LoadStep.CACHE_CHECK, "HEAD 已前进，增量更新")));
+        assertEquals("检查缓存（历史已改写，需全量构建）",
+                LoadTask.describe(LoadProgress.conclusion(LoadStep.CACHE_CHECK, "历史已改写，需全量构建")));
+    }
+
+    @Test
     void theEarlierStepsOnlyShowTheirNames() {
         assertEquals("校验路径与 Git 环境", LoadTask.describe(LoadProgress.starting(LoadStep.VALIDATE)));
         assertEquals("确认 Git 仓库并定位根目录", LoadTask.describe(LoadProgress.starting(LoadStep.LOCATE_ROOT)));

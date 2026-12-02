@@ -34,6 +34,8 @@ class LoadingDialogTextTest {
         // "读取提交"没有结论，但打勾之后仍应显示最后一次的计数，而不是退回步骤名
         assertEquals("读取提交 5800 / 5800",
                 LoadingDialog.completedText(LoadStep.READ_COMMITS, "读取提交 5800 / 5800", null));
+        assertEquals("读取新增提交 16 / 16",
+                LoadingDialog.completedText(LoadStep.READ_COMMITS, "读取新增提交 16 / 16", null));
     }
 
     @Test

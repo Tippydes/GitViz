@@ -5,6 +5,7 @@ import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.model.HeadInfo;
+import edu.pbl.gitviz.testutil.FakeGit;
 import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -353,5 +354,65 @@ class GitServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> repo.gitService().countCommits(repo.root(), "--output=x"));
+    }
+
+    @Test
+    void isAncestorReturnsTrueForAncestorsAndSelf() throws GitException {
+        GitService git = scenario.gitService();
+
+        assertTrue(git.isAncestor(scenario.root(), root, merge));
+        assertTrue(git.isAncestor(scenario.root(), mainSide, merge));
+        assertTrue(git.isAncestor(scenario.root(), feature, merge));
+        assertTrue(git.isAncestor(scenario.root(), merge, merge));
+    }
+
+    @Test
+    void isAncestorReturnsFalseForDescendantOrDivergedBranches() throws GitException {
+        GitService git = scenario.gitService();
+
+        assertFalse(git.isAncestor(scenario.root(), merge, root));
+        assertFalse(git.isAncestor(scenario.root(), feature, mainSide));
+        assertFalse(git.isAncestor(scenario.root(), mainSide, feature));
+    }
+
+    @Test
+    void isAncestorReturnsFalseWhenOldCommitObjectDoesNotExist() throws GitException {
+        GitService git = scenario.gitService();
+
+        // 旧提交被改写并 gc 回收后对象库里已查不到该哈希：应视为"不是祖先"，安全回退全量构建
+        assertFalse(git.isAncestor(scenario.root(), "a".repeat(40), merge));
+    }
+
+    @Test
+    void isAncestorStillThrowsOnRealRepositoryError() throws IOException {
+        Path notARepo = Files.createDirectories(temp.resolve("not-a-repo"));
+        GitService git = scenario.gitService();
+
+        GitException error = assertThrows(GitException.class,
+                () -> git.isAncestor(notARepo, root, merge));
+        assertEquals(GitException.Kind.NON_ZERO_EXIT, error.kind());
+    }
+
+    @Test
+    void isAncestorRejectsInvalidRevisionsAndRespectsCancellation() {
+        GitService git = scenario.gitService();
+        assertThrows(IllegalArgumentException.class,
+                () -> git.isAncestor(scenario.root(), "--all", merge));
+        assertThrows(IllegalArgumentException.class,
+                () -> git.isAncestor(scenario.root(), root, "--all"));
+
+        CancellationToken cancelled = new CancellationToken();
+        cancelled.cancel();
+        GitException error = assertThrows(GitException.class,
+                () -> git.isAncestor(scenario.root(), root, merge, cancelled));
+        assertEquals(GitException.Kind.CANCELLED, error.kind());
+    }
+
+    @Test
+    void isAncestorReturnsFalseOnExitCodeOneEvenWithBenignStderrWarning() throws GitException {
+        Path fake = FakeGit.exitWithStderr(temp, 1, "warning: benign notice");
+        GitService git = new GitService(new GitRunner(fake.toString(), GitRunner.DEFAULT_TIMEOUT, Map.of()));
+
+        assertFalse(git.isAncestor(temp, root, merge));
     }
 }
