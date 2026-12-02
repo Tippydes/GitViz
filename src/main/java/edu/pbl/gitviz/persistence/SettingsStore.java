@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.DateTimeFormats;
+import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.Theme;
 import edu.pbl.gitviz.model.TimeZoneMode;
 import edu.pbl.gitviz.model.WindowState;
@@ -53,12 +54,19 @@ public final class SettingsStore {
 
     /** 直接指定目录与写线程的便捷入口（供持久化层单测使用）。 */
     public static SettingsStore load(DataDirectory data, PersistenceExecutor executor, Clock clock) {
+        return load(data, executor, clock, notice -> { });
+    }
+
+    /** 同 {@link #load(DataDirectory, PersistenceExecutor, Clock)}，额外接收修复提示（测试用）。 */
+    static SettingsStore load(DataDirectory data, PersistenceExecutor executor, Clock clock,
+                              Consumer<PersistenceNotice> noticeSink) {
         Objects.requireNonNull(data, "data");
         Objects.requireNonNull(executor, "executor");
         Objects.requireNonNull(clock, "clock");
+        Objects.requireNonNull(noticeSink, "noticeSink");
         Path file = data.settingsFile();
         JsonDocumentLoader.LoadOutcome<AppSettings> outcome = JsonDocumentLoader.load(
-                clock, AppLog.disabled(), false, executor::submit, notice -> { },
+                clock, AppLog.disabled(), false, executor::submit, noticeSink,
                 documentSpec(file, GitVizJson.SCHEMA_VERSION, Map.of()));
         return new SettingsStore(content -> executor.submit(file, content), outcome.persistent(),
                 outcome.loadedSchemaVersion(), outcome.value());
@@ -68,7 +76,8 @@ public final class SettingsStore {
             Path file, int currentVersion, Map<Integer, SchemaMigration> migrations) {
         return new JsonDocumentLoader.JsonDocumentSpec<>(
                 file,
-                "设置文件",
+                // 提示语都拼成"<名字>文件…"，这里只写"设置"，否则会变成"设置文件文件…"
+                "设置",
                 "默认设置",
                 currentVersion,
                 migrations,
@@ -90,6 +99,12 @@ public final class SettingsStore {
         String gitExecutable = JsonFieldReader.optionalStringWithFallback(
                 root, "gitExecutable", 1, AppSettings.MAX_PATH_LENGTH, null,
                 reason -> repair.accept("gitExecutable " + reason));
+        if (gitExecutable != null && gitExecutable.isBlank()) {
+            // AppSettings 会把空白串统一成 null；这一步发生在校验计之外，不记下来的话
+            // 用户看到的是"配置被静默改掉"，与表 9 的"加载时逐字段校验"不符
+            repair.accept("gitExecutable 是空白串，按未设置处理");
+            gitExecutable = null;
+        }
         Theme theme = JsonFieldReader.enumWithFallback(
                 root, "theme", Theme.class, defaults.theme(),
                 reason -> repair.accept("theme " + reason));
@@ -184,17 +199,6 @@ public final class SettingsStore {
         }
         // 文件格式版本以磁盘上读到的版本为准：高版本文件已在加载时被标记为不可写，
         // 这里写回时仍带上当前程序支持的版本，避免把 schemaVersion 降级
-        writeSink.accept(GitVizJson.toJson(withSchemaVersion(newSettings, schemaVersion)));
-    }
-
-    private static AppSettings withSchemaVersion(AppSettings settings, int schemaVersion) {
-        if (settings.schemaVersion() == schemaVersion) {
-            return settings;
-        }
-        return new AppSettings(schemaVersion, settings.gitExecutable(), settings.theme(), settings.uiFontSize(),
-                settings.dateTimePattern(), settings.timeZoneMode(), settings.maxRecentRepos(),
-                settings.diffFontSize(), settings.diffContextLines(), settings.ignoreWhitespace(),
-                settings.largeDiffThreshold(), settings.cacheEnabled(), settings.lastBrowseDir(),
-                settings.window());
+        writeSink.accept(GitVizJson.toJson(newSettings.withSchemaVersion(schemaVersion)));
     }
 }

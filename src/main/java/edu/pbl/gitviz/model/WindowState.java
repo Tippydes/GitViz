@@ -48,6 +48,20 @@ public record WindowState(Double x, Double y, int width, int height, boolean max
         return new WindowState(null, null, DEFAULT_WIDTH, DEFAULT_HEIGHT, false, DEFAULT_SPLIT);
     }
 
+    /**
+     * 把分隔比例收进允许范围。
+     *
+     * <p>界面上的分隔条可以拖到 0.3 以下（§2.1 的窄窗口布局把两栏的最小宽度放开到 0），
+     * 直接拿这个值构造 {@code WindowState} 会在关窗时抛异常、连带窗口状态与浏览目录都写不进去。
+     * 持久化前统一经过这里；读不到有效数字时按默认值处理。
+     */
+    public static double clampSplit(double split) {
+        if (!Double.isFinite(split)) {
+            return DEFAULT_SPLIT;
+        }
+        return Math.max(MIN_SPLIT, Math.min(MAX_SPLIT, split));
+    }
+
     /** 是否记录了可用的坐标（两个坐标都非 null 且有限）。 */
     public boolean hasPosition() {
         return x != null && y != null && Double.isFinite(x) && Double.isFinite(y);

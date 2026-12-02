@@ -19,9 +19,9 @@
    - `gitviz.css` 里原本 63 处固定 `px` 字号改为相对根节点的 `em`，根节点由 `Appearance` 写入 `-fx-font-size: <12～20>px`。
    - 效果是标题、次要说明、表格文字按比例变化，而不是只有默认控件变大；间距仍为固定像素，避免布局在小字号下过分松散。
 
-4. **"跟随系统"的判定与降级**
-   - Windows 读 `HKCU\...\Themes\Personalize\AppsUseLightTheme`，macOS 读 `defaults read -g AppleInterfaceStyle`，集中在 `common.Platform.prefersDarkTheme()`。
-   - 读取要启动子进程，因此只在后台执行一次；读不到（策略禁用、命令缺失、超时 3 秒）按浅色处理，不阻塞启动、不打扰用户。文档已补这一句。
+4. **"跟随系统"的判定**
+   - 按 ADR-0001 使用 JavaFX 22 的 `Platform.getPreferences().getColorScheme()`（`LIGHT` / `DARK`），并监听 `colorSchemeProperty()`：用户在系统里切换深浅色时窗口立即跟着变，不再只在启动时读一次。
+   - 读不到（`null`，平台不支持）按浅色处理；整个过程不启动子进程，也不受 Windows 组策略对 `reg` 的限制。
 
 5. **Git 路径变化要真正生效，而不只是刷新胶囊**
    - `AppContext` 持有当前 `GitService` / `RepositoryLoader`，设置保存且路径变化时重建；`DiffService` 改为持有 `Supplier<GitService>`，P5 的按需差异读取跟随新路径，不必重建界面与缓存。
@@ -74,7 +74,7 @@ JavaFX 没有 UI 测试框架，所以用三个一次性程序验了样式与对
 
 - 另用 `-Duser.home=<临时目录>` 启动过一次完整应用：日志只有"持久化运行时已就绪"，窗口标题正常，未触碰真实 `~/.gitviz`。
 - 顺带修掉一处会直接崩的写法：`fontSpinner.getEditor().setTooltip(...)`。`Spinner` 的编辑器把 `tooltip` 绑定到了 `Spinner` 自身，对编辑器调用 `setTooltip` 抛 `A bound value cannot be set`，即点开设置就报错；改为设在 `Spinner` 上。
-- `common.Platform.prefersDarkTheme()` 在开发机上被策略拦住了 `reg`（返回 empty，5 ms 内降级为浅色），所以"跟随系统"的 Windows 分支只验证了降级路径，真机行为需手工确认。
+- 最初的"跟随系统"用 `reg query` / `defaults read` 读系统偏好，在开发机上被策略拦住（返回 empty、降级为浅色）。二轮 review 按 ADR-0001 改为 JavaFX 原生 `Platform.getPreferences()`，这段子进程实现已删除。
 
 ## 手工检查步骤（需在真机执行）
 
@@ -85,3 +85,23 @@ JavaFX 没有 UI 测试框架，所以用三个一次性程序验了样式与对
 5. 最近仓库数改为 3：P1 列表底部显示"已显示 3 / 3 条"，工作区下拉框也只到 3 条；置顶记录不计入。
 6. 设置里指定一个错误的 git 路径 → 该项红框、"保存"不可用；"检测"显示失败原因；改回留空后胶囊恢复绿色。
 7. 拖动 P3 分隔条到约 0.4 → 关闭程序 → 重新启动，比例恢复；把窗口拖到副屏、最大化后关闭，再拔掉副屏启动，窗口应居中显示。
+
+## 二轮 review 的修正
+
+| 意见 | 原因 | 修法 |
+| --- | --- | --- |
+| 阻塞：分隔条拖出 0.3～0.8 时关窗抛异常 | `HistoryView.historySplit()` 返回 SplitPane 的真实位置，而窄窗口布局把两栏最小宽度放开了；`new WindowState(...)` 直接抛 `IllegalArgumentException`，`stage.setOnHidden` 里剩下的保存浏览目录与 `workspaceView.clear()` 都执行不到 | 新增 `WindowState.clampSplit`（非有限数按 0.65），`saveWindowState()` 写盘前钳位；`lastBrowseDir` 超过 1024 就丢弃，不再让关窗流程因一个路径中断 |
+| 硬性：违背 ADR-0001，用 `reg`/`defaults` 子进程读系统主题 | ADR 明确 #18 直接用 `Platform.getPreferences()`；子进程在组策略受限的 Windows 上失效，也不支持运行期热切换 | `common.Platform` 删除主题探测（只剩平台判断），`MainWindow` 改用 `getColorScheme()` 并监听 `colorSchemeProperty()`；本机实测读到 `DARK` |
+| 硬性：FX 线程同步 stat | `gitPathProblem()` 在保存按钮绑定与文本框监听里调 `Files.isRegularFile`/`isExecutable`，断开的 UNC 路径会卡住界面 | 拆成两段：语法与长度检查留在 FX 线程；文件存在性与可执行性改为 250 ms 防抖后排队到后台（`Task` + 代次号丢弃过时结果），检查期间按钮禁用、提示写"正在检查…" |
+| 缺陷：P2 不跟随主题与字号 | `LoadingDialog` 自己挂样式表，没加 `dark` 类与字号 | 改用 `Appearance.style(pane)` |
+| 缺陷：深色样式回归 | `.drop-zone-active` 的 `derive(-gv-accent, 92%)` 在深色下接近白色；选中文字写死 `white`；`.workspace-nav` 悬停用 `derive(-gv-surface, -6%)` 越悬越黑；`.recent-warning` 写死 `14px` | 新增 `-gv-hover` / `-gv-accent-soft` 两个按主题定义的变量；选中文字改 `-gv-on-accent`；字号改 `1em`；`.root.dark` 的 `-fx-background` / `-fx-control-inner-background` 改引用 `-gv-surface` / `-gv-card` |
+| 缺陷：「设置文件文件中」 | `displayName` 传了"设置文件"，而提示语统一拼成"<名字>文件…" | 改为"设置"；补测试断言摘要正是"设置文件中 1 项无效配置已恢复默认值" |
+| 部分实现：空白 `gitExecutable` 未计入修复 | `AppSettings` 构造器把空白串静默转成 null，这一步在校验计数之外 | `SettingsStore.decode` 显式判断并 `markFieldRepaired` |
+| 异味：`withSchemaVersion` 读全部字段重建 | 位置不对，14 个字段的名字散落在持久化层 | 移到 `AppSettings.withSchemaVersion` |
+| 异味：`GitService` 构造重复 | `AppContext` 与 `SettingsDialog` 各拼一遍 `GitRunner` | 新增 `GitService.forExecutable(String)`，两处共用 |
+| 文档：表 10 未写宽高上限 | `WindowState` 已有 20000 上限 | 表 10 的 `width`/`height` 补 20000，`historySplit` 补"写盘前钳位" |
+
+测试：`./mvnw -o test` → **394 个用例全部通过**（新增 `WindowStateTest` 5 个与"空白 gitExecutable 计入修复"1 个）。
+
+真机验证：用一次性程序在 JavaFX 22 上打印 `Platform.getPreferences().getColorScheme()`，本机返回 `DARK`，
+说明 ADR-0001 的路径可用（此前 `reg` 被策略拦截、只能验证降级路径）。

@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.DateTimeFormats;
+import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.Theme;
 import edu.pbl.gitviz.model.TimeZoneMode;
 import edu.pbl.gitviz.model.WindowState;
@@ -19,6 +20,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -210,6 +213,48 @@ class SettingsStoreTest {
         assertEquals(WindowState.DEFAULT_WIDTH, window.width());
         assertEquals(WindowState.DEFAULT_HEIGHT, window.height());
         assertEquals(10.0, window.x(), "尺寸不合法不影响坐标");
+    }
+
+    /**
+     * 空白串会被 AppSettings 统一成 null。这一步发生在逐字段校验之外，不记进修复计数的话，
+     * 用户看到的是"配置文件被悄悄改了"，与表 9 的"加载时逐字段校验"不符。
+     */
+    @Test
+    void aBlankGitExecutableIsCountedAsARepairInsteadOfBeingSilentlyCleared() throws IOException {
+        DataDirectory data = data();
+        write("""
+                {
+                  "schemaVersion": 1,
+                  "gitExecutable": "   ",
+                  "theme": "SYSTEM",
+                  "uiFontSize": 14,
+                  "dateTimePattern": "yyyy-MM-dd HH:mm",
+                  "timeZoneMode": "COMMIT",
+                  "maxRecentRepos": 10,
+                  "diffFontSize": 13,
+                  "diffContextLines": 3,
+                  "ignoreWhitespace": false,
+                  "largeDiffThreshold": 5000,
+                  "cacheEnabled": true,
+                  "lastBrowseDir": null,
+                  "window": {
+                    "x": 10.0,
+                    "y": 20.0,
+                    "width": 1280,
+                    "height": 800,
+                    "maximized": false,
+                    "historySplit": 0.65
+                  }
+                }
+                """);
+        List<PersistenceNotice> notices = new ArrayList<>();
+
+        AppSettings settings = SettingsStore.load(data, executor(), CLOCK, notices::add).settings();
+
+        assertNull(settings.gitExecutable(), "空白串按未设置处理");
+        assertEquals(1, notices.size(), "只应报告一个字段被修复");
+        assertEquals("设置文件中 1 项无效配置已恢复默认值", notices.get(0).summary(),
+                "提示里不能出现「设置文件文件」");
     }
 
     private DataDirectory data() throws IOException {

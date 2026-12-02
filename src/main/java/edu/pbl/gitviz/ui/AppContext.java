@@ -8,7 +8,6 @@ import edu.pbl.gitviz.service.RepositoryLoader;
 import edu.pbl.gitviz.service.RepositoryRegistry;
 import edu.pbl.gitviz.service.SettingsService;
 import edu.pbl.gitviz.service.TimeDisplay;
-import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
@@ -16,7 +15,6 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.concurrent.Task;
 
 import java.time.ZoneId;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -130,13 +128,9 @@ public final class AppContext {
         settingsService.save(next);
     }
 
-    /** 按设置中的可执行文件创建 GitService；null 表示从 PATH 查找。 */
+    /** 按设置中的可执行文件创建 GitService；null 表示从 PATH 查找（实现在 service 层共用）。 */
     private static GitService newGitService(AppSettings settings) {
-        String executable = settings.gitExecutable();
-        if (executable == null) {
-            return new GitService();
-        }
-        return new GitService(new GitRunner(executable, GitRunner.DEFAULT_TIMEOUT, Map.of()));
+        return GitService.forExecutable(settings.gitExecutable());
     }
 
     public RepositoryLoader repositoryLoader() {

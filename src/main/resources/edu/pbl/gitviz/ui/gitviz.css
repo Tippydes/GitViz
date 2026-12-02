@@ -25,6 +25,9 @@
     -gv-nav-selected: #24292f;
     -gv-neutral: #8c959f;
     -gv-on-accent: #ffffff;
+    /* 悬停底色与强调色的淡底：两套主题各自定义，避免用 derive() 在深色下算出接近白或接近黑 */
+    -gv-hover: #eaeef2;
+    -gv-accent-soft: #ddf4ff;
 
     -fx-font-size: 14px;
     -fx-base: #f3f4f6;
@@ -59,10 +62,12 @@
     -gv-nav-selected: #58a6ff;
     -gv-neutral: #6e7681;
     -gv-on-accent: #0d1117;
+    -gv-hover: #21262d;
+    -gv-accent-soft: #12243b;
 
     -fx-base: #21262d;
-    -fx-background: #0d1117;
-    -fx-control-inner-background: #161b22;
+    -fx-background: -gv-surface;
+    -fx-control-inner-background: -gv-card;
     -fx-text-background-color: -gv-text;
     -fx-accent: -gv-accent;
     -fx-focus-color: -gv-accent;
@@ -143,7 +148,7 @@
 
 .drop-zone-active {
     -fx-border-color: -gv-accent;
-    -fx-background-color: derive(-gv-accent, 92%);
+    -fx-background-color: -gv-accent-soft;
 }
 
 .drop-zone-title {
@@ -242,12 +247,12 @@
 }
 
 .workspace-nav .toggle-button:hover {
-    -fx-background-color: derive(-gv-surface, -6%);
+    -fx-background-color: -gv-hover;
 }
 
 .workspace-nav .toggle-button:selected {
     -fx-background-color: -gv-nav-selected;
-    -fx-text-fill: white;
+    -fx-text-fill: -gv-on-accent;
     -fx-font-weight: bold;
 }
 
@@ -372,7 +377,7 @@
 .view-switch .view-toggle:selected {
     -fx-background-color: -gv-accent;
     -fx-border-color: -gv-accent;
-    -fx-text-fill: white;
+    -fx-text-fill: -gv-on-accent;
 }
 
 .history-split {
@@ -731,11 +736,11 @@
 
 .changed-files-list .list-cell:filled:selected {
     -fx-background-color: -gv-accent;
-    -fx-text-fill: white;
+    -fx-text-fill: -gv-on-accent;
 }
 
 .changed-files-list .list-cell:filled:selected .label {
-    -fx-text-fill: white;
+    -fx-text-fill: -gv-on-accent;
 }
 
 .change-badge {
@@ -947,7 +952,7 @@
 
 .recent-warning {
     -fx-text-fill: -gv-warning;
-    -fx-font-size: 14px;
+    -fx-font-size: 1em;
 }
 
 .recent-relocate {

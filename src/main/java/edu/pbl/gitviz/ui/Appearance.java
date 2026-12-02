@@ -13,7 +13,8 @@ import java.util.Objects;
  * 以及把 {@code -fx-font-size} 写成用户选择的字号。样式表其余字号用 {@code em} 表示，
  * 因此只改根节点的字号就能让整窗文字按比例缩放。
  *
- * <p>只在 JavaFX 应用线程使用。系统的深色 / 浅色偏好由 {@code common.Platform} 在后台读取后通过
+ * <p>只在 JavaFX 应用线程使用。系统的深色 / 浅色偏好由 JavaFX 的
+ * {@code Platform.getPreferences()} 提供（ADR-0001），{@link MainWindow} 读到后通过
  * {@link #setSystemDark(boolean)} 告知；读不到时按浅色处理。
  */
 final class Appearance {

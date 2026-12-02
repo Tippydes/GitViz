@@ -117,6 +117,21 @@ public record AppSettings(
                 directory, window);
     }
 
+    /**
+     * 换一个文件格式版本写回（{@code SettingsStore} 用）。
+     *
+     * <p>当前只有一种版本，通常原样返回；保留它是为了将来加迁移时，写盘用的是磁盘上读到的版本，
+     * 不会把高版本文件"降级"。
+     */
+    public AppSettings withSchemaVersion(int newSchemaVersion) {
+        if (newSchemaVersion == schemaVersion) {
+            return this;
+        }
+        return new AppSettings(newSchemaVersion, gitExecutable, theme, uiFontSize, dateTimePattern, timeZoneMode,
+                maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace, largeDiffThreshold, cacheEnabled,
+                lastBrowseDir, window);
+    }
+
     /** 设置页"恢复默认"用：保留窗口状态与上次浏览目录，这两项不是用户在这个对话框里改的。 */
     public AppSettings withGeneralDefaults() {
         AppSettings defaults = defaults();

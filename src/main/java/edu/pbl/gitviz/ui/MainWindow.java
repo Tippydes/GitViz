@@ -14,6 +14,7 @@ import edu.pbl.gitviz.service.RepositoryLocation;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
+import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.event.Event;
@@ -567,13 +568,24 @@ public final class MainWindow {
         double y = stage.getY();
         int width = clamp((int) Math.round(stage.getWidth()), WindowState.MIN_WIDTH, WindowState.MAX_WIDTH);
         int height = clamp((int) Math.round(stage.getHeight()), WindowState.MIN_HEIGHT, WindowState.MAX_HEIGHT);
-        double split = workspaceView.historySplit();
+        // 分隔条能被拖到 0.3 以下：必须先收进范围，否则构造 WindowState 会抛异常，
+        // 连带下面那句"保存浏览目录"和 workspaceView.clear() 都执行不到
+        double split = WindowState.clampSplit(workspaceView.historySplit());
         Double savedX = Double.isFinite(x) ? x : null;
         Double savedY = Double.isFinite(y) ? y : null;
         WindowState state = new WindowState(savedX, savedY, width, height, stage.isMaximized(), split);
         context.persistSettings(context.settings()
                 .withWindow(state)
-                .withLastBrowseDir(lastBrowsedDirectory == null ? null : lastBrowsedDirectory.toString()));
+                .withLastBrowseDir(savedBrowseDirectoryText()));
+    }
+
+    /** 退出时要记下的浏览目录；超过表 9 的长度上限就丢掉，不能让关窗流程因为一个路径而中断。 */
+    private String savedBrowseDirectoryText() {
+        if (lastBrowsedDirectory == null) {
+            return null;
+        }
+        String text = lastBrowsedDirectory.toString();
+        return text.length() <= AppSettings.MAX_PATH_LENGTH ? text : null;
     }
 
     private static int clamp(int value, int min, int max) {
@@ -594,25 +606,37 @@ public final class MainWindow {
     }
 
     /**
-     * "跟随系统"需要读操作系统的深色模式偏好，读注册表 / defaults 会启动子进程：
-     * 只在主题为 SYSTEM 且还没检测过时放到后台做一次，结果回来后重绘。
+     * “跟随系统”主题（§2.2.7 ①、ADR-0001）。
+     *
+     * <p>JavaFX 22 的 {@code Platform.getPreferences()} 直接给出系统深浅色，不需要子进程，
+     * 也不会被 Windows 的组策略拦住；同时监听 {@code colorSchemeProperty()}，
+     * 用户在系统里切换深浅色时立即跟着变，而不是只在启动时读一次。读不到时按浅色处理。
      */
     private void ensureSystemDarkModeDetected() {
-        if (systemDarkRequested || context.settings().theme() != Theme.SYSTEM) {
+        if (systemDarkRequested) {
             return;
         }
         systemDarkRequested = true;
-        Task<Boolean> task = new Task<>() {
-            @Override
-            protected Boolean call() {
-                return edu.pbl.gitviz.common.Platform.prefersDarkTheme().orElse(false);
-            }
-        };
-        task.setOnSucceeded(event -> {
-            Appearance.setSystemDark(task.getValue());
+        Platform.Preferences preferences = Platform.getPreferences();
+        if (preferences == null) {
+            applySystemColorScheme(null);
             Appearance.apply(root);
+            return;
+        }
+        applySystemColorScheme(preferences.getColorScheme());
+        Appearance.apply(root);
+        preferences.colorSchemeProperty().addListener((observable, previous, current) -> {
+            applySystemColorScheme(current);
+            // 用户选的是"浅色""深色"时这个监听不影响结果，重绘也无副作用
+            if (context.settings().theme() == Theme.SYSTEM) {
+                Appearance.apply(root);
+            }
         });
-        context.runInBackground(task);
+    }
+
+    /** {@code ColorScheme} 只有浅色与深色两种取值；null（平台不支持）按浅色处理。 */
+    private static void applySystemColorScheme(ColorScheme scheme) {
+        Appearance.setSystemDark(scheme == ColorScheme.DARK);
     }
 
     /** P1 底部数据目录或恢复提示：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */

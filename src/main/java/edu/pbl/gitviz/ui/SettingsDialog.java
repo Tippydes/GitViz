@@ -6,9 +6,13 @@ import edu.pbl.gitviz.model.Theme;
 import edu.pbl.gitviz.model.TimeZoneMode;
 import edu.pbl.gitviz.service.git.GitEnvironment;
 import edu.pbl.gitviz.service.git.GitException;
-import edu.pbl.gitviz.service.git.GitRunner;
 import edu.pbl.gitviz.service.git.GitService;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.geometry.HPos;
@@ -36,13 +40,13 @@ import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Window;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -77,6 +81,25 @@ final class SettingsDialog {
 
     private final Executor background;
     private Button saveButton;
+
+    /** git 路径的文件系统校验状态；只有语法检查在 FX 线程上做（见 {@link #gitPathProblem()}）。 */
+    private enum GitPathState {
+        /** 留空：从 PATH 查找，不需要检查。 */
+        BLANK,
+        /** 后台正在检查。 */
+        CHECKING,
+        /** 已确认是可执行文件。 */
+        VALID,
+        /** 检查失败，原因在 {@link #gitPathIssue}。 */
+        INVALID
+    }
+
+    private final ObjectProperty<GitPathState> gitPathState = new SimpleObjectProperty<>(GitPathState.BLANK);
+    private final StringProperty gitPathIssue = new SimpleStringProperty();
+    /** 打字时不要每敲一个字就去碰磁盘：停手一小会儿再检查。 */
+    private final PauseTransition gitCheckDebounce = new PauseTransition(Duration.millis(250));
+    /** 每发起一次检查就加一，用来丢弃过时的结果。 */
+    private int gitCheckGeneration;
 
     private SettingsDialog(AppSettings current, Executor background) {
         this.current = Objects.requireNonNull(current, "current");
@@ -113,7 +136,9 @@ final class SettingsDialog {
                 javafx.beans.binding.Bindings.createBooleanBinding(this::hasProblem,
                         gitField.textProperty(),
                         fontSpinner.getEditor().textProperty(),
-                        recentSpinner.getEditor().textProperty()));
+                        recentSpinner.getEditor().textProperty(),
+                        gitPathState,
+                        gitPathIssue));
 
         // "恢复默认"不能关掉对话框：在按钮自己的处理器之前吃掉事件
         Button resetButton = (Button) pane.lookupButton(reset);
@@ -127,14 +152,17 @@ final class SettingsDialog {
         // 输入一变就更新红框与提示；保存按钮的可用性由上面的绑定控制
         fontSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
         recentSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
-        gitField.textProperty().addListener((observable, previous, value) -> refreshValidity());
+        gitField.textProperty().addListener((observable, previous, value) -> scheduleGitPathCheck());
 
         loadValues(current);
         refreshValidity();
         if (section == Section.GIT) {
             Platform.runLater(gitField::requestFocus);
         }
-        return dialog.showAndWait();
+        Optional<AppSettings> result = dialog.showAndWait();
+        // 关掉对话框后不要再让排队的检查跑起来
+        gitCheckDebounce.stop();
+        return result;
     }
 
     private Node buildContent() {
@@ -200,7 +228,7 @@ final class SettingsDialog {
         addRow(grid, 0, "主题", themeBox, hint("浅色 / 跟随系统 / 深色"));
         addRow(grid, 1, "界面字号", fontSpinner, fontHint);
         addRow(grid, 2, "时间格式", patternBox, hint("只能从预设列表中选择"));
-        addRow(grid, 3, "时间显示方式", zoneBox, hint("提交者时区与 git log 的输出一致"));
+        addRow(grid, 3, "时间显示方式", zoneBox, hint("提交者时区（与 git log 输出一致）/ 本机时区（按当前电脑换算）"));
         addRow(grid, 4, "最近仓库数", recentSpinner, recentHint);
         return grid;
     }
@@ -329,7 +357,7 @@ final class SettingsDialog {
         Task<GitEnvironment> task = new Task<>() {
             @Override
             protected GitEnvironment call() throws Exception {
-                return gitServiceFor(executable).environment();
+                return GitService.forExecutable(executable).environment();
             }
         };
         task.setOnSucceeded(event -> {
@@ -349,13 +377,6 @@ final class SettingsDialog {
         background.execute(task);
     }
 
-    private static GitService gitServiceFor(String executable) {
-        if (executable == null) {
-            return new GitService();
-        }
-        return new GitService(new GitRunner(executable, GitRunner.DEFAULT_TIMEOUT, Map.of()));
-    }
-
     /** 输入框里的路径；留空时返回 null（表示从 PATH 查找）。 */
     private String normalizedExecutable() {
         String text = gitField.getText();
@@ -363,28 +384,81 @@ final class SettingsDialog {
     }
 
     /**
-     * git 路径的问题：先查长度，再查文件系统——非空时必须是可执行文件（§3.4.2 表 9）。
+     * 输入变化后安排一次文件系统检查：先做语法与长度检查（§3.4.2 表 9），通过了再排队到后台。
+     *
+     * <p>以前这段直接在绑定与监听里调 {@code Files.isRegularFile}，用户输入一个断开的 UNC 路径就会
+     * 把界面线程卡住；现在 FX 线程上一次磁盘 I/O 都没有（AGENTS.md 线程约束）。
+     */
+    private void scheduleGitPathCheck() {
+        int generation = ++gitCheckGeneration;
+        String text = gitField.getText();
+        if (text == null || text.isBlank()) {
+            gitCheckDebounce.stop();
+            setGitPathState(GitPathState.BLANK, null);
+            return;
+        }
+        String syntax = AppSettings.gitExecutableProblem(text);
+        if (syntax != null) {
+            gitCheckDebounce.stop();
+            setGitPathState(GitPathState.INVALID, syntax);
+            return;
+        }
+        setGitPathState(GitPathState.CHECKING, null);
+        gitCheckDebounce.stop();
+        gitCheckDebounce.setOnFinished(event -> checkGitPath(text, generation));
+        gitCheckDebounce.playFromStart();
+    }
+
+    /** 在后台确认这个路径指向可执行文件；结果回到 FX 线程后写入状态。 */
+    private void checkGitPath(String text, int generation) {
+        Path path;
+        try {
+            path = Path.of(text.strip());
+        } catch (InvalidPathException e) {
+            acceptGitPath(generation, GitPathState.INVALID, "路径格式不正确");
+            return;
+        }
+        Task<String> task = new Task<>() {
+            @Override
+            protected String call() {
+                if (!Files.isRegularFile(path)) {
+                    return "找不到这个文件";
+                }
+                return Files.isExecutable(path) ? null : "这个文件不可执行";
+            }
+        };
+        task.setOnSucceeded(event -> {
+            String issue = task.getValue();
+            acceptGitPath(generation, issue == null ? GitPathState.VALID : GitPathState.INVALID, issue);
+        });
+        task.setOnFailed(event -> acceptGitPath(generation, GitPathState.INVALID, "无法检查这个路径"));
+        background.execute(task);
+    }
+
+    private void acceptGitPath(int generation, GitPathState state, String issue) {
+        if (generation != gitCheckGeneration) {
+            // 检查期间用户又改了输入：这次结果对应的是旧文本，丢掉
+            return;
+        }
+        setGitPathState(state, issue);
+    }
+
+    private void setGitPathState(GitPathState state, String issue) {
+        gitPathState.set(state);
+        gitPathIssue.set(issue);
+        refreshValidity();
+    }
+
+    /**
+     * git 路径当前已知的问题。这里只有语法与长度检查，以及后台检查的结果——
+     * 读写文件系统的判断在 {@link #checkGitPath(String, int)} 里做。
      */
     private String gitPathProblem() {
-        String text = gitField.getText();
-        String basic = AppSettings.gitExecutableProblem(text);
+        String basic = AppSettings.gitExecutableProblem(gitField.getText());
         if (basic != null) {
             return basic;
         }
-        String executable = normalizedExecutable();
-        if (executable == null) {
-            return null;
-        }
-        Path path;
-        try {
-            path = Path.of(executable);
-        } catch (InvalidPathException e) {
-            return "路径格式不正确";
-        }
-        if (!Files.isRegularFile(path)) {
-            return "找不到这个文件";
-        }
-        return Files.isExecutable(path) ? null : "这个文件不可执行";
+        return gitPathState.get() == GitPathState.INVALID ? gitPathIssue.get() : null;
     }
 
     private String fontSizeProblem() {
@@ -396,7 +470,9 @@ final class SettingsDialog {
     }
 
     private boolean hasProblem() {
-        return fontSizeProblem() != null || recentProblem() != null || gitPathProblem() != null;
+        return fontSizeProblem() != null || recentProblem() != null
+                || gitPathState.get() == GitPathState.CHECKING
+                || gitPathProblem() != null;
     }
 
     /** 逐项显示红框与提示；保存按钮的可用性由绑定单独控制。 */
@@ -404,6 +480,10 @@ final class SettingsDialog {
         showProblem(fontSpinner, fontHint, fontSizeProblem(), "12～20");
         showProblem(recentSpinner, recentHint, recentProblem(), "1～30");
         showProblem(gitField, gitHint, gitPathProblem(), "留空表示从 PATH 查找");
+        if (gitPathProblem() == null && gitPathState.get() == GitPathState.CHECKING) {
+            // 还在检查，不是错误：只换提示文字，不标红框
+            gitHint.setText("正在检查…");
+        }
     }
 
     private static void showProblem(Control control, Label hint, String problem, String normalHint) {
