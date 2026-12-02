@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.LoadProgress;
 import edu.pbl.gitviz.service.LoadStep;
 import edu.pbl.gitviz.service.RepositoryLoader;
@@ -12,6 +13,8 @@ import javafx.concurrent.Task;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -32,6 +35,13 @@ final class LoadTask extends Task<RepositorySession> {
     private final CancellationToken token;
     /** 是否算一次"打开"：刷新（T22）不增加仓库记录的打开次数。 */
     private final boolean countsAsOpen;
+    /**
+     * 后台预查“这个路径是不是某条最近仓库记录”。查的是真实路径，会访问磁盘，
+     * 所以在 {@link #call()} 里跑；结果交给界面线程显示 P9 的“重新定位…”。
+     */
+    private final Supplier<Optional<RepositoryRecord>> knownRecordLookup;
+    /** 预查结果；在后台线程写、界面线程读，因此用 volatile。 */
+    private volatile Optional<RepositoryRecord> knownRecord = Optional.empty();
 
     /** 步骤清单的状态；只在应用线程写（见 {@link #publish}）。 */
     private final ReadOnlyObjectWrapper<LoadProgress> loadProgress =
@@ -44,17 +54,41 @@ final class LoadTask extends Task<RepositorySession> {
     private final AtomicBoolean updateQueued = new AtomicBoolean();
 
     LoadTask(RepositoryLoader loader, Path path, CancellationToken token, boolean countsAsOpen) {
+        this(loader, path, token, countsAsOpen, Optional::empty);
+    }
+
+    LoadTask(RepositoryLoader loader, Path path, CancellationToken token, boolean countsAsOpen,
+             Supplier<Optional<RepositoryRecord>> knownRecordLookup) {
         this.loader = Objects.requireNonNull(loader, "loader");
         this.path = Objects.requireNonNull(path, "path");
         this.token = Objects.requireNonNull(token, "token");
         this.countsAsOpen = countsAsOpen;
+        this.knownRecordLookup = Objects.requireNonNull(knownRecordLookup, "knownRecordLookup");
     }
 
     @Override
     protected RepositorySession call() throws Exception {
+        // 路径可能在打开前就已经失效：预查要放在 loader 前面，失败时也能拿到已知记录
+        knownRecord = lookupKnownRecord();
         return countsAsOpen
                 ? loader.load(path, token, this::publish)
                 : loader.loadForRefresh(path, token, this::publish);
+    }
+
+    /**
+     * 失败时不抛异常：预查只是为了让 P9 多一个“重新定位…”，它自己出问题不该顶掉真正的打开结果。
+     */
+    private Optional<RepositoryRecord> lookupKnownRecord() {
+        try {
+            return knownRecordLookup.get();
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 失败处理用：这个路径是不是某条最近仓库记录（后台查好，界面线程直接读）。 */
+    Optional<RepositoryRecord> knownRecord() {
+        return knownRecord;
     }
 
     /** 当前步骤与已完成数量；不可变，可安全地在界面线程读取。 */

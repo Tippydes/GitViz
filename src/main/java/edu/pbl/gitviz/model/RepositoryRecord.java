@@ -63,13 +63,11 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
         if (lastCommitCount < 0) {
             throw new IllegalArgumentException("lastCommitCount 不能为负: " + lastCommitCount);
         }
-        // 与加载端 RepositoryStore.decodeRecord 同一条约束（§3.4.1 双端一致）：空仓库没有根提交，
-        // 有提交就必须有根提交。少了它，界面写入的记录会被下次启动的加载校验整条跳过
-        if (lastCommitCount > 0 && rootCommitHash == null) {
-            throw new IllegalArgumentException("仓库有提交时 rootCommitHash 不能为空");
-        }
-        if (lastCommitCount == 0 && rootCommitHash != null) {
-            throw new IllegalArgumentException("空仓库的 rootCommitHash 必须为 null");
+        // 与加载端 RepositoryStore.decodeRecord 共用同一条规则（§3.4.1 双端一致）：少了它，
+        // 界面写入的记录会被下次启动的加载校验整条跳过
+        String rootProblem = rootCommitProblem(lastCommitCount, rootCommitHash);
+        if (rootProblem != null) {
+            throw new IllegalArgumentException(rootProblem);
         }
         // 文件可能被手工修改或来自旧版本：缺失时按默认值处理（§3.4.3、§3.5 的版本兼容规则）
         lastActiveTab = lastActiveTab == null ? ActiveTab.HISTORY : lastActiveTab;
@@ -187,26 +185,48 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
     }
 
     /**
-     * 校验 {@code path}：必须是可以解析的绝对路径，且不含 {@code .}、{@code ..} 与重复的分隔符。
+     * 校验 {@code path}：必须是能解析的、绝对且已规范化的路径。
      *
-     * <p>与加载端一致（§3.4.1 双端一致），但无法解析的路径放行：repositories.json 被手工改坏时，
-     * 记录仍留在列表里，用户还能置顶或改名（§3.7）；这种记录由加载端 {@code decodeRecord} 挡在文件之外。
+     * <p>规则只在这里实现一份，加载端 {@code RepositoryStore.decodeRecord} 直接调用它（§3.4.1 双端一致）：
+     * 两边各写一套，曾出现“界面放行、下次启动整条跳过”的口径打架（#31 复审）。
      *
-     * @return 不合格时的中文说明；合格或无法解析时返回 null
+     * <p>“规范化”指不含 {@code .}、{@code ..} 与末尾分隔符；重复的分隔符（{@code a\\b}）在
+     * {@link Path#of} 构造时已经折叠，所以用 {@code equals(normalize())} 判断即可，不另写一套符号检查。
+     *
+     * @return 不合格时的中文说明；合格时返回 null
      */
-    private static String pathProblem(String path) {
+    public static String pathProblem(String path) {
+        if (path == null || path.isBlank()) {
+            return "path 不能为空白";
+        }
         Path parsed;
         try {
             parsed = Path.of(path);
         } catch (InvalidPathException e) {
-            // 混进 NUL 之类的非法字符：按"坏记录"处理，不在这里拦
-            return null;
+            return "path 含无法解析的字符：" + e.getReason();
         }
         if (!parsed.isAbsolute()) {
             return "path 必须是绝对路径：" + path;
         }
         if (!parsed.equals(parsed.normalize())) {
             return "path 必须是规范化的路径（不含 . 或 ..）：" + path;
+        }
+        return null;
+    }
+
+    /**
+     * 校验提交数与根提交的搭配：空仓库没有根提交，有提交就必须有根提交。
+     *
+     * <p>加载端与写入端共用（§3.4.1 双端一致）。
+     *
+     * @return 不合格时的中文说明；合格时返回 null
+     */
+    public static String rootCommitProblem(int lastCommitCount, String rootCommitHash) {
+        if (lastCommitCount > 0 && rootCommitHash == null) {
+            return "仓库有提交时 rootCommitHash 不能为空";
+        }
+        if (lastCommitCount == 0 && rootCommitHash != null) {
+            return "空仓库的 rootCommitHash 必须为 null";
         }
         return null;
     }

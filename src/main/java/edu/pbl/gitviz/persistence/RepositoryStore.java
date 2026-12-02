@@ -31,9 +31,20 @@ import java.util.function.Consumer;
  * 之后所有查找都在内存中进行：按 {@code repoId} 和按路径比较键各建一个 HashMap（§3.3.3 第 1 步）。
  * 仓库记录只在“打开成功”之后才 {@link #commit 提交}，所以校验失败或用户取消时不会新增也不会修改任何记录。
  *
+ * <p><b>路径比较分两层，按线程选对入口</b>（§3.3.3 第 1 步、§3.4.3）：
+ * <ul>
+ *   <li>{@link #findByPath} 只做内存比较，绝不访问磁盘，可以在 JavaFX 应用线程上调用；</li>
+ *   <li>{@link #findByPathResolved} 会解析真实路径（含“最深存在祖先”回溯），只允许在后台线程调用；</li>
+ *   <li>{@link #refreshRealKeyIndex} 在后台把每条记录的真实路径键登记成别名索引，
+ *       之后界面线程的 {@link #findByPath} 也能识破链接 / 8.3 短名的老记录。</li>
+ * </ul>
+ * 这样拆开的原因：{@code toRealPath()} 遇到断开的网络盘会阻塞很久，而界面线程上一卡就是整个窗口无响应
+ * （AGENTS.md「Git 调用和文件读写在后台线程」、§1.2）。
+ *
  * <p>线程约定：{@link #commit} 与 {@link #update} 在写盘场景下按序调用，与 {@link #records()}、
  * {@link #findById}、{@link #findByPath} 及 {@link #save} 一同内部同步；{@link #records()} 也会被后台的
  * 失效路径检查（{@code RepositoryRegistry.findMissingRepoIds}）读取，因此允许在后台线程安全调用。
+ * 所有同步块里都只做内存操作——解析真实路径的磁盘访问一律发生在进入同步块之前。
  */
 public final class RepositoryStore {
 
@@ -58,7 +69,15 @@ public final class RepositoryStore {
 
     private final List<RepositoryRecord> records = new ArrayList<>();
     private final Map<String, RepositoryRecord> byRepoId = new HashMap<>();
-    private final Map<String, RepositoryRecord> byPathKey = new HashMap<>();
+    /**
+     * 记录里写的路径 → 记录，键是 {@link #memoryKey}（不访问磁盘）。启动建索引只用它。
+     */
+    private final Map<String, RepositoryRecord> byMemoryKey = new HashMap<>();
+    /**
+     * 记录解析后的真实路径 → 记录，键是 {@link #realKey}。只由 {@link #refreshRealKeyIndex} 在后台填，
+     * 让界面线程的 {@link #findByPath} 也能识破“记录里存的是链接 / 8.3 短名”的老数据。
+     */
+    private final Map<String, RepositoryRecord> byRealKey = new HashMap<>();
 
     private RepositoryStore(Consumer<String> writeSink, Clock clock, int schemaVersion, boolean persistent) {
         this.writeSink = Objects.requireNonNull(writeSink, "writeSink");
@@ -144,8 +163,8 @@ public final class RepositoryStore {
                 if (!seenIds.add(record.repoId())) {
                     throw new IllegalArgumentException("重复 repoId: " + record.repoId());
                 }
-                String pathKey = indexKey(record.repoPath());
-                if (!seenPathKeys.add(pathKey)) {
+                String key = memoryKey(record.repoPath());
+                if (!seenPathKeys.add(key)) {
                     seenIds.remove(record.repoId());
                     throw new IllegalArgumentException("重复路径: " + record.path());
                 }
@@ -160,12 +179,10 @@ public final class RepositoryStore {
     private static RepositoryRecord decodeRecord(JsonObject obj, JsonDocumentLoader.DecodeContext ctx) {
         String repoId = JsonFieldReader.requireUuid(obj, "repoId");
         String path = JsonFieldReader.requireString(obj, "path", 1, RepositoryRecord.MAX_PATH_LENGTH);
-        if (path.isBlank()) {
-            throw new IllegalArgumentException("path 不能为空白");
-        }
-        Path parsedPath = Path.of(path);
-        if (!parsedPath.isAbsolute() || !parsedPath.equals(parsedPath.normalize())) {
-            throw new IllegalArgumentException("path 必须是规范化的绝对路径：" + path);
+        // 与记录构造器共用一条规则（§3.4.1 双端一致）：界面能写出的记录，这里一定读得回来
+        String pathProblem = RepositoryRecord.pathProblem(path);
+        if (pathProblem != null) {
+            throw new IllegalArgumentException(pathProblem);
         }
         String displayName = JsonFieldReader.requireString(
                 obj, "displayName", 1, RepositoryRecord.MAX_DISPLAY_NAME_LENGTH);
@@ -174,11 +191,9 @@ public final class RepositoryStore {
         OffsetDateTime lastOpenedAt = JsonFieldReader.requireOffsetDateTime(obj, "lastOpenedAt");
         int openCount = JsonFieldReader.requireInt(obj, "openCount", 1, Integer.MAX_VALUE);
         int lastCommitCount = JsonFieldReader.requireInt(obj, "lastCommitCount", 0, Integer.MAX_VALUE);
-        if (lastCommitCount > 0 && rootCommitHash == null) {
-            throw new IllegalArgumentException("仓库有提交时 rootCommitHash 不能为空");
-        }
-        if (lastCommitCount == 0 && rootCommitHash != null) {
-            throw new IllegalArgumentException("空仓库的 rootCommitHash 必须为 null");
+        String rootProblem = RepositoryRecord.rootCommitProblem(lastCommitCount, rootCommitHash);
+        if (rootProblem != null) {
+            throw new IllegalArgumentException(rootProblem);
         }
         boolean pinned = JsonFieldReader.requireBoolean(obj, "pinned");
         boolean archived = JsonFieldReader.requireBoolean(obj, "archived");
@@ -210,62 +225,150 @@ public final class RepositoryStore {
     }
 
     /**
-     * 按路径查找记录：经子目录、符号链接、8.3 短名或大小写不同的路径打开同一个仓库，都得到同一条（§3.4.3）。
+     * 按路径查找记录，<b>只做内存比较，不访问磁盘</b>，因此可以在 JavaFX 应用线程上调用（§3.4.3）。
      *
-     * <p>先试不做磁盘访问的比较键（启动时建立的索引用的就是它，见 {@link #indexKey}），再试
-     * {@link #pathKey} 解析出的真实路径。手工改坏或早期版本留下的记录可能存的是链接路径，
-     * 两种键都命中不了，此时才逐条解析记录的路径——只有这里会为老数据付一次磁盘访问，
-     * 正常命中都在内存里完成（§AGENTS.md：文件读写不放在界面线程）。
+     * <p>比较两条线索：记录里写的路径（{@link #memoryKey}，启动时建好），以及后台
+     * {@link #refreshRealKeyIndex} 登记的真实路径（{@link #realKey}）。前者覆盖“按记录里的写法打开”，
+     * 后者覆盖“老记录存的是链接 / 8.3 短名、用户按真实路径打开”。
+     *
+     * <p>链接写法需要解析真实路径才能命中，那是磁盘操作：这张表由后台刷新，界面线程只读。
+     * 后台（打开仓库、重新定位的检查任务）要用能当场解析的口径，请调 {@link #findByPathResolved}。
      */
     public synchronized Optional<RepositoryRecord> findByPath(Path path) {
-        String direct = indexKey(path);
-        RepositoryRecord hit = byPathKey.get(direct);
+        String key = memoryKey(path);
+        RepositoryRecord hit = byMemoryKey.get(key);
         if (hit != null) {
             return Optional.of(hit);
         }
-        Path real = realPathOrNull(path);
-        if (real == null) {
-            // 路径已经不存在：记录只可能是原样命中（上面查过了），换一种写法也解析不到它。
-            // 不往下走可以避免一次无用的逐条扫描——失效路径往往就在断开的网络盘上
-            return Optional.empty();
-        }
-        String resolved = normalizeKey(real);
-        if (!resolved.equals(direct)) {
-            hit = byPathKey.get(resolved);
-            if (hit != null) {
-                return Optional.of(hit);
-            }
-        }
-        return findResolvedPath(resolved);
+        return Optional.ofNullable(byRealKey.get(key));
     }
 
     /**
-     * 老数据兼容：记录存的是链接或 8.3 短路径时，索引键也是那种写法，上面的直接查找对不上。
-     * 逐条把记录的路径解析成真实路径再比较，命中就返回，不改写记录也不改索引。
+     * 按真实路径查找记录，<b>会访问磁盘</b>：只允许在后台线程调用。
+     *
+     * <p>先用 {@link #resolveRealPath} 把查询路径解析成真实路径（路径已失效时回溯到最深存在的祖先，
+     * 再拼回剩下的相对段——失效记录的叶目录被删掉、父目录是 8.3 短名或链接时，仍然要能命中，
+     * 否则 P9 不会给出“重新定位…”），再在内存里查；仍然落空才逐条解析记录路径做老数据兼容。
+     *
+     * <p>整条路径连根都解析不到（断开的网络盘）时退回字符串比较：这类查询本来也指不到任何记录。
      */
-    private Optional<RepositoryRecord> findResolvedPath(String key) {
-        for (RepositoryRecord record : records) {
+    public Optional<RepositoryRecord> findByPathResolved(Path path) {
+        Optional<Path> resolved = resolveRealPath(path);
+        if (resolved.isEmpty()) {
+            return findByPath(path);
+        }
+        String key = realKey(resolved.get());
+        Optional<RepositoryRecord> hit = findByPath(resolved.get());
+        return hit.isPresent() ? hit : scanRecordsByRealKey(key);
+    }
+
+    /**
+     * 后台重建真实路径索引：把每条记录的路径解析成真实路径，登记为 {@link #findByPath} 的第二条线索。
+     *
+     * <p>调用方必须在后台线程（启动后的失效路径检查已经要 stat 每条记录，顺带做这件事）。
+     * 磁盘访问全部发生在同步块之外：先算好新表，再一次性换进去，界面线程读到的始终是完整的一版。
+     * 解析不出来的记录（手工改坏、断开的网络盘）不进这张表，不影响其他记录。
+     */
+    public void refreshRealKeyIndex() {
+        Map<String, RepositoryRecord> fresh = new HashMap<>();
+        for (RepositoryRecord record : records()) {
+            String key = realKeyOrNull(record);
+            if (key != null) {
+                fresh.putIfAbsent(key, record);
+            }
+        }
+        synchronized (this) {
+            byRealKey.clear();
+            byRealKey.putAll(fresh);
+        }
+    }
+
+    /**
+     * 老数据兼容：记录存的是链接或 8.3 短路径时，两条内存线索都可能对不上。
+     * 逐条把记录的路径解析成真实路径再比较，命中就返回，不改写记录也不改索引。
+     *
+     * <p>真实路径在解析过程中已算好，直接比较字符串；同步块只在取快照时短暂持有。
+     */
+    private Optional<RepositoryRecord> scanRecordsByRealKey(String key) {
+        for (RepositoryRecord record : records()) {
+            if (key.equals(realKeyOrNull(record))) {
+                return Optional.of(record);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 记录路径的真实路径键；路径无法解析（手工改坏）时为 null。 */
+    private static String realKeyOrNull(RepositoryRecord record) {
+        try {
+            return realKey(record.repoPath());
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /** 真实路径的比较键：解析到真实路径后按平台折叠大小写。 */
+    static String realKey(Path realPath) {
+        return caseFold(realPath.toString());
+    }
+
+    /**
+     * 解析真实路径：先直接 {@code toRealPath()}；路径已经不存在（记录失效、叶目录被删或移走）时
+     * 逐级向上找到最深的存在祖先再解析，最后拼回剩下的相对段（#31 验收第 3 条）。
+     *
+     * <p>例：{@code D:\链接\仓库} 里的 {@code 仓库} 已删除、{@code D:\链接} 是指向 {@code D:\真实} 的链接，
+     * 解析结果是 {@code D:\真实\仓库}——与记录里存真实路径的写法落在同一个键上，因此 P9 仍能给出“重新定位…”。
+     *
+     * <p>连根都解析不到（断开的网络盘）时返回 empty，由调用方决定回退策略。
+     */
+    static Optional<Path> resolveRealPath(Path path) {
+        Path existing = path.toAbsolutePath().normalize();
+        Path remainder = null;
+        while (existing != null) {
             try {
-                if (pathKey(record.repoPath()).equals(key)) {
-                    return Optional.of(record);
+                Path real = existing.toRealPath();
+                return Optional.of(remainder == null ? real : real.resolve(remainder));
+            } catch (IOException | SecurityException e) {
+                Path name = existing.getFileName();
+                if (name != null) {
+                    remainder = remainder == null ? name : name.resolve(remainder);
                 }
-            } catch (InvalidPathException e) {
-                // 记录被手工改坏：无法参与路径比较，跳过即可
+                existing = existing.getParent();
             }
         }
         return Optional.empty();
     }
 
     /**
+     * 内存比较键：只做字符串层面的规范化（绝对化、去 {@code .} 与 {@code ..}、Windows 下转小写），
+     * <b>不访问磁盘</b>。
+     *
+     * <p>启动时给每条记录建索引只能用这个键——{@code toRealPath()} 在断开的网络盘上可能阻塞很久，
+     * 而加载 repositories.json 发生在 JavaFX 应用线程（§AGENTS.md）。链接写法的等价性由
+     * {@link #refreshRealKeyIndex} 与 {@link #findByPathResolved} 补上。
+     */
+    public static String memoryKey(Path path) {
+        return caseFold(path.toAbsolutePath().normalize().toString());
+    }
+
+    /** Windows 路径不区分大小写，比较键统一转小写；其他平台保持原样。 */
+    private static String caseFold(String key) {
+        return Platform.isWindows() ? key.toLowerCase(Locale.ROOT) : key;
+    }
+
+    /**
      * 计算这次打开应该落到的记录：已有记录则更新（打开次数 +1、取消归档），没有则新建一条。
      * 只返回内存中的对象，不写入文件——只有打开成功后才调用 {@link #commit}。
+     *
+     * <p>用 {@link #findByPathResolved}：本方法由 {@code RepositoryLoader} 在后台线程调用，
+     * 在这里解析真实路径既能识别链接写法的老记录，也不受后台别名索引刷新进度影响（打开的瞬间就能对上）。
      *
      * @param repoRoot       已经规范化的仓库根目录
      * @param rootCommitHash 没有父提交的最早一条提交；空仓库为 null
      */
     public RepositoryRecord prepareOpen(Path repoRoot, String rootCommitHash, int commitCount) {
         OffsetDateTime now = OffsetDateTime.now(clock);
-        return findByPath(repoRoot)
+        return findByPathResolved(repoRoot)
                 .map(existing -> existing.reopened(repoRoot, rootCommitHash, commitCount, now))
                 .orElseGet(() -> RepositoryRecord.firstOpened(UUID.randomUUID(), repoRoot, rootCommitHash,
                         commitCount, now));
@@ -276,7 +379,7 @@ public final class RepositoryStore {
      * 找不到记录时（例如记录被手工删除）退回新建一条，保证刷新后仍能正常显示。
      */
     public RepositoryRecord prepareRefresh(Path repoRoot, String rootCommitHash, int commitCount) {
-        return findByPath(repoRoot)
+        return findByPathResolved(repoRoot)
                 .map(existing -> existing.refreshed(repoRoot, rootCommitHash, commitCount))
                 .orElseGet(() -> RepositoryRecord.firstOpened(UUID.randomUUID(), repoRoot, rootCommitHash,
                         commitCount, OffsetDateTime.now(clock)));
@@ -296,12 +399,13 @@ public final class RepositoryStore {
             } else {
                 records.add(record);
             }
-            removePathIndex(previous);
+            removeRecordIndex(previous);
         } else {
             records.add(record);
         }
         byRepoId.put(record.repoId(), record);
-        indexPath(record);
+        indexRecord(record);
+        dropRealAliases(record.repoId());
         save();
     }
 
@@ -321,8 +425,9 @@ public final class RepositoryStore {
             throw new IllegalArgumentException("没有这条仓库记录：" + record.repoId());
         }
         // §3.4.3 的"path 全局唯一"是持久化层自己的不变量：界面层的重复检查只是为了给出更友好的
-        // 文案，服务层或以后的功能直接调用 update 时也必须被挡住，否则 byPathKey 会被另一条记录顶掉。
-        // 用 findByPath 而不是直接查索引：老记录可能存的是链接路径，纯字符串比较会漏判
+        // 文案，服务层或以后的功能直接调用 update 时也必须被挡住，否则内存索引会被另一条记录顶掉。
+        // 这里只查内存（界面线程不能解析真实路径）；链接写法的老记录由后台刷新好的别名索引覆盖，
+        // 界面在重新定位前也已经在后台任务里查过一次（MainWindow.applyRelocation）
         RepositoryRecord occupant = occupantOf(record);
         if (occupant != null && !occupant.repoId().equals(record.repoId())) {
             throw new IllegalArgumentException("这个位置已经是另一条仓库记录：" + record.path());
@@ -334,8 +439,9 @@ public final class RepositoryStore {
             records.set(index, record);
         }
         byRepoId.put(record.repoId(), record);
-        removePathIndex(previous);
-        indexPath(record);
+        removeRecordIndex(previous);
+        indexRecord(record);
+        dropRealAliases(record.repoId());
         save();
     }
 
@@ -351,53 +457,16 @@ public final class RepositoryStore {
         writeSink.accept(serialize(schemaVersion, records));
     }
 
-    /**
-     * 路径比较键：解析到真实路径（§3.4.3 的 {@code Path.toRealPath()}），再按 Windows 不区分大小写转小写。
-     *
-     * <p>解析真实路径才能让同一仓库的链接写法、8.3 短名与真实路径落到同一个键上。路径已经不存在
-     * （记录失效、断开的网络盘）或没有权限时退回 {@code toAbsolutePath().normalize()}：
-     * 这类路径本来就查不到记录，回退只是为了不抛异常（#31）。
-     */
-    public static String pathKey(Path path) {
-        Path real = realPathOrNull(path);
-        return normalizeKey(real != null ? real : path.toAbsolutePath().normalize());
-    }
-
-    /** 解析真实路径；路径不存在、没有权限或断开的网络盘返回 null。 */
-    private static Path realPathOrNull(Path path) {
-        try {
-            return path.toRealPath();
-        } catch (IOException | SecurityException e) {
-            return null;
-        }
-    }
-
-    /**
-     * 索引键：只做字符串层面的规范化，不访问磁盘。
-     *
-     * <p>启动时给每条记录建索引只能用这个键——{@code toRealPath()} 在断开的网络盘上可能阻塞很久，
-     * 而加载 repositories.json 发生在 JavaFX 应用线程（§AGENTS.md）。匹配由 {@link #findByPath}
-     * 补上真实路径那一步，结果与直接用 {@link #pathKey} 建索引一致。
-     */
-    private static String indexKey(Path path) {
-        return normalizeKey(path.toAbsolutePath().normalize());
-    }
-
-    private static String normalizeKey(Path path) {
-        String key = path.toString();
-        return Platform.isWindows() ? key.toLowerCase(Locale.ROOT) : key;
-    }
-
     private void add(RepositoryRecord record) {
         records.add(record);
         byRepoId.put(record.repoId(), record);
-        indexPath(record);
+        indexRecord(record);
     }
 
-    /** 建立路径索引。手工改坏的路径不影响其他记录，只是查不到。 */
-    private void indexPath(RepositoryRecord record) {
+    /** 建立内存路径索引。手工改坏的路径不影响其他记录，只是查不到。 */
+    private void indexRecord(RepositoryRecord record) {
         try {
-            byPathKey.put(indexKey(record.repoPath()), record);
+            byMemoryKey.put(memoryKey(record.repoPath()), record);
         } catch (InvalidPathException e) {
             // 路径无法解析：记录仍保留在列表中，只是无法通过路径打开
         }
@@ -418,10 +487,21 @@ public final class RepositoryStore {
         }
     }
 
+    /**
+     * 丢掉这条记录在真实路径别名表里的旧条目。
+     *
+     * <p>路径刚变过（提交打开结果、重新定位），别名表里可能还留着旧路径的键；不清理的话，
+     * 按旧路径查找会命中这条已经搬走的记录。新路径的别名由下一次后台刷新补上，
+     * 而新路径本来就是解析过的真实路径，内存索引已经覆盖。
+     */
+    private void dropRealAliases(String repoId) {
+        byRealKey.values().removeIf(record -> record.repoId().equals(repoId));
+    }
+
     /** 移除旧路径的索引；路径改坏时同样忽略。 */
-    private void removePathIndex(RepositoryRecord record) {
+    private void removeRecordIndex(RepositoryRecord record) {
         try {
-            byPathKey.remove(indexKey(record.repoPath()));
+            byMemoryKey.remove(memoryKey(record.repoPath()));
         } catch (InvalidPathException e) {
             // 原本就没能建立索引，无需移除
         }

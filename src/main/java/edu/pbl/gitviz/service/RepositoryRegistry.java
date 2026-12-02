@@ -118,14 +118,40 @@ public final class RepositoryRegistry implements AutoCloseable {
         return RecentRepos.visible(store.records(), RecentRepos.DEFAULT_MAX_RECENT, filter);
     }
 
-    /** 两个路径是否指向同一个仓库：经子目录、符号链接或大小写差异都能识别。 */
+    /**
+     * 两个路径是否指向同一个仓库（§3.4.3）。
+     *
+     * <p>只比较内存中的字符串键，不访问磁盘，可以在 JavaFX 应用线程上调用。两个参数都应当是
+     * 打开 / 检查流程解析过的真实路径（会话根目录、最近记录里的路径），此时链接与大小写写法已经一致；
+     * 需要当场解析真实路径的场合请改用 {@link #findKnownRecord}（后台线程）。
+     */
     public boolean isSameRepository(Path first, Path second) {
-        return RepositoryStore.pathKey(first).equals(RepositoryStore.pathKey(second));
+        return RepositoryStore.memoryKey(first).equals(RepositoryStore.memoryKey(second));
     }
 
-    /** 按路径查找记录：用于判断一个路径是不是已经在最近列表中（重新定位时的重复检查）。 */
+    /** 按路径查找记录，只查内存索引：用于判断一个路径是不是已经在最近列表中（界面线程）。 */
     public Optional<RepositoryRecord> findByPath(Path path) {
         return store.findByPath(path);
+    }
+
+    /**
+     * 按真实路径查找记录，<b>会访问磁盘，只能在后台线程调用</b>。
+     *
+     * <p>用于“这个路径是不是某条已知记录”的后台预查：链接写法、8.3 短名、叶目录已被删除的记录都能命中，
+     * 结果交给界面线程使用（P9 的“重新定位…”、重新定位前的占用检查），界面线程因此不必再解析路径。
+     */
+    public Optional<RepositoryRecord> findKnownRecord(Path path) {
+        return store.findByPathResolved(path);
+    }
+
+    /**
+     * 按真实路径重建记录的别名索引，<b>后台线程调用</b>。
+     *
+     * <p>之后界面线程的 {@link #findByPath} 也能识破“记录里存的是链接 / 8.3 短名”的老数据。
+     * 启动与每次重新定位后各跑一次，成本是每条记录一次 {@code toRealPath()}。
+     */
+    public void refreshRealPathIndex() {
+        store.refreshRealKeyIndex();
     }
 
     /**

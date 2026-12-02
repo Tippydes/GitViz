@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -181,12 +182,33 @@ class RepositoryRecordTest {
     }
 
     @Test
-    void aHandCorruptedPathIsStillRepresentable() {
-        // 手工改坏的路径（混进 NUL）无法解析，仍允许构造：记录留在列表里，用户还能置顶、改名、重新定位（§3.7）
-        RepositoryRecord broken = new RepositoryRecord(REPO_ID, "坏路径\u0000repo", "坏记录", null, FIRST, FIRST,
-                1, 0, false, false, ActiveTab.HISTORY, null);
+    void aHandCorruptedPathIsRejectedOnBothSides() {
+        // 手工改坏的路径（混进 NUL）无法解析：写入端与加载端用同一条规则拒绝（§3.4.1 双端一致）。
+        // 这种记录只可能来自手工编辑文件，加载时就会被跳过并计入“已跳过 N 条”（§3.7），
+        // 因此不需要“构造得出来、却存不进下一次启动”的中间状态（#31 复审）
+        assertThrows(IllegalArgumentException.class,
+                () -> new RepositoryRecord(REPO_ID, "坏路径\u0000repo", "坏记录", null, FIRST, FIRST,
+                        1, 0, false, false, ActiveTab.HISTORY, null));
+    }
 
-        assertEquals("坏路径\u0000repo", broken.path());
+    @Test
+    void pathProblemIsTheSharedRuleWithTheLoader() {
+        // 双端一致（§3.4.1、#31 复审）：加载端 decodeRecord 直接调用这个方法，两边不再各写一套
+        assertNull(RepositoryRecord.pathProblem(syntheticPath("正常仓库")));
+        assertNotNull(RepositoryRecord.pathProblem(""));
+        assertNotNull(RepositoryRecord.pathProblem("   "));
+        assertNotNull(RepositoryRecord.pathProblem("相对路径/仓库"));
+        String unnormalized = Path.of(syntheticPath("仓库")).resolve("..").resolve("仓库").toString();
+        assertNotNull(RepositoryRecord.pathProblem(unnormalized), "含 .. 的路径不是规范形式");
+        assertNotNull(RepositoryRecord.pathProblem("坏路径\u0000repo"));
+    }
+
+    @Test
+    void rootCommitProblemIsTheSharedRuleWithTheLoader() {
+        assertNull(RepositoryRecord.rootCommitProblem(0, null));
+        assertNull(RepositoryRecord.rootCommitProblem(3, ROOT_HASH));
+        assertNotNull(RepositoryRecord.rootCommitProblem(3, null));
+        assertNotNull(RepositoryRecord.rootCommitProblem(0, ROOT_HASH));
     }
 
     private static RepositoryRecord recordWith(String path) {
