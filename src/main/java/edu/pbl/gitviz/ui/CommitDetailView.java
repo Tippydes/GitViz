@@ -1,7 +1,7 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.CommitRecord;
-import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.service.CommitNavigation;
 import edu.pbl.gitviz.service.DiffService;
@@ -142,13 +142,16 @@ public final class CommitDetailView extends VBox {
     }
 
     /**
-     * #19 设置透传入口：把默认差异选项、折叠阈值与差异字号注入差异子面板。
-     * 只影响后续浏览，本 ticket 不接入设置页，也不写盘。
+     * 设置透传入口（#19）：把默认差异选项、折叠阈值、差异字号与界面字号注入差异子面板。
+     *
+     * <p>字号立即生效（{@code DiffPane} 会刷新已渲染的行）；默认选项在正浏览某次提交时不改动当前控件，
+     * 下次进入 P5 才成为初始值——与"P5 中的临时修改只对本次浏览生效"是同一套语义（§2.2.4 ⑤）。
      */
-    public void applyDiffSettings(DiffOptions options, int largeDiffThreshold, int diffFontSize) {
-        diffPane.setDefaultOptions(options);
-        diffPane.setLargeDiffThreshold(largeDiffThreshold);
-        diffPane.setDiffFontSize(diffFontSize);
+    public void applyDiffSettings(AppSettings settings) {
+        diffPane.setDefaultOptions(settings.diffOptions());
+        diffPane.setLargeDiffThreshold(settings.largeDiffThreshold());
+        diffPane.setDiffFontSize(settings.diffFontSize());
+        diffPane.setUiFontSize(settings.uiFontSize());
     }
 
     /** 当前正在查看的提交哈希；未打开时为 null（供 T09 返回列表定位）。 */

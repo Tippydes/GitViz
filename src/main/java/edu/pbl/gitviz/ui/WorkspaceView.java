@@ -1,6 +1,7 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.ActiveTab;
+import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
@@ -150,6 +151,14 @@ public final class WorkspaceView extends BorderPane {
         setCenter(contentHost);
         setBottom(createStatusBar());
         showHistoryPanel();
+    }
+
+    /**
+     * 把设置里的差异默认值传给 P5（#19）：字号立即生效，默认选项在下次进入 P5 时生效
+     * （正在浏览时不会改动用户刚调过的选项，§2.2.4 ⑤）。
+     */
+    public void applyDiffSettings(AppSettings settings) {
+        commitDetailView.applyDiffSettings(settings);
     }
 
     /**
