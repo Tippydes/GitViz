@@ -190,11 +190,7 @@ public final class HistoryView extends VBox {
         timelineToggle.getStyleClass().add("view-toggle");
         listToggle.setTooltip(UiSupport.tooltip("按时间倒序列出提交，信息密度更高"));
         timelineToggle.setTooltip(UiSupport.tooltip("按日期分组，用竖线与圆点看什么时候集中提交"));
-        group.selectedToggleProperty().addListener((obs, prev, curr) -> {
-            if (curr == null && prev != null) {
-                ((ToggleButton) prev).setSelected(true);
-            }
-        });
+        UiSupport.keepOneSelected(group);
         listToggle.setOnAction(event -> showListView());
         timelineToggle.setOnAction(event -> showTimelineView());
         HBox box = new HBox(4, listToggle, timelineToggle);
@@ -318,6 +314,16 @@ public final class HistoryView extends VBox {
     /** 当前筛选结果中的选中提交；没有选择时为 null。 */
     public CommitRecord selectedCommit() {
         return selection.resolve(visibleCommits);
+    }
+
+    /** 该提交是否在当前筛选结果中；P6 双击书签时用它决定要不要先清空筛选（T12）。 */
+    public boolean containsVisible(String hash) {
+        return visibleHashes.contains(hash);
+    }
+
+    /** 当前筛选结果的哈希快照，供 P6 双击书签进入 P5 时作为"上一条 / 下一条"的依据（T08、T12）。 */
+    public List<String> visibleHashes() {
+        return visibleCommits.stream().map(CommitRecord::hash).toList();
     }
 
     /** 更新当前仓库有书签的提交集合，并立即重绘列表与时间线中的 ★。 */

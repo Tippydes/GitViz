@@ -2,7 +2,6 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.BookmarkRules;
 import edu.pbl.gitviz.model.CommitBookmark;
-import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.BookmarkService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
@@ -59,7 +58,6 @@ final class BookmarkDialog {
 
     private final Dialog<Result> dialog = new Dialog<>();
     private final BookmarkService service;
-    private final CommitRecord commit;
     private final CommitBookmark draft;
     private final boolean editing;
     private final BookmarkEditorState state;
@@ -76,11 +74,10 @@ final class BookmarkDialog {
 
     private boolean closingNormally;
 
-    private BookmarkDialog(Window owner, BookmarkService service, CommitRecord commit, CommitBookmark draft) {
+    private BookmarkDialog(Window owner, BookmarkService service, CommitBookmark draft) {
         this.service = Objects.requireNonNull(service, "service");
-        this.commit = Objects.requireNonNull(commit, "commit");
         this.draft = Objects.requireNonNull(draft, "draft");
-        this.editing = service.find(draft.repoId(), commit.hash()).isPresent();
+        this.editing = service.find(draft.repoId(), draft.commitHash()).isPresent();
         this.state = new BookmarkEditorState(draft);
 
         dialog.initOwner(owner);
@@ -93,8 +90,12 @@ final class BookmarkDialog {
         configureContent();
     }
 
-    static Optional<Result> show(Window owner, BookmarkService service, CommitRecord commit, CommitBookmark draft) {
-        BookmarkDialog editor = new BookmarkDialog(owner, service, commit, draft);
+    /**
+     * 打开 P7。只依赖书签本身：提交标题与作者来自创建时的快照，所以指向已被 rebase 掉的提交的
+     * 失效书签也能正常编辑（§2.2.5 ②）。
+     */
+    static Optional<Result> show(Window owner, BookmarkService service, CommitBookmark draft) {
+        BookmarkDialog editor = new BookmarkDialog(owner, service, draft);
         return editor.showAndWait();
     }
 
@@ -106,10 +107,10 @@ final class BookmarkDialog {
 
         Label heading = new Label(editing ? "编辑书签与笔记" : "添加书签与笔记");
         heading.getStyleClass().add("dialog-title");
-        Label commitLine = new Label(commit.shortHash() + " · " + displaySubject());
+        Label commitLine = new Label(UiSupport.shortHash(draft.commitHash()) + " · " + displaySubject());
         commitLine.getStyleClass().add("bookmark-dialog-commit");
         commitLine.setWrapText(true);
-        Label authorLine = new Label("作者：" + commit.authorName());
+        Label authorLine = new Label("作者：" + draft.authorSnapshot());
         authorLine.getStyleClass().add("muted");
         authorLine.setWrapText(true);
 
@@ -428,6 +429,6 @@ final class BookmarkDialog {
     }
 
     private String displaySubject() {
-        return UiSupport.commitSubjectText(commit.subject(), false);
+        return UiSupport.commitSubjectText(draft.subjectSnapshot(), false);
     }
 }

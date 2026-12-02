@@ -2,6 +2,7 @@ package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.persistence.BookmarkStore;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static edu.pbl.gitviz.service.TestCommits.commit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BookmarkServiceTest {
@@ -217,6 +219,48 @@ class BookmarkServiceTest {
             assertEquals(draft.createdAt(), saved.bookmark().updatedAt());
             assertEquals("回拨后编辑", saved.bookmark().note());
         }
+    }
+
+    @Test
+    void entriesMarkBookmarksAsValidOrDanglingAgainstTheSession() throws Exception {
+        try (PersistenceService persistence = PersistenceService.open(temp.resolve("data"), CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repository = registerRepository(registry, temp.resolve("仓库"));
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord present = commit("a".repeat(40), "作者", "a@example.com",
+                    "还在历史里", "2026-11-01T10:00:00+08:00");
+            CommitRecord rebased = commit("b".repeat(40), "赵同学", "b@example.com",
+                    "已被 rebase 掉", "2026-11-02T10:00:00+08:00");
+            service.save(service.draftFor(repository.repoId(), present));
+            service.save(service.draftFor(repository.repoId(), rebased));
+
+            List<BookmarkEntry> entries = service.entries(repository.repoId(),
+                    sessionOf(repository, List.of(present)));
+
+            assertEquals(2, entries.size());
+            BookmarkEntry valid = byHash(entries, present.hash());
+            BookmarkEntry dangling = byHash(entries, rebased.hash());
+            assertTrue(valid.valid());
+            assertEquals(present, valid.commit());
+            assertFalse(dangling.valid());
+            assertEquals("已被 rebase 掉", dangling.subject(), "失效后仍用创建时的快照显示标题");
+            assertEquals("赵同学", dangling.author());
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.entries("c".repeat(36), sessionOf(repository, List.of(present))),
+                    "不能拿别的仓库的会话匹配书签");
+        }
+    }
+
+    private static BookmarkEntry byHash(List<BookmarkEntry> entries, String hash) {
+        return entries.stream()
+                .filter(entry -> entry.bookmark().commitHash().equals(hash))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static RepositorySession sessionOf(RepositoryRecord record, List<CommitRecord> commits) {
+        return new RepositorySession(Path.of("repo"), new HeadInfo(commits.get(0).hash(), "refs/heads/main"),
+                commits, List.of(), record, CacheStatus.none());
     }
 
     private static RepositoryRecord registerRepository(RepositoryRegistry registry, Path path) {

@@ -1,9 +1,12 @@
 package edu.pbl.gitviz.model;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -53,9 +56,25 @@ public final class BookmarkRules {
         return List.copyOf(normalized);
     }
 
+    /**
+     * 把一批标签按不区分大小写去重、再按字典序排序，保留每种写法首次出现的那一个。
+     *
+     * <p>P6 的标签筛选栏（按当前仓库的书签）与 P7 的标签建议（按服务层已有的书签）用的是同一条
+     * 规则，放在这里让两处结果不会在"ABC 与 abc 算不算同一个"上出现分歧。
+     */
+    public static List<String> distinctSortedTags(Collection<String> tags) {
+        Objects.requireNonNull(tags, "tags");
+        Map<String, String> byKey = new LinkedHashMap<>();
+        for (String tag : tags) {
+            if (tag != null && !tag.isBlank()) {
+                byKey.putIfAbsent(tag.toLowerCase(Locale.ROOT), tag);
+            }
+        }
+        return byKey.values().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
     /** @return 不合格时的中文说明；合格时返回 null */
-    public static String tagProblem(String tag) {
-        if (tag == null || tag.isBlank()) {
+    public static String tagProblem(String tag) {        if (tag == null || tag.isBlank()) {
             return "标签不能为空";
         }
         if (tag.length() > MAX_TAG_LENGTH) {
@@ -71,8 +90,7 @@ public final class BookmarkRules {
     }
 
     /** @return 不合格时的中文说明；合格时返回 null */
-    public static String noteProblem(String note) {
-        String value = note == null ? "" : note;
+    public static String noteProblem(String note) {        String value = note == null ? "" : note;
         if (value.length() > MAX_NOTE_LENGTH) {
             return "笔记最多 " + MAX_NOTE_LENGTH + " 字，当前 " + value.length() + " 字";
         }

@@ -1339,3 +1339,119 @@
     -fx-background-radius: 6;
     -fx-padding: 8 10;
 }
+
+/* ---------- P6 书签笔记页（§2.2.5 ①②） ---------- */
+
+.bookmarks-view {
+    -fx-padding: 16;
+    -fx-spacing: 10;
+    -fx-background-color: -gv-card;
+}
+
+.bookmarks-toolbar .text-field,
+.bookmarks-toolbar .combo-box {
+    -fx-font-size: 0.857em;
+}
+
+.bookmark-tag-filter {
+    -fx-font-size: 0.857em;
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 2 10;
+    -fx-text-fill: -gv-text;
+}
+
+.bookmark-tag-filter:hover {
+    -fx-background-color: -gv-hover;
+}
+
+/* 选中的标签用深色底，与左侧导航的选中项保持一致 */
+.bookmark-tag-filter:selected {
+    -fx-background-color: -gv-nav-selected;
+    -fx-border-color: -gv-nav-selected;
+    -fx-text-fill: -gv-on-accent;
+}
+
+.bookmark-list {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+/* 卡片自带边框与圆角，列表单元格只负责留出间距 */
+.bookmark-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 3 2;
+}
+
+.bookmark-list .list-cell:filled:selected {
+    -fx-background-color: transparent;
+}
+
+.bookmark-list .list-cell:filled:hover .bookmark-card {
+    -fx-border-color: -gv-accent;
+}
+
+.bookmark-list .list-cell:filled:selected .bookmark-card {
+    -fx-background-color: -gv-info-bg;
+    -fx-border-color: -gv-info-border;
+}
+
+.bookmark-card {
+    -fx-background-color: -gv-card;
+    -fx-border-color: -gv-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 10 12;
+}
+
+/* 失效书签：灰色虚线框，与有效卡片刻意区分（§2.2.5 ②） */
+.bookmark-card.dangling {
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-neutral;
+    -fx-border-style: segments(5, 4) line-cap round;
+}
+
+.bookmark-card-hash {
+    -fx-font-family: "Monospaced";
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+}
+
+.bookmark-card-title {
+    -fx-font-size: 1em;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.bookmark-card.dangling .bookmark-card-title {
+    -fx-text-fill: -gv-muted;
+}
+
+.bookmark-dangling-badge {
+    -fx-font-size: 0.786em;
+    -fx-text-fill: -gv-warning;
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 1 8;
+}
+
+.bookmark-card-note {
+    -fx-font-size: 0.929em;
+    -fx-text-fill: -gv-text;
+}
+
+.bookmark-card-meta {
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+}
+
+.bookmarks-footer {
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+}

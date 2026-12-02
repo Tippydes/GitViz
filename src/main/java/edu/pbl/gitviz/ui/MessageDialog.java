@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.git.GitException;
@@ -191,7 +192,60 @@ final class MessageDialog {
         return Optional.ofNullable(dialog.showAndWait().orElse(null));
     }
 
-    /** 只说明一件事的提示框（例如“这个文件夹已经是列表中的另一个仓库”），只有一个“知道了”。 */
+    /**
+     * 失效书签的处置（§2.2.5 ②、§2.3.1 T23）：说明为什么失效，让用户选择保留还是删除。
+     * 关闭窗口或按 Esc 视为保留；"删除书签"不是默认按钮，避免误按 Enter 丢掉笔记。
+     */
+    static DanglingChoice chooseForDanglingBookmark(Window owner, CommitBookmark bookmark, boolean canDelete) {
+        Dialog<DanglingChoice> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle("书签已失效");
+        dialog.setResizable(true);
+
+        DialogPane pane = configurePane(dialog, "?", "dialog-icon-question", "这条书签已失效", 600);
+        String explain = "书签指向的提交 " + UiSupport.shortHash(bookmark.commitHash())
+                + " 已不在当前历史中。常见原因是组员执行了 git rebase、git reset 或 git commit --amend "
+                + "改写了历史；也可能该提交在还没有拉取的分支上。\n\n"
+                + "标题、作者和提交时间来自创建书签时保存的快照，笔记和标签也完整保存在 bookmarks.json 中，"
+                + "不会因为历史改写而丢失。可以保留它（历史恢复后会自动重新匹配），也可以现在删除。";
+        VBox content = new VBox(10, wrappedLabel(explain, 560));
+        if (!canDelete) {
+            Label readOnly = wrappedLabel(
+                    "当前无法写入 bookmarks.json（数据目录只读或磁盘空间不足），因此暂时不能删除书签。",
+                    560);
+            readOnly.getStyleClass().add("dialog-warning");
+            readOnly.setWrapText(true);
+            content.getChildren().add(readOnly);
+        }
+        pane.setContent(content);
+
+        ButtonType keep = new ButtonType("保留", ButtonData.CANCEL_CLOSE);
+        ButtonType delete = new ButtonType("删除书签", ButtonData.OTHER);
+        pane.getButtonTypes().addAll(keep, delete);
+        Button keepButton = (Button) pane.lookupButton(keep);
+        Button deleteButton = (Button) pane.lookupButton(delete);
+        if (keepButton != null) {
+            keepButton.setDefaultButton(true);
+            keepButton.setCancelButton(true);
+        }
+        if (deleteButton != null) {
+            deleteButton.setDefaultButton(false);
+            deleteButton.setDisable(!canDelete);
+        }
+        dialog.setResultConverter(button -> button == delete ? DanglingChoice.DELETE : DanglingChoice.KEEP);
+        return dialog.showAndWait().orElse(DanglingChoice.KEEP);
+    }
+
+    /** 失效书签的两种处置（T23）；关闭窗口等同于保留。 */
+    enum DanglingChoice {
+        KEEP,
+        DELETE
+    }
+
+    /**
+     * 只说明一件事的提示框（例如“这个文件夹已经是列表中的另一个仓库”），只有一个“知道了”。
+     */
     static void inform(Window owner, String title, String message) {
         Dialog<Void> dialog = new Dialog<>();
         dialog.initOwner(owner);

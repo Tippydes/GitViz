@@ -136,6 +136,11 @@ public final class MainWindow {
                 workspaceView.showStats();
             }
         });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.DIGIT3, KeyCombination.SHORTCUT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.showBookmarks();
+            }
+        });
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
                 this::chooseFolder);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN),
@@ -872,7 +877,7 @@ public final class MainWindow {
         welcomeView.focusPathField();
     }
 
-    /** Ctrl+F：把光标移到 P3 筛选栏的关键词框；P5 打开时由工作区自己忽略（§2.3.5 表 5）。 */
+    /** Ctrl+F：把光标移到当前子页的搜索框——P3 筛选关键词、P6 书签搜索（§2.3.5 表 5）。 */
     private void focusFilter() {
         if (session != null) {
             workspaceView.focusKeyword();

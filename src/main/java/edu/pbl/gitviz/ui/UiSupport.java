@@ -9,6 +9,7 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -95,6 +96,19 @@ public final class UiSupport {
     static String commitSubjectText(String subject, boolean bookmarked) {
         String base = subject == null || subject.isEmpty() ? "（无提交说明）" : subject;
         return (bookmarked ? "★ " : "") + base;
+    }
+
+    /**
+     * 导航式单选：再次点击当前项不取消选中，否则列表会在"全部"与空结果之间跳一下。
+     *
+     * <p>P3 的列表/时间线、工作区左侧导航、P6 的标签栏都是这个交互，逻辑放在一处避免三份实现漂移。
+     */
+    static void keepOneSelected(ToggleGroup group) {
+        group.selectedToggleProperty().addListener((observable, previous, current) -> {
+            if (current == null && previous != null) {
+                previous.setSelected(true);
+            }
+        });
     }
 
     /** 列表行与时间线提交行共用的右键菜单（§2.2.2 ⑤）。 */

@@ -6,6 +6,7 @@ import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.TimeZoneMode;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -106,5 +107,23 @@ public final class TimeDisplay {
     /** 提交在显示时区下属于哪一天，供按日筛选和分组；时间未知时为 empty。 */
     public Optional<LocalDate> displayDate(CommitRecord commit) {
         return toDisplayTime(commit).map(ZonedDateTime::toLocalDate);
+    }
+
+    /**
+     * 格式化书签里保存的提交时间 / 笔记更新时间快照（§2.2.5 ②、§3.4.5）。
+     *
+     * <p>快照自带提交者时区，不依附于某条当前提交；仍遵守"时间显示方式"设置：
+     * 提交者时区直接显示原偏移，本机时区则换算过去。
+     *
+     * @param timestamp 快照时间；为 null（Git 无法提供提交时间）时返回 {@link #UNKNOWN}
+     */
+    public String formatSnapshot(OffsetDateTime timestamp) {
+        if (timestamp == null) {
+            return UNKNOWN;
+        }
+        ZonedDateTime display = mode == TimeZoneMode.COMMIT
+                ? timestamp.toZonedDateTime()
+                : timestamp.atZoneSameInstant(localZone);
+        return display.format(formatter);
     }
 }
