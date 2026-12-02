@@ -3,6 +3,7 @@ package edu.pbl.gitviz.service;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.persistence.AnalysisCache;
+import edu.pbl.gitviz.persistence.CacheMeta;
 import edu.pbl.gitviz.persistence.DataDirectory;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.CancellationToken;
@@ -18,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -135,19 +137,201 @@ class RepositoryCacheTest {
         assertEquals(first.commits(), rebuilt.commits());
     }
 
-    /** 仓库有了新提交：本 ticket 一律全量重建（增量由 #14 加入）。 */
+    /**
+     * 先构建缓存，再新增若干提交（含分支、重命名、二进制与合并提交）后增量更新：
+     * 缓存 CSV 排序后与重新全量构建逐行相同（直接验证 §2.3.2 的推导、#14 AC）。
+     */
     @Test
-    void aNewCommitTriggersAFullRebuild() throws Exception {
+    void incrementalUpdateWithNewAndMergeCommitsMatchesFullBuildRowByRow() throws Exception {
         TestRepo repo = repositoryWithMixedHistory(temp);
         RepositoryLoader loader = loader(repo.gitService());
         RepositorySession first = loader.load(repo.root());
         data.registry().recordOpened(first.record());
-        repo.write("新文件.txt", "新内容\n").commit("打开之后又提交了");
 
-        RepositorySession second = loader.load(repo.root());
+        // 新增普通提交、分支提交（作者时间穿插在旧历史里）、主干改动与合并提交：共 4 条新提交
+        repo.write("docs/新增.md", "新增文档\n").commit("新增文档, \"增量测试\" 🎉");
+        repo.branch("inc-branch").checkout("inc-branch")
+                .at("2026-10-15T10:00:00+08:00")
+                .write("branch-file.txt", "分支文件\n")
+                .writeBytes("assets/inc.png", new byte[] { (byte) 0x89, 'P', 'N', 'G', 0, 9 })
+                .commit("增量分支上的提交");
+        repo.checkout("main")
+                .at("2026-11-05T10:00:00+08:00")
+                .rename("README.md", "docs/README-moved.md")
+                .commit("主干重命名 README");
+        repo.at("2026-11-05T11:00:00+08:00").merge("inc-branch", "合并 inc-branch");
 
-        assertEquals(CacheStatus.Kind.FULL_BUILD, second.cacheStatus().kind(), "HEAD 变了就全量重建");
-        assertEquals(first.commitCount() + 1, second.commitCount());
+        List<LoadProgress> events = new ArrayList<>();
+        RepositorySession updated = loader.load(repo.root(), new CancellationToken(), events::add);
+        data.registry().recordOpened(updated.record());
+
+        assertEquals(CacheStatus.Kind.INCREMENTAL, updated.cacheStatus().kind());
+        assertEquals("已增量更新 4 条", updated.cacheStatus().describe());
+        assertEquals(first.commitCount() + 4, updated.commitCount());
+
+        // P2 步骤结论与增量进度
+        assertEquals("HEAD 已前进，增量更新", lastDetailOf(events, LoadStep.CACHE_CHECK));
+        List<LoadProgress> reads = events.stream()
+                .filter(progress -> progress.step() == LoadStep.READ_COMMITS)
+                .toList();
+        assertTrue(reads.stream().allMatch(LoadProgress::incremental), "增量读取的每条进度都应标记为增量");
+        assertEquals(LoadProgress.startingIncremental(LoadStep.READ_COMMITS), reads.get(0));
+        assertEquals(LoadProgress.countingIncremental(LoadStep.READ_COMMITS, 4), reads.get(1));
+        assertEquals(LongStream.rangeClosed(1, 4).boxed().toList(),
+                reads.subList(2, reads.size()).stream().map(LoadProgress::done).toList());
+
+        // meta.json 的 buildMode 与计数
+        Path incCacheDir = cacheOf(updated.record().repoId());
+        String metaJson = Files.readString(incCacheDir.resolve(AnalysisCache.META_FILE), StandardCharsets.UTF_8);
+        assertTrue(metaJson.contains("\"buildMode\": \"" + CacheMeta.BuildMode.INCREMENTAL.name() + "\""), metaJson);
+        assertTrue(metaJson.contains("\"commitCount\": " + updated.commitCount()), metaJson);
+
+        // 与全新目录里重新全量构建的结果逐行比较（排序后）
+        try (TestDataDirectory freshData = TestDataDirectory.create(temp.resolve("fresh-full-data"))) {
+            RepositoryLoader freshLoader = freshData.registry().newLoader(repo.gitService());
+            RepositorySession freshFull = freshLoader.load(repo.root());
+
+            assertEquals(CacheStatus.Kind.FULL_BUILD, freshFull.cacheStatus().kind());
+            assertEquals(freshFull.commits(), updated.commits(), "内存中的提交列表必须与全量构建完全一致");
+
+            Path fullCacheDir = new DataDirectory(freshData.dataRoot()).cacheDirectory(freshFull.record().repoId());
+            assertCsvMatchesAfterSorting(
+                    fullCacheDir.resolve(AnalysisCache.COMMITS_FILE),
+                    incCacheDir.resolve(AnalysisCache.COMMITS_FILE));
+            assertCsvMatchesAfterSorting(
+                    fullCacheDir.resolve(AnalysisCache.CHANGES_FILE),
+                    incCacheDir.resolve(AnalysisCache.CHANGES_FILE));
+        }
+
+        // 第三次打开：直接命中刚增量写好的缓存，结果不变
+        RepositorySession third = loader.load(repo.root());
+        assertEquals(CacheStatus.Kind.HIT, third.cacheStatus().kind());
+        assertEquals(updated.commits(), third.commits());
+    }
+
+    /** 用 git commit --amend 改写历史后打开：旧 head 不再是新 HEAD 的祖先，转为全量构建。 */
+    @Test
+    void rewritingHistoryWithAmendTriggersFullBuild() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession first = loader.load(repo.root());
+        data.registry().recordOpened(first.record());
+        String oldHead = first.head().orElseThrow().hash();
+
+        repo.write("amended.txt", "改写内容\n");
+        repo.git("add", "-A");
+        repo.git("commit", "-q", "--amend", "-m", "amend-after-cache");
+
+        List<LoadProgress> events = new ArrayList<>();
+        RepositorySession rebuilt = loader.load(repo.root(), new CancellationToken(), events::add);
+
+        assertEquals(CacheStatus.Kind.FULL_BUILD, rebuilt.cacheStatus().kind());
+        assertEquals("历史已改写，需全量构建", lastDetailOf(events, LoadStep.CACHE_CHECK));
+        assertTrue(events.stream().filter(p -> p.step() == LoadStep.READ_COMMITS).noneMatch(LoadProgress::incremental));
+        assertFalse(rebuilt.findCommit(oldHead).isPresent(), "被 amend 掉的旧提交不应残留在结果中");
+        assertEquals("amend-after-cache", rebuilt.findCommit(rebuilt.head().orElseThrow().hash()).orElseThrow().subject());
+        String metaJson = Files.readString(cacheOf(rebuilt.record().repoId()).resolve(AnalysisCache.META_FILE),
+                StandardCharsets.UTF_8);
+        assertTrue(metaJson.contains("\"buildMode\": \"FULL\""), metaJson);
+    }
+
+    /** 用 git reset 改写历史（回退提交）后打开：旧 head 不是新 HEAD 的祖先，转为全量构建。 */
+    @Test
+    void rewritingHistoryWithResetTriggersFullBuild() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession first = loader.load(repo.root());
+        data.registry().recordOpened(first.record());
+
+        repo.git("reset", "-q", "--hard", "HEAD~2");
+
+        List<LoadProgress> events = new ArrayList<>();
+        RepositorySession rebuilt = loader.load(repo.root(), new CancellationToken(), events::add);
+
+        assertEquals(CacheStatus.Kind.FULL_BUILD, rebuilt.cacheStatus().kind());
+        assertEquals("历史已改写，需全量构建", lastDetailOf(events, LoadStep.CACHE_CHECK));
+        assertTrue(rebuilt.commitCount() < first.commitCount());
+        assertEquals(repo.gitService().readLog(repo.root()).size(), rebuilt.commitCount());
+    }
+
+    /** 切换到另一条分叉分支（旧 head 不是新 HEAD 的祖先）：转为全量构建。 */
+    @Test
+    void switchingToAnotherDivergedBranchTriggersFullBuild() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "1\n").commit("根提交");
+        repo.branch("other");
+        repo.write("main.txt", "m\n").commit("main 上的提交");
+
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession onMain = loader.load(repo.root());
+        data.registry().recordOpened(onMain.record());
+
+        repo.checkout("other").write("other.txt", "o\n").commit("other 分支的提交");
+
+        List<LoadProgress> events = new ArrayList<>();
+        RepositorySession onOther = loader.load(repo.root(), new CancellationToken(), events::add);
+
+        assertEquals(CacheStatus.Kind.FULL_BUILD, onOther.cacheStatus().kind());
+        assertEquals("历史已改写，需全量构建", lastDetailOf(events, LoadStep.CACHE_CHECK));
+        assertEquals("refs/heads/other", onOther.head().orElseThrow().ref());
+        assertEquals(2, onOther.commitCount());
+        assertTrue(onOther.commits().stream().anyMatch(c -> c.subject().equals("other 分支的提交")));
+        assertTrue(onOther.commits().stream().noneMatch(c -> c.subject().equals("main 上的提交")));
+    }
+
+    /** HEAD 已前进且是祖先，但旧缓存 CSV 已损坏：回退全量读取与全量重写，状态栏提示已重新构建。 */
+    @Test
+    void corruptedOldCacheDuringIncrementalUpdateFallsBackToFullRebuild() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession first = loader.load(repo.root());
+        data.registry().recordOpened(first.record());
+
+        // 新增提交的同时，把旧 commits.csv 截断一行模拟缓存损坏
+        repo.write("new.txt", "new\n").commit("新增一条");
+        Path commitsCsv = cacheOf(first.record().repoId()).resolve(AnalysisCache.COMMITS_FILE);
+        List<String> lines = Files.readAllLines(commitsCsv, StandardCharsets.UTF_8);
+        Files.write(commitsCsv, lines.subList(0, lines.size() - 1), StandardCharsets.UTF_8);
+
+        List<LoadProgress> events = new ArrayList<>();
+        RepositorySession rebuilt = loader.load(repo.root(), new CancellationToken(), events::add);
+
+        assertEquals(CacheStatus.Kind.REBUILT_CORRUPT, rebuilt.cacheStatus().kind());
+        assertEquals("缓存损坏，已重新构建", rebuilt.cacheStatus().describe());
+        assertEquals("缓存损坏，重新读取", lastDetailOf(events, LoadStep.CACHE_CHECK));
+        assertTrue(events.stream().filter(p -> p.step() == LoadStep.READ_COMMITS).noneMatch(LoadProgress::incremental));
+        assertEquals(first.commitCount() + 1, rebuilt.commitCount());
+        assertEquals(CacheStatus.Kind.HIT, loader.load(repo.root()).cacheStatus().kind());
+    }
+
+    /** 增量写缓存期间取消：旧 meta 已删除、不留 .tmp、不写仓库记录，下次打开全量重建成功。 */
+    @Test
+    void cancellingDuringIncrementalWriteLeavesNoMetaAndNextOpenRebuilds() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession first = loader.load(repo.root());
+        data.registry().recordOpened(first.record());
+        repo.write("cancel.txt", "c\n").commit("准备增量更新但被取消");
+
+        CancellationToken token = new CancellationToken();
+        OpenFailure failure = assertThrows(OpenFailure.class, () -> loader.load(repo.root(), token,
+                progress -> {
+                    if (progress.step() == LoadStep.WRITE_CACHE) {
+                        token.cancel();
+                    }
+                }));
+
+        assertTrue(failure.isCancellation());
+        Path cacheDir = cacheOf(first.record().repoId());
+        assertFalse(Files.exists(cacheDir.resolve(AnalysisCache.META_FILE)), "取消时不能保留旧 meta 或写新 meta");
+        try (Stream<Path> files = Files.list(cacheDir)) {
+            assertEquals(List.of(), files.map(p -> p.getFileName().toString())
+                    .filter(name -> name.endsWith(DataDirectory.TEMP_SUFFIX)).toList());
+        }
+
+        RepositorySession recovered = loader.load(repo.root());
+        assertEquals(CacheStatus.Kind.FULL_BUILD, recovered.cacheStatus().kind());
+        assertEquals(first.commitCount() + 1, recovered.commitCount());
     }
 
     /** 写缓存期间取消：不留 meta.json、不写仓库记录，下次打开重新构建且结果正确。 */
@@ -269,5 +453,23 @@ class RepositoryCacheTest {
         repo.branch("feature").checkout("feature").write("feature.txt", "分支内容\n").commit("分支上的提交");
         repo.checkout("main").merge("feature", "合并 feature 分支");
         return repo;
+    }
+
+    private static String lastDetailOf(List<LoadProgress> events, LoadStep step) {
+        return events.stream()
+                .filter(progress -> progress.step() == step && !progress.detail().isEmpty())
+                .reduce((earlier, later) -> later)
+                .orElseThrow()
+                .detail();
+    }
+
+    /** 两个 CSV 的表头一致，且数据行排序后逐行完全相同（§3.8 增量等于全量）。 */
+    private static void assertCsvMatchesAfterSorting(Path fullCsv, Path incrementalCsv) throws IOException {
+        List<String> fullLines = Files.readAllLines(fullCsv, StandardCharsets.UTF_8);
+        List<String> incLines = Files.readAllLines(incrementalCsv, StandardCharsets.UTF_8);
+        assertEquals(fullLines.get(0), incLines.get(0), fullCsv.getFileName() + " 表头应一致");
+        List<String> fullBody = fullLines.subList(1, fullLines.size()).stream().sorted().toList();
+        List<String> incBody = incLines.subList(1, incLines.size()).stream().sorted().toList();
+        assertEquals(fullBody, incBody, fullCsv.getFileName() + " 排序后应与全量构建逐行相同");
     }
 }

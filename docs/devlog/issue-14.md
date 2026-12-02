@@ -36,3 +36,32 @@
 ### 自动化测试（TDD）
 - **[AnalysisCacheTest.java](../../src/test/java/edu/pbl/gitviz/persistence/AnalysisCacheTest.java)**：新增 4 个用例（共 31 例），覆盖增量写入保持“新在前、旧在后”顺序且与全量构建 CSV 逐字节一致（含 BOM/CRLF/特殊字符/未知时间）、复制旧行阶段取消不留 `meta.json` 与 `.tmp`、旧 CSV 篡改/缺行安全失败、禁用/只读跳过及参数校验。
 - 运行 `.\mvnw.cmd test -Dtest=AnalysisCacheTest`：**Tests run: 31, Failures: 0, Errors: 0, Skipped: 0**。
+
+---
+
+## 小任务 3：服务层与 P2 / 状态栏接入增量更新与历史改写
+
+### 完成内容
+1. **[CacheStatus.java](../../src/main/java/edu/pbl/gitviz/service/CacheStatus.java)**
+   - 新增 `Kind.INCREMENTAL` 与 `incrementalCount` 字段及工厂方法 `CacheStatus.incremental(int addedCommits)`，状态栏 `describe()` 输出 `已增量更新 N 条`。
+   - 新增 `conclusionForHeadChanged(boolean isAncestor)`：祖先为真返回 `HEAD 已前进，增量更新`，为假返回 `历史已改写，需全量构建`。
+   - 写盘失败/只读跳过仍分别返回 `未能写入缓存` / `未写入缓存`，与全量路径一致。
+2. **[LoadProgress.java](../../src/main/java/edu/pbl/gitviz/service/LoadProgress.java)**、**[LoadStep.java](../../src/main/java/edu/pbl/gitviz/service/LoadStep.java)** 与 **[LoadTask.java](../../src/main/java/edu/pbl/gitviz/ui/LoadTask.java)**
+   - `LoadProgress` 新增 `incremental` 标志及 `startingIncremental` / `countingIncremental` / `readingIncremental` 工厂方法（保留原有 3/4 参构造兼容）。
+   - `LoadTask.describe(LoadProgress)` 在 `READ_COMMITS` 且 `incremental == true` 时渲染为 `读取新增提交` / `读取新增提交 N / M`。
+3. **[RepositoryLoader.java](../../src/main/java/edu/pbl/gitviz/service/RepositoryLoader.java)**
+   - `lookup.kind() == HEAD_CHANGED` 时调用 `git.isAncestor(root, oldHead, head.hash(), token)`：
+     - 是祖先：报告 `HEAD 已前进，增量更新`，先读取并校验旧缓存 CSV；若损坏则改写 P2 结论为 `缓存损坏，重新读取` 并回退全量读取与全量重写（`REBUILT_CORRUPT`）；旧缓存完好则按 `旧head..HEAD` 调用 `rev-list --count` 与 `readLogWithWarnings`（进度报告为增量读取），合并新旧提交并按 `NEWEST_FIRST` 统一排序，通过 `cache.writeIncremental` 落盘，返回 `CacheStatus.incremental(newCommits.size())`。
+     - 不是祖先（`amend` / `reset` / 切分叉分支 / 旧对象不存在）：报告 `历史已改写，需全量构建`，回退全量读取与全量重写（`FULL_BUILD`）。
+   - 增量写缓存期间取消仍抛出取消态 `OpenFailure`（不弹 P9、不写 `repositories.json`、不留 `meta.json` 与 `.tmp`）。
+
+### 自动化测试（TDD）
+- **[RepositoryCacheTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryCacheTest.java)**：将原 `#13` 占位用例替换为 6 个增量/改写集成测试（共 14 例），全部使用真实 `TestRepo` 仓库：
+  - 新增普通提交、跨时间分支提交、重命名、二进制文件与合并提交后增量更新，与全新目录全量构建对比：`commits.csv` 与 `file_changes.csv` 排序后逐行完全相同，内存提交列表相同，P2 结论为 `HEAD 已前进，增量更新` 且进度为增量 `1..4 / 4`，状态栏为 `已增量更新 4 条`，`meta.json` 的 `buildMode` 为 `INCREMENTAL`，第三次打开直接 `HIT`。
+  - `git commit --amend` 改写历史转全量构建（`历史已改写，需全量构建`、`buildMode = FULL`）。
+  - `git reset --hard HEAD~2` 回退历史转全量构建。
+  - 切换到另一条分叉分支转全量构建。
+  - HEAD 前进但旧缓存 CSV 损坏时回退全量重建并写回（`REBUILT_CORRUPT`、`缓存损坏，重新读取`）。
+  - 增量写盘期间取消不留 `meta.json` 与 `.tmp`，下次打开全量重建成功。
+- **[LoadTaskTest.java](../../src/test/java/edu/pbl/gitviz/ui/LoadTaskTest.java)**（共 7 例）与 **[LoadingDialogTextTest.java](../../src/test/java/edu/pbl/gitviz/ui/LoadingDialogTextTest.java)**（共 4 例）：验证 `读取新增提交`、`读取新增提交 12 / 16`、完成态保留 `读取新增提交 16 / 16` 以及 `检查缓存（HEAD 已前进，增量更新）` / `检查缓存（历史已改写，需全量构建）`。
+- 运行 `.\mvnw.cmd test "-Dtest=RepositoryCacheTest,LoadTaskTest,LoadingDialogTextTest,LoadProgressTest,RepositoryLoaderProgressTest"`：**Tests run: 33, Failures: 0, Errors: 0, Skipped: 0**。
