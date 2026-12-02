@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.FilterPreset;
+import edu.pbl.gitviz.model.RangeType;
 import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.ObjectBinding;
@@ -13,7 +15,9 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableSet;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -91,6 +95,67 @@ public final class FilterState {
         endDate.set(null);
         includeMerges.set(false);
         keyword.set("");
+    }
+
+    /**
+     * 抓取当前筛选条件的不可变副本，用于传入 P10 保存筛选方案对话框（T16、§2.3.3）。
+     */
+    public FilterSnapshot snapshot() {
+        DateRange currentRange = dateRange.get() == null ? DateRange.ALL : dateRange.get();
+        LocalDate from = currentRange == DateRange.CUSTOM ? startDate.get() : null;
+        LocalDate to = currentRange == DateRange.CUSTOM ? endDate.get() : null;
+        return new FilterSnapshot(
+                List.copyOf(authorEmails),
+                currentRange.toRangeType(),
+                from,
+                to,
+                keyword.get(),
+                includeMerges.get());
+    }
+
+    /**
+     * 应用一个已保存的筛选方案（§2.2.2 ③、§3.4.4）：
+     *
+     * <ul>
+     *   <li>仅写入当前仓库中存在的作者邮箱，已不存在的作者忽略并作为返回值告知调用方；</li>
+     *   <li>相对时间范围只恢复类型，不锁定历史日期，应用与筛选时按当前日期重新计算；</li>
+     *   <li>{@link RangeType#CUSTOM} 恢复起止日期。</li>
+     * </ul>
+     *
+     * @param preset                要应用的筛选方案
+     * @param availableAuthorEmails 当前仓库汇总出的作者小写邮箱集合
+     * @return 方案中已不在当前仓库中的作者邮箱列表（保持方案内顺序）
+     */
+    public List<String> applyPreset(FilterPreset preset, Set<String> availableAuthorEmails) {
+        Objects.requireNonNull(preset, "preset");
+        Objects.requireNonNull(availableAuthorEmails, "availableAuthorEmails");
+
+        Set<String> validEmails = new LinkedHashSet<>();
+        List<String> missingEmails = new ArrayList<>();
+        for (String email : preset.authorEmails()) {
+            String normalized = email.toLowerCase(Locale.ROOT);
+            if (availableAuthorEmails.contains(normalized)) {
+                validEmails.add(normalized);
+            } else {
+                missingEmails.add(normalized);
+            }
+        }
+
+        if (!authorEmails.equals(validEmails)) {
+            authorEmails.clear();
+            authorEmails.addAll(validEmails);
+        }
+        dateRange.set(DateRange.fromRangeType(preset.rangeType()));
+        // 先清空再赋新值，避免上一次的 CUSTOM 日期在切换时触发相互钳制
+        startDate.set(null);
+        endDate.set(null);
+        if (preset.rangeType() == RangeType.CUSTOM) {
+            startDate.set(preset.dateFrom());
+            endDate.set(preset.dateTo());
+        }
+        includeMerges.set(preset.includeMerges());
+        keyword.set(preset.keyword() == null ? "" : preset.keyword());
+        return List.copyOf(missingEmails);
     }
 
     /**

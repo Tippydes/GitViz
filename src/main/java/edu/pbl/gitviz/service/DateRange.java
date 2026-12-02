@@ -1,6 +1,9 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.RangeType;
+
 import java.time.LocalDate;
+import java.util.Objects;
 
 /**
  * 时间范围条件（§2.2.2 ③）。
@@ -54,5 +57,28 @@ public enum DateRange {
     /** 相对范围的结束日期，即"今天"；{@link #ALL} 与 {@link #CUSTOM} 返回 null。 */
     public LocalDate end(LocalDate today) {
         return isRelative() ? today : null;
+    }
+
+    /** 转换为持久化模型层使用的 {@link RangeType}。 */
+    public RangeType toRangeType() {
+        return switch (this) {
+            case ALL -> RangeType.ALL;
+            case LAST_7_DAYS -> RangeType.LAST_7_DAYS;
+            case LAST_30_DAYS -> RangeType.LAST_30_DAYS;
+            case LAST_90_DAYS -> RangeType.LAST_90_DAYS;
+            case CUSTOM -> RangeType.CUSTOM;
+        };
+    }
+
+    /** 从持久化模型的 {@link RangeType} 还原为界面/服务层枚举。 */
+    public static DateRange fromRangeType(RangeType type) {
+        Objects.requireNonNull(type, "type");
+        return switch (type) {
+            case ALL -> ALL;
+            case LAST_7_DAYS -> LAST_7_DAYS;
+            case LAST_30_DAYS -> LAST_30_DAYS;
+            case LAST_90_DAYS -> LAST_90_DAYS;
+            case CUSTOM -> CUSTOM;
+        };
     }
 }

@@ -228,6 +228,41 @@ public final class RepositoryRegistry implements AutoCloseable {
     }
 
     /**
+     * 设置或清除仓库的默认筛选方案并立即写盘（§3.6 ④、§3.7）。
+     * 只有 {@code defaultPresetId} 真正变化时才写盘。
+     */
+    public Optional<RepositoryRecord> setDefaultPreset(String repoId, String presetId) {
+        Objects.requireNonNull(repoId, "repoId");
+        Optional<RepositoryRecord> existing = store.findById(repoId);
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+        RepositoryRecord current = existing.get();
+        if (Objects.equals(current.defaultPresetId(), presetId)) {
+            return existing;
+        }
+        return Optional.of(save(current.withDefaultPresetId(presetId)));
+    }
+
+    /**
+     * 启动校验发现 {@code defaultPresetId} 找不到或属于其他仓库时，仅在内存中修复为 null，
+     * 等下次保存 repositories.json 时一并写回（§3.3.3 第 3 步）。
+     */
+    void repairDefaultPresetInMemory(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        store.findById(repoId).ifPresent(record -> {
+            if (record.defaultPresetId() != null) {
+                store.replaceInMemory(record.withDefaultPresetId(null));
+            }
+        });
+    }
+
+    /** 当前运行是否允许把 repositories.json 写回磁盘。 */
+    public boolean canPersist() {
+        return store.canPersist();
+    }
+
+    /**
      * 以存储中的最新状态为基准：菜单操作可能携带一次耗时读取之前的快照，
      * 直接写回会把期间完成的置顶或重命名覆盖掉。
      */

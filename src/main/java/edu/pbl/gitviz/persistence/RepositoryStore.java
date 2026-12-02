@@ -327,6 +327,11 @@ public final class RepositoryStore {
         writeSink.accept(serialize(schemaVersion, records));
     }
 
+    /** 当前运行是否允许把 repositories.json 写回磁盘。 */
+    public boolean canPersist() {
+        return persistent;
+    }
+
     /** 路径比较键：绝对化、规范化；Windows 下再转小写（路径不区分大小写）。 */
     public static String pathKey(Path path) {
         String key = path.toAbsolutePath().normalize().toString();

@@ -50,3 +50,24 @@
 - `FilterPresetStoreTest`（4 例）：相对/自定义方案 JSON 往返、跳过 `CUSTOM` 缺日期/日期倒挂/同名记录与未知枚举回退、`20` 个上限拦截第 21 个与上限处同名覆盖、损坏后从 `.bak` 恢复。
 - `RepositoryRecordTest` 新增 `withDefaultPresetId` 校验与不可变性测试。
 - 单测命令：`.\mvnw.cmd -o "-Dtest=RepositoryRecordTest,FilterPresetStoreTest,RepositoryStoreTest" test`，31 例通过。
+
+---
+
+## 小任务 3：筛选方案服务、快照与跨文件一致性
+
+### 完成内容
+1. **`DateRange` ↔ `RangeType` 映射**：新增 `toRangeType()` 与 `fromRangeType(RangeType)`，保持现有 `DateRange` 界面/服务 API 不变。
+2. **`FilterSnapshot` & `FilterState`**：
+   - `FilterState.snapshot()` 抓取当前筛选条件不可变副本（T16）；`FilterSnapshot.validationProblem()` 校验 `CUSTOM` 起止日期、作者 ≤ 50 位与关键词 ≤ 100 字。
+   - `FilterState.applyPreset(preset, availableAuthorEmails)` 只写入当前仓库存在的作者邮箱，并返回被忽略的不存在邮箱列表；相对时间范围只写 `DateRange` 枚举类型，按当天重算。
+3. **`RepositoryRegistry`**：新增 `setDefaultPreset(...)`、`repairDefaultPresetInMemory(...)` 与 `canPersist()`。
+4. **`FilterPresetService`**：
+   - 启动加载时按 `repoId` 分组，孤儿方案保留在磁盘且仅写日志；校验全部仓库的 `defaultPresetId`，不存在或属于其他仓库时先在内存中修复为 `null`（§3.3.3 第 2、3 步）；
+   - `save(SaveRequest)` 支持新建、同名覆盖（保留原 `presetId`/`createdAt`、20 上限内允许覆盖、未勾选设为默认时保留原默认不变）与设为默认；
+   - `delete(repoId, presetId)` 严格按“先置 `defaultPresetId = null` 写盘、再删方案”的顺序执行（§3.7）；
+   - `apply(preset, repoAuthors, state)` 过滤不存在的作者并返回提示列表。
+
+### 测试
+- `FilterPresetServiceTest`（6 例）：`LAST_30_DAYS` 在不同注入“今天”下得出不同起止日期；应用时忽略不存在作者并返回缺失邮箱；第 21 个方案被拒且上限处同名覆盖保持 20 个并保留默认状态；删除默认方案后 `defaultPresetId` 置 `null`；悬空与跨仓库 `defaultPresetId` 启动时修复并在下次写 `repositories.json` 时落盘；孤儿方案不显示不删除。
+- `FilterStateTest` 新增 `snapshotCapturesCustomDatesAndRejectsMissingEndInValidation`。
+- 单测命令：`.\mvnw.cmd -o "-Dtest=FilterPresetServiceTest,FilterStateTest,RepositoryRegistryTest" test`，31 例通过。
