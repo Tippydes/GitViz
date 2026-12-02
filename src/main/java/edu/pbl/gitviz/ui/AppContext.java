@@ -25,8 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 界面层用到的服务与共享状态，程序启动时创建一份。
  *
- * <p>这里只持有服务层的对象：持久化层的类由 {@link PersistenceService}、{@link RepositoryRegistry}
- * 与 {@link SettingsService} 在内部使用，界面层不直接接触（§1.3 单向依赖）。
+ * <p>这里只持有服务层的对象：持久化层的类由 {@link PersistenceService}、{@link RepositoryRegistry}、
+ * {@link SettingsService} 与 {@link BookmarkService} 在内部使用，界面层不直接接触（§1.3 单向依赖）。
  */
 public final class AppContext {
 
@@ -39,8 +39,8 @@ public final class AppContext {
     private final ObjectProperty<TimeDisplay> timeDisplay;
     private final ExecutorService background;
 
-    /** 随设置中的 git 可执行文件变化而替换；差异读取经 Supplier 跟随（#18）。 */
-    private GitService gitService;
+    /** 随设置中的 git 可执行文件变化而替换；差异读取经 Supplier 在后台线程跟随（#18），volatile 保证跨线程可见性。 */
+    private volatile GitService gitService;
     private RepositoryLoader repositoryLoader;
 
     private AppContext(GitService gitService, PersistenceService persistence,

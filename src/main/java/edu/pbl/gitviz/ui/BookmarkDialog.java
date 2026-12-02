@@ -100,8 +100,7 @@ final class BookmarkDialog {
 
     private void configureContent() {
         DialogPane pane = dialog.getDialogPane();
-        pane.getStylesheets().add(Objects.requireNonNull(
-                BookmarkDialog.class.getResource("gitviz.css"), "gitviz.css").toExternalForm());
+        Appearance.style(pane);
         pane.getStyleClass().add("bookmark-dialog");
         pane.setPrefWidth(640);
 

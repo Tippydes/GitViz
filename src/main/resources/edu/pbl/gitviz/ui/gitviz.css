@@ -354,7 +354,7 @@
 .commit-table .table-row-cell:selected .additions,
 .commit-table .table-row-cell:selected .deletions,
 .commit-table .table-row-cell:selected .muted {
-    -fx-text-fill: white;
+    -fx-text-fill: -gv-on-accent;
 }
 
 /* ---------- P3 视图切换、摘要区与时间线（§2.2.2 ④⑤⑥） ---------- */

@@ -78,6 +78,7 @@ final class SettingsDialog {
     private final Label fontHint = new Label();
     private final Label recentHint = new Label();
     private final Label detectResult = new Label();
+    private final Button detectButton = new Button("检测");
 
     private final Executor background;
     private Button saveButton;
@@ -100,6 +101,8 @@ final class SettingsDialog {
     private final PauseTransition gitCheckDebounce = new PauseTransition(Duration.millis(250));
     /** 每发起一次检查就加一，用来丢弃过时的结果。 */
     private int gitCheckGeneration;
+    /** 每发起一次版本检测（或重置/关窗）就加一，避免旧结果覆写已清空的提示。 */
+    private int detectGeneration;
 
     private SettingsDialog(AppSettings current, Executor background) {
         this.current = Objects.requireNonNull(current, "current");
@@ -160,8 +163,10 @@ final class SettingsDialog {
             Platform.runLater(gitField::requestFocus);
         }
         Optional<AppSettings> result = dialog.showAndWait();
-        // 关掉对话框后不要再让排队的检查跑起来
+        // 关掉对话框后不要再让排队的检查跑起来，也丢弃尚未返回的异步回调
         gitCheckDebounce.stop();
+        gitCheckGeneration++;
+        detectGeneration++;
         return result;
     }
 
@@ -240,14 +245,13 @@ final class SettingsDialog {
         Button browse = new Button("浏览…");
         browse.setOnAction(event -> chooseExecutable());
 
-        Button detect = new Button("检测");
-        detect.setTooltip(new Tooltip("用上面指定的程序执行 git --version"));
-        detect.setOnAction(event -> detectGit(detect));
+        detectButton.setTooltip(new Tooltip("用上面指定的程序执行 git --version"));
+        detectButton.setOnAction(event -> detectGit());
 
         HBox fieldRow = new HBox(8, gitField, browse);
         fieldRow.setAlignment(Pos.CENTER_LEFT);
 
-        HBox detectRow = new HBox(8, detect, detectResult);
+        HBox detectRow = new HBox(8, detectButton, detectResult);
         detectRow.setAlignment(Pos.CENTER_LEFT);
         detectResult.getStyleClass().add("form-hint");
         detectResult.setWrapText(true);
@@ -305,6 +309,8 @@ final class SettingsDialog {
         recentSpinner.getValueFactory().setValue(settings.maxRecentRepos());
         recentSpinner.getEditor().setText(Integer.toString(settings.maxRecentRepos()));
         gitField.setText(settings.gitExecutable() == null ? "" : settings.gitExecutable());
+        detectGeneration++;
+        detectButton.setDisable(false);
         detectResult.setText("");
     }
 
@@ -345,12 +351,13 @@ final class SettingsDialog {
     }
 
     /** 用当前输入（或 PATH）执行 {@code git --version}，结果写在按钮右边（§2.2.7 ②）。 */
-    private void detectGit(Button detectButton) {
+    private void detectGit() {
         String problem = gitPathProblem();
         if (problem != null) {
             detectResult.setText(problem);
             return;
         }
+        int generation = ++detectGeneration;
         String executable = normalizedExecutable();
         detectButton.setDisable(true);
         detectResult.setText("正在检测…");
@@ -361,6 +368,9 @@ final class SettingsDialog {
             }
         };
         task.setOnSucceeded(event -> {
+            if (generation != detectGeneration) {
+                return;
+            }
             detectButton.setDisable(false);
             GitEnvironment environment = task.getValue();
             detectResult.setText(environment.isSupported()
@@ -368,6 +378,9 @@ final class SettingsDialog {
                     : "检测到 Git " + environment.version() + "，但版本过低（需要 2.31 或更高）");
         });
         task.setOnFailed(event -> {
+            if (generation != detectGeneration) {
+                return;
+            }
             detectButton.setDisable(false);
             Throwable error = task.getException();
             String message = error instanceof GitException gitError

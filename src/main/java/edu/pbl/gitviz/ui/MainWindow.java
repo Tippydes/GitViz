@@ -77,7 +77,7 @@ public final class MainWindow {
     private LoadAttempt inFlight;
     /** 上次浏览的目录，作为目录选择器的初始位置；退出时写入 settings.json 的 lastBrowseDir。 */
     private Path lastBrowsedDirectory;
-    /** 系统深色模式只在需要时检测一次（"跟随系统"）。 */
+    /** 是否已注册系统深浅色偏好监听（ADR-0001）。 */
     private boolean systemDarkRequested;
 
     public MainWindow(Stage stage, AppContext context) {
