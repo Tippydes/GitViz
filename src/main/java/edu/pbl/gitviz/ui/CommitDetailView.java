@@ -68,6 +68,7 @@ public final class CommitDetailView extends VBox {
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final Runnable onBack;
     private final Consumer<CommitRecord> onCommitShown;
+    private final Consumer<CommitRecord> onEditBookmark;
 
     // 导航栏控件
     private final Button backButton = new Button("‹ 返回列表");
@@ -77,6 +78,7 @@ public final class CommitDetailView extends VBox {
     private final Button returnToSnapshotButton = new Button("回到原快照提交");
     private final Button previousButton = new Button("▲ 上一条");
     private final Button nextButton = new Button("▼ 下一条");
+    private final Button editNoteButton = new Button("编辑笔记");
 
     // 提交信息头控件
     private final Label subjectLabel = new Label();
@@ -123,12 +125,14 @@ public final class CommitDetailView extends VBox {
                             Executor backgroundExecutor,
                             ObservableValue<TimeDisplay> timeDisplay,
                             Runnable onBack,
-                            Consumer<CommitRecord> onCommitShown) {
+                            Consumer<CommitRecord> onCommitShown,
+                            Consumer<CommitRecord> onEditBookmark) {
         this.diffService = Objects.requireNonNull(diffService, "diffService");
         Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onBack = Objects.requireNonNull(onBack, "onBack");
         this.onCommitShown = Objects.requireNonNull(onCommitShown, "onCommitShown");
+        this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.bodyLoadSlot = new LoadSlot<>(backgroundExecutor);
         this.diffLoadSlot = new LoadSlot<>(backgroundExecutor);
 
@@ -179,6 +183,11 @@ public final class CommitDetailView extends VBox {
     /** 当前正在查看的提交哈希；未打开时为 null（供 T09 返回列表定位）。 */
     public String currentHash() {
         return currentCommit == null ? null : currentCommit.hash();
+    }
+
+    /** 当前正在查看的提交；未打开时为空。 */
+    public Optional<CommitRecord> currentCommit() {
+        return Optional.ofNullable(currentCommit);
     }
 
     public void goPrevious() {
@@ -234,11 +243,18 @@ public final class CommitDetailView extends VBox {
         nextButton.setTooltip(UiSupport.tooltip("下一条提交（Alt+↓）"));
         nextButton.setOnAction(e -> goNext());
 
+        editNoteButton.setTooltip(UiSupport.tooltip("添加或编辑这次提交的书签与笔记（Ctrl+D）"));
+        editNoteButton.setOnAction(event -> {
+            if (currentCommit != null) {
+                onEditBookmark.accept(currentCommit);
+            }
+        });
+
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         HBox nav = new HBox(8, backButton, historyBreadcrumb, separator, breadcrumbHash,
-                positionLabel, returnToSnapshotButton, spacer, previousButton, nextButton);
+                positionLabel, returnToSnapshotButton, spacer, editNoteButton, previousButton, nextButton);
         nav.setAlignment(Pos.CENTER_LEFT);
         nav.getStyleClass().add("commit-detail-nav");
         return nav;

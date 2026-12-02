@@ -489,6 +489,10 @@
     -fx-text-fill: -gv-text;
 }
 
+.timeline-subject.muted {
+    -fx-text-fill: -gv-muted;
+}
+
 .timeline-author,
 .timeline-stats {
     -fx-text-fill: -gv-muted;
@@ -1195,4 +1199,81 @@
 
 .stats-author-table .table-row-cell:filled:hover {
     -fx-background-color: -gv-surface;
+}
+
+/* ---------- P7 书签编辑对话框（§2.2.5 ③④⑤） ---------- */
+
+.bookmark-dialog .dialog-title {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.bookmark-dialog-commit {
+    -fx-font-size: 13px;
+    -fx-text-fill: -gv-text;
+}
+
+.form-label {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.bookmark-tag {
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 2 4 2 8;
+}
+
+.bookmark-tag-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-text;
+}
+
+.bookmark-tag-remove {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0 3;
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+}
+
+.bookmark-tag-remove:hover {
+    -fx-text-fill: -gv-deletion;
+    -fx-background-color: derive(-gv-del-bg, 20%);
+}
+
+.bookmark-suggestions {
+    -fx-background-color: -gv-card;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
+
+.bookmark-note {
+    -fx-font-size: 13px;
+}
+
+.bookmark-note-count {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-muted;
+    -fx-alignment: center-right;
+}
+
+.bookmark-note-count.over-limit {
+    -fx-text-fill: -gv-deletion;
+    -fx-font-weight: bold;
+}
+
+.dialog-warning {
+    -fx-font-size: 12px;
+    -fx-text-fill: -gv-warning;
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 10;
 }

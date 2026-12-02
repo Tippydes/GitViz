@@ -24,7 +24,6 @@ import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableCell;
@@ -87,6 +86,7 @@ public final class HistoryView extends VBox {
     private final ToggleButton timelineToggle = new ToggleButton("时间线");
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
+    private final Consumer<CommitRecord> onEditBookmark;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
     private final ReadOnlyObjectWrapper<FilterResult> filterResult;
@@ -101,22 +101,26 @@ public final class HistoryView extends VBox {
     private boolean hasSavedScroll;
     private final ViewSelection selection = new ViewSelection();
     private Set<String> visibleHashes = Set.of();
+    private Set<String> bookmarkedHashes = Set.of();
     private boolean stackedLayout;
 
     public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState,
                        DiffService diffService, Executor backgroundExecutor,
                        BiConsumer<CommitRecord, List<String>> onOpenDetail,
+                       Consumer<CommitRecord> onEditBookmark,
                        Consumer<String> statusHint) {
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.filterState = Objects.requireNonNull(filterState, "filterState");
         this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
+        this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.filterResult = new ReadOnlyObjectWrapper<>(
                 new FilterResult(DateRange.ALL, FilterCriteria.all(), this.timeDisplay.getValue(), List.of()));
         this.filterBar = new FilterBar(filterState, LocalDate::now);
         this.criteria = filterState.criteriaBinding(LocalDate::now);
-        this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail);
+        this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail,
+                onEditBookmark, filterState::onlyAuthor);
         this.summaryView = new CommitSummaryView(diffService, backgroundExecutor, timeDisplay,
-                hash -> selectByHash(hash, true), this::openDetailByHash, statusHint);
+                hash -> selectByHash(hash, true), this::openDetailByHash, onEditBookmark, statusHint);
 
 
         getStyleClass().add("history-view");
@@ -283,6 +287,18 @@ public final class HistoryView extends VBox {
     /** 最近一次筛选生效后的不可变结果快照，供工作区与 P4 统计页共享。 */
     public ReadOnlyObjectProperty<FilterResult> filterResultProperty() {
         return filterResult.getReadOnlyProperty();
+    }
+
+    /** 当前筛选结果中的选中提交；没有选择时为 null。 */
+    public CommitRecord selectedCommit() {
+        return selection.resolve(visibleCommits);
+    }
+
+    /** 更新当前仓库有书签的提交集合，并立即重绘列表与时间线中的 ★。 */
+    public void setBookmarkedHashes(Set<String> hashes) {
+        bookmarkedHashes = Set.copyOf(hashes);
+        table.refresh();
+        timelineView.setBookmarkedHashes(bookmarkedHashes);
     }
 
     /** 恢复全部筛选条件（供 P4 空状态里的"重置筛选"调用）。 */
@@ -502,26 +518,11 @@ public final class HistoryView extends VBox {
         });
     }
 
-    /** 每行三个动作：双击/回车/右键"查看差异"进 P5；右键"复制完整哈希"；"只看该作者的提交"改作者条件（§2.2.2 ⑤）。 */
+    /** 每行四个动作：双击/回车/右键"查看差异"进 P5；"复制完整哈希"；"加入书签"；"只看该作者的提交"（§2.2.2 ⑤）。 */
     private TableRow<CommitRecord> createRow() {
         TableRow<CommitRecord> row = new TableRow<>();
-        MenuItem viewDiff = new MenuItem("查看差异");
-        viewDiff.setOnAction(event -> openDetail(row.getItem()));
-        MenuItem copyHash = new MenuItem("复制完整哈希");
-        copyHash.setOnAction(event -> {
-            CommitRecord commit = row.getItem();
-            if (commit != null) {
-                UiSupport.copyToClipboard(commit.hash());
-            }
-        });
-        MenuItem onlyAuthor = new MenuItem("只看该作者的提交");
-        onlyAuthor.setOnAction(event -> {
-            CommitRecord commit = row.getItem();
-            if (commit != null) {
-                filterState.onlyAuthor(commit.authorEmail());
-            }
-        });
-        ContextMenu menu = new ContextMenu(viewDiff, copyHash, onlyAuthor);
+        ContextMenu menu = UiSupport.commitContextMenu(
+                row::getItem, this::openDetail, onEditBookmark, filterState::onlyAuthor);
         row.contextMenuProperty().bind(
                 Bindings.when(row.emptyProperty()).then((ContextMenu) null).otherwise(menu));
         row.setOnMouseClicked(event -> {
@@ -532,8 +533,8 @@ public final class HistoryView extends VBox {
         return row;
     }
 
-    /** 提交说明可能为空串，显示为灰色的占位文字。 */
-    private static final class SubjectCell extends TableCell<CommitRecord, String> {
+    /** 提交说明可能为空串，显示为灰色的占位文字；已加书签时在文本前加 ★。 */
+    private final class SubjectCell extends TableCell<CommitRecord, String> {
         @Override
         protected void updateItem(String subject, boolean empty) {
             super.updateItem(subject, empty);
@@ -541,11 +542,16 @@ public final class HistoryView extends VBox {
             if (empty || subject == null) {
                 setText(null);
             } else if (subject.isEmpty()) {
-                setText("（无提交说明）");
+                setText(UiSupport.commitSubjectText("", isBookmarked()));
                 getStyleClass().add("muted");
             } else {
-                setText(subject);
+                setText(UiSupport.commitSubjectText(subject, isBookmarked()));
             }
+        }
+
+        private boolean isBookmarked() {
+            CommitRecord row = getTableRow() == null ? null : getTableRow().getItem();
+            return row != null && bookmarkedHashes.contains(row.hash());
         }
     }
 

@@ -1,11 +1,13 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.ActiveTab;
+import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterState;
+import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.StatsService;
@@ -37,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -78,6 +81,7 @@ public final class WorkspaceView extends BorderPane {
     private final HistoryView historyView;
     private final StatsView statsView;
     private final CommitDetailView commitDetailView;
+    private final BookmarkService bookmarkService;
     /** P3 与 P4 共用同一份筛选条件（§2.3.3）。 */
     private final FilterState filterState = new FilterState();
 
@@ -89,6 +93,8 @@ public final class WorkspaceView extends BorderPane {
     private boolean showingDetail;
     private StatsService.Report currentStatsReport;
     private boolean statsDirty;
+    /** P7 是模态对话框，但主窗口场景级 Ctrl+D 仍会收到按键；用它阻止嵌套打开多个 P7。 */
+    private boolean bookmarkEditorOpen;
     /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
     private String currentRepoId;
     /** 程序化修改选项时不触发"切换仓库"。 */
@@ -96,17 +102,19 @@ public final class WorkspaceView extends BorderPane {
 
     public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay,
                          DiffService diffService,
+                         BookmarkService bookmarkService,
                          Executor backgroundExecutor,
                          Runnable onHome,
                          Runnable onRefresh,
                          Consumer<Path> onSwitchRepo,
                          Runnable onOpenOther) {
         Objects.requireNonNull(timeDisplay, "timeDisplay");
+        this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
-                this::openCommitDetail, this::showStatusHint);
+                this::openCommitDetail, this::openBookmarkEditor, this::showStatusHint);
         statsView = new StatsView(historyView::resetFilters, this::editFiltersFromStats, this::drillDownToAuthor);
         historyView.visibleCountProperty().addListener((observable, previous, current) -> {
             if (activeTab == ActiveTab.HISTORY && !showingDetail) {
@@ -119,7 +127,8 @@ public final class WorkspaceView extends BorderPane {
         filterState.endDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         statusHintTimer.setOnFinished(event -> updateHistoryStatus());
         commitDetailView = new CommitDetailView(
-                diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
+                diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus,
+                this::openBookmarkEditor);
 
         contentHost.getChildren().addAll(historyView, statsView, commitDetailView);
         setTop(createToolbar(onHome, onRefresh));
@@ -156,6 +165,7 @@ public final class WorkspaceView extends BorderPane {
                 : new Tooltip(String.join("\n", session.warnings())));
         // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
         historyView.setSession(session, resetFilters);
+        historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(session.record().repoId()));
         setRecent(recent, session.record().repoId());
         if (activeTab == ActiveTab.STATS) {
             showStatsPanel();
@@ -221,6 +231,7 @@ public final class WorkspaceView extends BorderPane {
         activeTab = ActiveTab.HISTORY;
         commitDetailView.clear();
         historyView.clear();
+        historyView.setBookmarkedHashes(Set.of());
         statsView.clear();
         statsDirty = false;
         showHistoryPanel();
@@ -261,6 +272,42 @@ public final class WorkspaceView extends BorderPane {
     public void detailNext() {
         if (showingDetail) {
             commitDetailView.goNext();
+        }
+    }
+
+    /** Ctrl+D：P3 编辑当前选中提交，P5 编辑当前查看提交；其他页面忽略。 */
+    public void openBookmarkForCurrent() {
+        if (currentSession == null || activeTab != ActiveTab.HISTORY || bookmarkEditorOpen) {
+            return;
+        }
+        CommitRecord commit = showingDetail
+                ? commitDetailView.currentCommit().orElse(null)
+                : historyView.selectedCommit();
+        if (commit == null) {
+            showStatusHint("请先选择一条提交，再按 Ctrl+D");
+            return;
+        }
+        openBookmarkEditor(commit);
+    }
+
+    private void openBookmarkEditor(CommitRecord commit) {
+        if (currentSession == null || commit == null || bookmarkEditorOpen) {
+            return;
+        }
+        bookmarkEditorOpen = true;
+        try {
+            CommitBookmark draft = bookmarkService.draftFor(currentSession.record().repoId(), commit);
+            BookmarkDialog.show(getScene().getWindow(), bookmarkService, commit, draft)
+                    .ifPresent(result -> {
+                        Set<String> hashes = bookmarkService.bookmarkedHashes(currentSession.record().repoId());
+                        historyView.setBookmarkedHashes(hashes);
+                        showStatusHint(result.action() == BookmarkDialog.Action.SAVED
+                                ? "书签已保存" : "书签已删除");
+                    });
+        } catch (IllegalArgumentException e) {
+            MessageDialog.inform(getScene().getWindow(), "无法打开书签", e.getMessage());
+        } finally {
+            bookmarkEditorOpen = false;
         }
     }
 

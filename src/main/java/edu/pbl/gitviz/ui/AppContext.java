@@ -1,6 +1,7 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.service.AppAlreadyRunningException;
+import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.PersistenceService;
 import edu.pbl.gitviz.service.RepositoryLoader;
@@ -27,17 +28,20 @@ public final class AppContext {
     private final GitService gitService;
     private final PersistenceService persistence;
     private final RepositoryRegistry registry;
+    private final BookmarkService bookmarkService;
     private final RepositoryLoader repositoryLoader;
     private final DiffService diffService;
     private final ObjectProperty<TimeDisplay> timeDisplay = new SimpleObjectProperty<>(TimeDisplay.defaults());
     private final ExecutorService background;
 
     private AppContext(GitService gitService, PersistenceService persistence,
-                       RepositoryRegistry registry, RepositoryLoader repositoryLoader,
+                       RepositoryRegistry registry, BookmarkService bookmarkService,
+                       RepositoryLoader repositoryLoader,
                        DiffService diffService) {
         this.gitService = gitService;
         this.persistence = persistence;
         this.registry = registry;
+        this.bookmarkService = bookmarkService;
         this.repositoryLoader = repositoryLoader;
         this.diffService = diffService;
         AtomicInteger counter = new AtomicInteger();
@@ -57,7 +61,8 @@ public final class AppContext {
         PersistenceService persistence = PersistenceService.openDefault();
         try {
             RepositoryRegistry registry = RepositoryRegistry.open(persistence);
-            return new AppContext(gitService, persistence, registry,
+            BookmarkService bookmarkService = BookmarkService.open(persistence, registry);
+            return new AppContext(gitService, persistence, registry, bookmarkService,
                     registry.newLoader(gitService), new DiffService(gitService));
         } catch (RuntimeException e) {
             persistence.close();
@@ -71,6 +76,10 @@ public final class AppContext {
 
     public RepositoryRegistry registry() {
         return registry;
+    }
+
+    public BookmarkService bookmarkService() {
+        return bookmarkService;
     }
 
     public RepositoryLoader repositoryLoader() {
