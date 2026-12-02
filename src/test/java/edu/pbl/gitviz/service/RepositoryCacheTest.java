@@ -436,6 +436,43 @@ class RepositoryCacheTest {
         }
     }
 
+    /** 设置里关掉缓存后再次打开：既不读也不写，已有缓存文件保留（#19 验收）。 */
+    @Test
+    void turningTheCacheOffKeepsExistingFilesAndStopsReadingThem() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession first = loader.load(repo.root());
+        data.registry().recordOpened(first.record());
+        Path cacheDir = cacheOf(first.record().repoId());
+
+        data.registry().setCacheEnabled(false);
+        RepositorySession second = loader.load(repo.root());
+
+        assertEquals(CacheStatus.Kind.DISABLED, second.cacheStatus().kind());
+        assertEquals(first.commits(), second.commits(), "关掉缓存只影响存取方式，数据仍然来自 Git");
+        assertTrue(Files.isRegularFile(cacheDir.resolve(AnalysisCache.META_FILE)), "已有缓存文件要保留");
+        assertTrue(Files.isRegularFile(cacheDir.resolve(AnalysisCache.COMMITS_FILE)), "已有缓存文件要保留");
+    }
+
+    /** "清除全部缓存"之后，下一次打开没有任何可用的缓存，只能全量重建（#19 验收）。 */
+    @Test
+    void clearingAllCachesForcesAFullRebuildOnTheNextOpen() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession first = loader.load(repo.root());
+        data.registry().recordOpened(first.record());
+        assertTrue(data.registry().cacheUsage().bytes() > 0, "先建一份缓存");
+
+        CacheClearResult cleared = data.registry().clearAllCaches();
+        assertEquals(0, data.registry().cacheUsage().repos(), "清除后占用归零，再次打开才会重新写入");
+        RepositorySession second = loader.load(repo.root());
+
+        assertFalse(cleared.skipped());
+        assertEquals(1, cleared.repos());
+        assertEquals(CacheStatus.Kind.FULL_BUILD, second.cacheStatus().kind());
+        assertEquals(first.commits(), second.commits());
+    }
+
     /**
      * 一个有代表性的仓库：根提交、中文提交说明（含逗号与双引号）、Emoji、中文路径、
      * 重命名、二进制文件、分支与合并提交。
