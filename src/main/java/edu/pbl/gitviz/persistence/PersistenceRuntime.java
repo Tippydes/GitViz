@@ -120,6 +120,14 @@ public final class PersistenceRuntime implements AutoCloseable {
         return dataDirectory;
     }
 
+    /**
+     * 组装分析缓存（§3.4.6～§3.4.8）。缓存的两个 CSV 由写线程流式写出，不经过内存里的整份字符串；
+     * 只读模式下 {@code executor} 为空，缓存只读不写。
+     */
+    public AnalysisCache newAnalysisCache() {
+        return new AnalysisCache(dataDirectory, clock, executor);
+    }
+
     public Clock clock() {
         return clock;
     }

@@ -308,7 +308,8 @@ public final class JsonFieldReader {
         return el.getAsBoolean();
     }
 
-    private static boolean isCanonicalLowerUuid(String value) {
+    /** 是否为规范的 36 位小写 UUID（{@link #requireUuid} 与缓存元信息共用）。 */
+    static boolean isCanonicalLowerUuid(String value) {
         if (value.length() != 36) {
             return false;
         }

@@ -35,8 +35,18 @@ public record CommitRecord(String hash, List<String> parentHashes, String author
         fileChanges = List.copyOf(fileChanges);
     }
 
+    /**
+     * 是否是合法的完整提交哈希：40 位（SHA-1）或 64 位（SHA-256）小写十六进制。
+     *
+     * <p>缓存元信息里的 {@code headHash} 与 CSV 里的哈希用的是同一个格式，判断集中在这里，
+     * 免得两处各写一份正则后走样。
+     */
+    public static boolean isValidHash(String value) {
+        return value != null && HASH.matcher(value).matches();
+    }
+
     private static void requireHash(String value, String name) {
-        if (value == null || !HASH.matcher(value).matches()) {
+        if (!isValidHash(value)) {
             throw new IllegalArgumentException(name + " 不是有效的提交哈希: " + value);
         }
     }

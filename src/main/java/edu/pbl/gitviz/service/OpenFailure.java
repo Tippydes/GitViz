@@ -44,6 +44,8 @@ public final class OpenFailure extends Exception {
      * <p>界面仍然应该先看取消标志：取消与失败可能同时发生，标志更早、更明确。
      */
     public boolean isCancellation() {
-        return getCause() instanceof GitException git && git.kind() == GitException.Kind.CANCELLED;
+        // 读取阶段由 git 命令报告取消；写缓存阶段没有 git 命令，由 LoadCancelled 表示
+        return getCause() instanceof LoadCancelled
+                || getCause() instanceof GitException git && git.kind() == GitException.Kind.CANCELLED;
     }
 }
