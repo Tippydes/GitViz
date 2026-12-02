@@ -366,8 +366,117 @@ class StatsServiceTest {
         assertEquals(10_000, report.totalCommits());
         assertEquals(20, report.authorCount());
         assertEquals(11, report.authorBars().size());
+        assertEquals(20, report.authorDetails().size());
         assertFalse(timeline.isEmpty());
         assertTrue(elapsedMillis < 100, "一万条提交统计应在几十毫秒内完成，实际 " + elapsedMillis + " ms");
+    }
+
+    @Test
+    void authorBarsAndDetailsAggregateLinesExcludingMergesAndBinaryAndKeepZeroAuthors() {
+        CommitRecord older = commitWithChanges(1, "旧名字", "Alice@Example.com", "2026-10-01T10:00:00+08:00", 1,
+                List.of(new FileChange("src/A.java", null, ChangeType.M, 20, 5, false)));
+        CommitRecord newer = commitWithChanges(2, "张同学", "alice@example.com", "2026-11-01T09:00:00+08:00", 1,
+                List.of(
+                        new FileChange("src/B.java", null, ChangeType.A, 30, 0, false),
+                        new FileChange("assets/icon.png", null, ChangeType.A, 0, 0, true)));
+        // 合并提交：时间最晚，计入提交数与最近提交时间，但不计入增删行
+        CommitRecord merge = commitWithChanges(3, "张同学", "alice@example.com", "2026-11-02T18:30:00+08:00", 2,
+                List.of(new FileChange("src/Merged.java", null, ChangeType.M, 999, 888, false)));
+        // 只有二进制文件的作者：增删行均为 0，仍保留条目并标注 0
+        CommitRecord binaryOnly = commitWithChanges(4, "李同学", "li@example.com", "2026-11-01T12:00:00+08:00", 1,
+                List.of(new FileChange("assets/pic.png", null, ChangeType.A, 0, 0, true)));
+        // 时间未知的作者：latestCommitTime 为 empty
+        CommitRecord unknownTime = commitWithChanges(5, "王同学", "wang@example.com", null, 1,
+                List.of(new FileChange("src/W.java", null, ChangeType.A, 4, 1, false)));
+
+        FilterCriteria includeMerges = new FilterCriteria(Set.of(), null, null, true, "");
+        StatsService.Report report = StatsService.summarize(
+                List.of(older, merge, newer, binaryOnly, unknownTime), includeMerges, DISPLAY);
+
+        assertEquals(3, report.authorBars().size());
+        assertEquals(3, report.authorDetails().size());
+
+        StatsService.AuthorBar aliceBar = report.authorBars().get(0);
+        assertEquals("alice@example.com", aliceBar.email());
+        assertEquals(3, aliceBar.commitCount());
+        assertEquals(50, aliceBar.additions());
+        assertEquals(5, aliceBar.deletions());
+        assertEquals(55, aliceBar.totalChangedLines());
+
+        StatsService.AuthorBar liBar = report.authorBars().get(1);
+        assertEquals("li@example.com", liBar.email());
+        assertEquals(0, liBar.additions());
+        assertEquals(0, liBar.deletions());
+        assertEquals(0, liBar.totalChangedLines());
+
+        StatsService.AuthorDetail aliceDetail = report.authorDetails().get(0);
+        assertEquals("张同学", aliceDetail.label());
+        assertEquals("alice@example.com", aliceDetail.email());
+        assertEquals(3, aliceDetail.commitCount());
+        assertEquals(60.0, aliceDetail.sharePercent(), 0.001);
+        assertEquals(50, aliceDetail.additions());
+        assertEquals(5, aliceDetail.deletions());
+        assertEquals(authorTime("2026-11-02T18:30:00+08:00"), aliceDetail.latestCommitTime());
+
+        StatsService.AuthorDetail liDetail = report.authorDetails().get(1);
+        assertEquals(0, liDetail.additions());
+        assertEquals(0, liDetail.deletions());
+        assertEquals(authorTime("2026-11-01T12:00:00+08:00"), liDetail.latestCommitTime());
+
+        StatsService.AuthorDetail wangDetail = report.authorDetails().get(2);
+        assertEquals(java.util.Optional.empty(), wangDetail.latestCommitTime());
+    }
+
+    @Test
+    void stackedBarsFollowTopTenOrderByCommitsWhileDetailsListAllAuthorsAndDisambiguateAll() {
+        List<CommitRecord> commits = new ArrayList<>();
+        int seq = 1;
+        // 前 10 名按提交数 15, 10, 9, ..., 2（其中第 1 名只改 1 行，第 2 名叫“王同学”）
+        for (int c = 0; c < 15; c++) {
+            commits.add(commitWithChanges(seq++, "头号作者", "top@example.com", "2026-11-01T10:00:00+08:00", 1,
+                    c == 0 ? List.of(new FileChange("a.txt", null, ChangeType.M, 1, 0, false)) : List.of()));
+        }
+        for (int c = 0; c < 10; c++) {
+            commits.add(commitWithChanges(seq++, "王同学", "w1@example.com", "2026-11-01T10:00:00+08:00", 1,
+                    c == 0 ? List.of(new FileChange("b.txt", null, ChangeType.M, 10, 5, false)) : List.of()));
+        }
+        for (int i = 2; i < 10; i++) {
+            int count = 11 - i; // 9..2
+            for (int c = 0; c < count; c++) {
+                commits.add(commitWithChanges(seq++, "作者" + i, "u" + i + "@example.com", "2026-11-01T10:00:00+08:00", 1,
+                        c == 0 ? List.of(new FileChange("u.txt", null, ChangeType.M, 5, 2, false)) : List.of()));
+            }
+        }
+        // 第 11、12 名各只有 1 次提交，但第 11 名叫“王同学”且修改行数很大（+1000 / -500）
+        commits.add(commitWithChanges(seq++, "王同学", "w2@example.com", "2026-11-01T10:00:00+08:00", 1,
+                List.of(new FileChange("big.txt", null, ChangeType.M, 1000, 500, false))));
+        commits.add(commitWithChanges(seq++, "尾部", "tail@example.com", "2026-11-01T10:00:00+08:00", 1,
+                List.of(new FileChange("tail.txt", null, ChangeType.M, 200, 100, false))));
+
+        StatsService.Report report = StatsService.summarize(commits, FilterCriteria.all(), DISPLAY);
+
+        // 柱状图与堆叠条形图共 11 条（前 10 + 其他），按提交数降序：头号(15) -> 王同学(10) -> 作者2(9) -> ... -> 其他(2)
+        assertEquals(11, report.authorBars().size());
+        assertEquals("头号作者", report.authorBars().get(0).label());
+        assertEquals(1, report.authorBars().get(0).totalChangedLines());
+        // 前 10 名内只有一个“王同学”，柱状图与堆叠条形图不带邮箱后缀
+        assertEquals("王同学", report.authorBars().get(1).label());
+
+        StatsService.AuthorBar other = report.authorBars().get(10);
+        assertTrue(other.other());
+        assertEquals(2, other.commitCount());
+        assertEquals(1200, other.additions());
+        assertEquals(600, other.deletions());
+        assertEquals(1800, other.totalChangedLines());
+
+        // 明细表列出全部 12 位作者，不合并“其他”，且跨全部作者对重名“王同学”做消歧
+        assertEquals(12, report.authorDetails().size());
+        assertTrue(report.authorDetails().stream().noneMatch(d -> "其他".equals(d.label())));
+        List<String> wangLabels = report.authorDetails().stream()
+                .filter(d -> "王同学".equals(d.displayName()))
+                .map(StatsService.AuthorDetail::label)
+                .toList();
+        assertEquals(List.of("王同学 (w1)", "王同学 (w2)"), wangLabels);
     }
 
     private static CommitRecord commit(int seq, String authorName, String email, String isoTime) {

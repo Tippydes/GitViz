@@ -145,6 +145,7 @@ public final class MainWindow {
         stage.setOnHidden(event -> {
             context.persistence().removeNoticeListener(noticeListener);
             abortLoading();
+            saveCurrentActiveTab();
             workspaceView.clear();
         });
         showWelcome();
@@ -471,9 +472,10 @@ public final class MainWindow {
         }
     }
 
-    /** 工具栏"首页"（T20）：回到 P1 并释放会话。 */
+    /** 工具栏"首页"（T20）：保存当前子页、回到 P1 并释放会话。 */
     void goHome() {
         abortLoading();
+        saveCurrentActiveTab();
         session = null;
         workspaceView.clear();
         welcomeView.refreshRecent();
@@ -523,6 +525,14 @@ public final class MainWindow {
             }
             finishLoading();
             RepositorySession loaded = task.getValue();
+            if (session != null && countsAsOpen) {
+                if (session.record().repoId().equals(loaded.record().repoId())) {
+                    // 工作区通过 Ctrl+O 重开当前仓库（含子目录）时，保留内存中的当前子页（#12）
+                    loaded = loaded.withLastActiveTab(workspaceView.activeTab());
+                } else {
+                    saveCurrentActiveTab();
+                }
+            }
             // 写 repositories.json 是"打开仓库"的最后一步（§2.3.2 ③）：只有成功打开才会走到这里。
             // 在 JavaFX 应用线程序列化快照，写线程只处理字符串。
             context.registry().recordOpened(loaded.record());
@@ -739,6 +749,13 @@ public final class MainWindow {
         LoadAttempt(CancellationToken token, Task<?> task) {
             this.token = token;
             this.task = task;
+        }
+    }
+
+    /** T20 / T25：离开当前仓库回到首页或关闭窗口前，把内存中的当前子页写入 repositories.json。 */
+    private void saveCurrentActiveTab() {
+        if (session != null) {
+            context.registry().updateLastActiveTab(session.record().repoId(), workspaceView.activeTab());
         }
     }
 

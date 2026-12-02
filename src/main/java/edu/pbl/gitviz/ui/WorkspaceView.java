@@ -11,6 +11,7 @@ import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.animation.PauseTransition;
+import javafx.application.Platform;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -106,7 +107,7 @@ public final class WorkspaceView extends BorderPane {
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
                 this::openCommitDetail, this::showStatusHint);
-        statsView = new StatsView(historyView::resetFilters);
+        statsView = new StatsView(historyView::resetFilters, this::editFiltersFromStats, this::drillDownToAuthor);
         historyView.visibleCountProperty().addListener((observable, previous, current) -> {
             if (activeTab == ActiveTab.HISTORY && !showingDetail) {
                 updateHistoryStatus();
@@ -131,7 +132,8 @@ public final class WorkspaceView extends BorderPane {
     /**
      * 显示一个新打开（或刷新后）的仓库。空仓库也进工作区，只是内容区显示空状态（§2.2.2）。
      *
-     * @param resetFilters true 表示这是一次新的打开：筛选条件回到"全部"（§3.1 表 6，条件不写盘）并回到 P3；
+     * @param resetFilters true 表示这是一次新的打开：筛选条件回到"全部"（§3.1 表 6，条件不写盘）并按
+     *                     记录中的 {@code lastActiveTab} 进入对应子页（T03）；
      *                     false 表示 F5 刷新，条件与当前子页（P3 或 P4）保留（T22）
      */
     public void setSession(RepositorySession session, List<RepositoryRecord> recent, boolean resetFilters) {
@@ -140,7 +142,7 @@ public final class WorkspaceView extends BorderPane {
         if (resetFilters) {
             statsView.clear();
             currentStatsReport = null;
-            activeTab = ActiveTab.HISTORY;
+            activeTab = resolveSupportedTab(session.record().lastActiveTab());
         }
         statsDirty = true;
 
@@ -155,11 +157,24 @@ public final class WorkspaceView extends BorderPane {
         // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
         historyView.setSession(session, resetFilters);
         setRecent(recent, session.record().repoId());
-        if (!resetFilters && activeTab == ActiveTab.STATS) {
+        if (activeTab == ActiveTab.STATS) {
             showStatsPanel();
         } else {
             showHistoryPanel();
         }
+    }
+
+    /** 内存中记录的当前停留子页（T07、§3.6 ⑦⑧）；P5 详情页归属于 HISTORY。 */
+    public ActiveTab activeTab() {
+        return activeTab;
+    }
+
+    /**
+     * 把记录中的 {@code lastActiveTab} 映射到当前版本已落地的子页：#16 接入书签页（P6）前，
+     * BOOKMARKS 先安全回退到 HISTORY（#12）；接入 P6 后直接保留 BOOKMARKS。
+     */
+    static ActiveTab resolveSupportedTab(ActiveTab tab) {
+        return tab == ActiveTab.STATS ? ActiveTab.STATS : ActiveTab.HISTORY;
     }
 
     private void showHead(HeadInfo head) {
@@ -318,7 +333,8 @@ public final class WorkspaceView extends BorderPane {
                 result.dateRange(), result.criteria(), currentSession.authors());
         currentStatsReport = report;
         statsView.update(report, scopeSummary, !currentSession.hasCommits(),
-                new StatsView.DateScope(result.dateRange(), result.criteria().from(), result.criteria().to()));
+                new StatsView.DateScope(result.dateRange(), result.criteria().from(), result.criteria().to()),
+                result.timeDisplay());
         statsDirty = false;
     }
 
@@ -327,6 +343,18 @@ public final class WorkspaceView extends BorderPane {
         if (activeTab == ActiveTab.HISTORY && !showingDetail) {
             historyView.focusKeyword();
         }
+    }
+
+    /** ① "修改筛选"：回到 P3 并把焦点放到筛选栏的关键词输入框（§2.2.3 ①、#12）。 */
+    private void editFiltersFromStats() {
+        showHistoryPanel();
+        Platform.runLater(historyView::focusKeyword);
+    }
+
+    /** T11：在 P4 单击作者柱子 / 堆叠条 / 明细表行，回到 P3 并仅替换作者条件，其余条件不变。 */
+    private void drillDownToAuthor(String email) {
+        showHistoryPanel();
+        filterState.onlyAuthor(email);
     }
 
     /** 状态栏（P3）：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */

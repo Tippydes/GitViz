@@ -128,6 +128,23 @@ class RepositoryRecordTest {
         assertEquals("空仓库", empty.displayName(), "默认取文件夹名");
     }
 
+    @Test
+    void switchingLastActiveTabChangesOnlyLastActiveTab() {
+        RepositoryRecord record = record("我的仓库", true);
+
+        RepositoryRecord stats = record.withLastActiveTab(ActiveTab.STATS);
+        RepositoryRecord bookmarks = stats.withLastActiveTab(ActiveTab.BOOKMARKS);
+
+        assertEquals(ActiveTab.STATS, stats.lastActiveTab());
+        assertEquals(ActiveTab.BOOKMARKS, bookmarks.lastActiveTab());
+        assertEquals(record.repoId(), stats.repoId());
+        assertEquals(record.path(), stats.path());
+        assertEquals(record.displayName(), stats.displayName());
+        assertEquals(record.openCount(), stats.openCount());
+        assertEquals(record.lastOpenedAt(), stats.lastOpenedAt());
+        assertEquals(record.pinned(), stats.pinned());
+    }
+
     private static RepositoryRecord record(String name, boolean pinned) {
         return new RepositoryRecord(REPO_ID, "D:\\pbl\\" + name, name, ROOT_HASH, FIRST, LAST,
                 3, 58, pinned, false, ActiveTab.HISTORY, null);

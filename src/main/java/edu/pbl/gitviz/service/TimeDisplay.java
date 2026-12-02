@@ -61,7 +61,13 @@ public final class TimeDisplay {
 
     /** 换算到显示时区后的时间；时间未知时为 empty。 */
     public Optional<ZonedDateTime> toDisplayTime(CommitRecord commit) {
-        return commit.authorTime().map(this::toDisplayTime);
+        return toDisplayTime(commit.authorTime());
+    }
+
+    /** 把可选的作者时间换算到显示时区后的时间；未知时为 empty。 */
+    public Optional<ZonedDateTime> toDisplayTime(Optional<AuthorTime> authorTime) {
+        Objects.requireNonNull(authorTime, "authorTime");
+        return authorTime.map(this::toDisplayTime);
     }
 
     private ZonedDateTime toDisplayTime(AuthorTime time) {
@@ -71,7 +77,12 @@ public final class TimeDisplay {
 
     /** 列表中显示的提交时间，如 {@code 2026-11-01 15:02}；时间未知时为 {@link #UNKNOWN}。 */
     public String format(CommitRecord commit) {
-        return toDisplayTime(commit).map(time -> time.format(formatter)).orElse(UNKNOWN);
+        return format(commit.authorTime());
+    }
+
+    /** 格式化可选的作者时间，如 {@code 2026-11-01 15:02}；时间未知时为 {@link #UNKNOWN}。 */
+    public String format(Optional<AuthorTime> authorTime) {
+        return toDisplayTime(authorTime).map(time -> time.format(formatter)).orElse(UNKNOWN);
     }
 
     /** 带时区的提交时间，如 {@code 2026-11-01 15:02 (+08:00)}；时间未知时为 {@link #UNKNOWN}。 */
