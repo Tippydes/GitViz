@@ -86,4 +86,14 @@ class TimeDisplayTest {
         assertEquals(Optional.empty(), display.displayDate(unknown));
         assertEquals(Optional.empty(), display.toDisplayTime(unknown));
     }
+
+    @Test
+    void formatsOptionalAuthorTimeDirectlyUnderCommitAndLocalModes() {
+        TimeDisplay commitZone = new TimeDisplay(TimeZoneMode.COMMIT, TimeDisplay.DEFAULT_PATTERN, ZoneId.of("UTC"));
+        TimeDisplay localZone = new TimeDisplay(TimeZoneMode.LOCAL, TimeDisplay.DEFAULT_PATTERN, ZoneId.of("UTC"));
+
+        assertEquals("2026-11-01 15:02", commitZone.format(A81D04E.authorTime()));
+        assertEquals("2026-11-01 07:02", localZone.format(A81D04E.authorTime()));
+        assertEquals(TimeDisplay.UNKNOWN, commitZone.format(Optional.empty()));
+    }
 }
