@@ -65,3 +65,12 @@
   - 增量写盘期间取消不留 `meta.json` 与 `.tmp`，下次打开全量重建成功。
 - **[LoadTaskTest.java](../../src/test/java/edu/pbl/gitviz/ui/LoadTaskTest.java)**（共 7 例）与 **[LoadingDialogTextTest.java](../../src/test/java/edu/pbl/gitviz/ui/LoadingDialogTextTest.java)**（共 4 例）：验证 `读取新增提交`、`读取新增提交 12 / 16`、完成态保留 `读取新增提交 16 / 16` 以及 `检查缓存（HEAD 已前进，增量更新）` / `检查缓存（历史已改写，需全量构建）`。
 - 运行 `.\mvnw.cmd test "-Dtest=RepositoryCacheTest,LoadTaskTest,LoadingDialogTextTest,LoadProgressTest,RepositoryLoaderProgressTest"`：**Tests run: 33, Failures: 0, Errors: 0, Skipped: 0**。
+
+---
+
+## 小任务 4：设计文档同步、全量测试与 Code Review
+
+### 完成内容
+1. **[system-design.md](../design/system-design.md)**
+   - §2.2.6(a)：对齐 P2「检查缓存」结论文案（`HEAD 已前进，增量更新`、`历史已改写，需全量构建`）及缓存损坏改写说明。
+   - §2.3.2② 与 §3.4.6 表 14：移除 `#13` 阶段“当前只写 FULL、由 #14 接入”的过渡说明，记录增量构建、旧提交不存在（退出码 128）降级全量与旧缓存损坏回退全量的真实行为。
