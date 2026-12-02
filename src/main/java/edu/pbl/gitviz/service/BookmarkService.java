@@ -78,6 +78,25 @@ public final class BookmarkService {
         return byRepoId.getOrDefault(repoId, List.of());
     }
 
+    /**
+     * 把本仓库的书签与本次打开的提交表逐条匹配（§3.3.3 第 7 步）：匹配到为有效，匹配不到为失效。
+     *
+     * <p>使用会话内存中的提交表，所以关闭分析缓存（提交直接来自 {@code git log}）时同样正确；
+     * 匹配结果不写回磁盘。
+     */
+    public List<BookmarkEntry> entries(String repoId, RepositorySession session) {
+        Objects.requireNonNull(repoId, "repoId");
+        Objects.requireNonNull(session, "session");
+        if (!session.record().repoId().equals(repoId)) {
+            throw new IllegalArgumentException("会话与书签不属于同一个仓库");
+        }
+        List<BookmarkEntry> entries = new ArrayList<>();
+        for (CommitBookmark bookmark : forRepository(repoId)) {
+            entries.add(new BookmarkEntry(bookmark, session.findCommit(bookmark.commitHash()).orElse(null)));
+        }
+        return List.copyOf(entries);
+    }
+
     /** 当前仓库已加书签的提交哈希集合，供 P3 的 ★ 使用。 */
     public Set<String> bookmarkedHashes(String repoId) {
         Set<String> hashes = new LinkedHashSet<>();
