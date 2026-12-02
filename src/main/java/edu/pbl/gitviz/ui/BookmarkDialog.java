@@ -3,7 +3,6 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.model.BookmarkRules;
 import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
-import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.BookmarkService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
@@ -20,6 +19,7 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -50,13 +50,15 @@ final class BookmarkDialog {
         }
     }
 
-    private static final String READ_ONLY_MESSAGE =
+    private static final String READ_ONLY_SAVE_MESSAGE =
             "当前无法写入 bookmarks.json。书签没有保存，对话框会保持打开，可先复制笔记；"
+                    + "请检查数据目录权限或磁盘空间后重试。";
+    private static final String READ_ONLY_DELETE_MESSAGE =
+            "当前无法写入 bookmarks.json，无法删除书签。对话框会保持打开，可先复制笔记；"
                     + "请检查数据目录权限或磁盘空间后重试。";
 
     private final Dialog<Result> dialog = new Dialog<>();
     private final BookmarkService service;
-    private final RepositoryRecord repository;
     private final CommitRecord commit;
     private final CommitBookmark draft;
     private final boolean editing;
@@ -74,13 +76,11 @@ final class BookmarkDialog {
 
     private boolean closingNormally;
 
-    private BookmarkDialog(Window owner, BookmarkService service, RepositoryRecord repository,
-                           CommitRecord commit, CommitBookmark draft) {
+    private BookmarkDialog(Window owner, BookmarkService service, CommitRecord commit, CommitBookmark draft) {
         this.service = Objects.requireNonNull(service, "service");
-        this.repository = Objects.requireNonNull(repository, "repository");
         this.commit = Objects.requireNonNull(commit, "commit");
         this.draft = Objects.requireNonNull(draft, "draft");
-        this.editing = service.find(repository.repoId(), commit.hash()).isPresent();
+        this.editing = service.find(draft.repoId(), commit.hash()).isPresent();
         this.state = new BookmarkEditorState(draft);
 
         dialog.initOwner(owner);
@@ -93,14 +93,15 @@ final class BookmarkDialog {
         configureContent();
     }
 
-    static Optional<Result> show(Window owner, BookmarkService service, RepositoryRecord repository,
-                                 CommitRecord commit, CommitBookmark draft) {
-        BookmarkDialog editor = new BookmarkDialog(owner, service, repository, commit, draft);
+    static Optional<Result> show(Window owner, BookmarkService service, CommitRecord commit, CommitBookmark draft) {
+        BookmarkDialog editor = new BookmarkDialog(owner, service, commit, draft);
         return editor.showAndWait();
     }
 
     private void configureContent() {
         DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(Objects.requireNonNull(
+                BookmarkDialog.class.getResource("gitviz.css"), "gitviz.css").toExternalForm());
         pane.getStyleClass().add("bookmark-dialog");
         pane.setPrefWidth(640);
 
@@ -131,7 +132,7 @@ final class BookmarkDialog {
         warningLabel.setManaged(readOnly);
         warningLabel.setVisible(readOnly);
         if (readOnly) {
-            warningLabel.setText(READ_ONLY_MESSAGE);
+            warningLabel.setText(READ_ONLY_SAVE_MESSAGE);
         }
 
         VBox body = new VBox(10, heading, commitLine, authorLine,
@@ -177,8 +178,12 @@ final class BookmarkDialog {
         tagField.setPromptText("输入标签后按 Enter");
         tagField.getStyleClass().add("bookmark-tag-field");
         tagField.setTooltip(UiSupport.tooltip("最多 5 个；每个 1～20 字；不能包含逗号或换行"));
-        tagField.textProperty().addListener((observable, previous, current) -> updateSuggestions(current));
-        tagField.setOnKeyPressed(event -> {
+        tagField.textProperty().addListener((observable, previous, current) -> {
+            clearProblem();
+            updateSuggestions(current);
+        });
+        // 在事件捕获阶段拦截 Enter，避免触发 Dialog 默认按钮"保存"
+        tagField.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() == KeyCode.ENTER) {
                 event.consume();
                 addTypedTag();
@@ -193,6 +198,22 @@ final class BookmarkDialog {
             if (selected != null) {
                 tagField.setText(selected);
                 addTypedTag();
+                tagField.requestFocus();
+            }
+        });
+        Runnable hideSuggestionsOnBlur = () -> Platform.runLater(() -> {
+            if (!tagField.isFocused() && !suggestions.isFocused() && !suggestions.isHover()) {
+                setSuggestionsShown(false);
+            }
+        });
+        tagField.focusedProperty().addListener((observable, previous, focused) -> {
+            if (!focused) {
+                hideSuggestionsOnBlur.run();
+            }
+        });
+        suggestions.focusedProperty().addListener((observable, previous, focused) -> {
+            if (!focused) {
+                hideSuggestionsOnBlur.run();
             }
         });
     }
@@ -202,15 +223,19 @@ final class BookmarkDialog {
         noteArea.setWrapText(true);
         noteArea.getStyleClass().add("bookmark-note");
         noteCount.getStyleClass().add("bookmark-note-count");
+        noteCount.setMaxWidth(Double.MAX_VALUE);
+        noteCount.setAlignment(Pos.CENTER_RIGHT);
         noteArea.setText(state.note());
         noteArea.textProperty().addListener((observable, previous, current) -> {
             state.setNote(current);
+            clearProblem();
             updateEditorUi();
         });
     }
 
     private void addTypedTag() {
         if (tagField.getText().isBlank()) {
+            clearProblem();
             return;
         }
         String problem = state.addTag(tagField.getText());
@@ -225,7 +250,9 @@ final class BookmarkDialog {
 
     private void removeTag(int index) {
         state.removeTag(index);
+        clearProblem();
         updateEditorUi();
+        updateSuggestions(tagField.getText());
     }
 
     private void updateEditorUi() {
@@ -265,7 +292,7 @@ final class BookmarkDialog {
             setSuggestionsShown(false);
             return;
         }
-        List<String> candidates = service.existingTags(repository.repoId()).stream()
+        List<String> candidates = service.existingTags(draft.repoId()).stream()
                 .filter(tag -> state.tags().stream().noneMatch(tag::equalsIgnoreCase))
                 .filter(tag -> tag.toLowerCase(Locale.ROOT).contains(query))
                 .limit(6)
@@ -279,20 +306,39 @@ final class BookmarkDialog {
         suggestions.setManaged(shown);
     }
 
+    /** 保存前收口标签输入框里尚未按 Enter 的文字：空白忽略，合法直接加入，不合法返回原因。 */
+    static String commitPendingTag(BookmarkEditorState state, String rawTag) {
+        if (rawTag == null || rawTag.isBlank()) {
+            return null;
+        }
+        return state.addTag(rawTag);
+    }
+
     private void attemptSave() {
+        String pending = tagField.getText();
+        String pendingProblem = commitPendingTag(state, pending);
+        if (pendingProblem != null) {
+            showProblem(pendingProblem);
+            tagField.requestFocus();
+            return;
+        }
+        if (pending != null && !pending.isBlank()) {
+            tagField.clear();
+            clearProblem();
+            updateEditorUi();
+        }
         String saveProblem = state.saveProblem();
         if (saveProblem != null) {
             showProblem(saveProblem);
             return;
         }
-        if (!service.canPersist()) {
-            showProblem(READ_ONLY_MESSAGE);
+        if (!ensureWritable(READ_ONLY_SAVE_MESSAGE)) {
             return;
         }
         try {
             BookmarkService.SaveResult saved = service.saveEdits(draft, state.note(), state.tags());
             if (!saved.persisted()) {
-                showProblem(READ_ONLY_MESSAGE);
+                showProblem(READ_ONLY_SAVE_MESSAGE);
                 return;
             }
             closeWith(new Result(Action.SAVED, saved.bookmark()));
@@ -302,20 +348,23 @@ final class BookmarkDialog {
     }
 
     private void attemptDelete() {
+        if (!ensureWritable(READ_ONLY_DELETE_MESSAGE)) {
+            return;
+        }
         Window owner = dialog.getDialogPane().getScene().getWindow();
         boolean confirmed = MessageDialog.confirm(owner, "删除书签",
                 "将删除这次提交的书签、标签和全部笔记。此操作无法撤销。", "删除书签");
         if (!confirmed) {
             return;
         }
-        if (!service.canPersist()) {
-            showProblem(READ_ONLY_MESSAGE);
-            return;
-        }
         try {
-            BookmarkService.DeleteResult deleted = service.delete(repository.repoId(), draft.bookmarkId());
-            if (!deleted.removed() || !deleted.persisted()) {
-                showProblem(READ_ONLY_MESSAGE);
+            BookmarkService.DeleteResult deleted = service.delete(draft.repoId(), draft.bookmarkId());
+            if (!deleted.removed()) {
+                showProblem("未找到要删除的书签（可能已被移除），请关闭后刷新列表重试。");
+                return;
+            }
+            if (!deleted.persisted()) {
+                showProblem(READ_ONLY_DELETE_MESSAGE);
                 return;
             }
             closeWith(new Result(Action.DELETED, draft));
@@ -324,8 +373,16 @@ final class BookmarkDialog {
         }
     }
 
+    private boolean ensureWritable(String readOnlyMessage) {
+        if (!service.canPersist()) {
+            showProblem(readOnlyMessage);
+            return false;
+        }
+        return true;
+    }
+
     private void attemptCancel() {
-        if (state.isDirty()) {
+        if (state.isDirty() || !tagField.getText().isBlank()) {
             Window owner = dialog.getDialogPane().getScene().getWindow();
             boolean discard = MessageDialog.confirm(owner, "放弃未保存的修改？",
                     "这次修改的标签和笔记尚未保存。选择“放弃修改”后，内容会丢失。", "放弃修改");
@@ -369,6 +426,6 @@ final class BookmarkDialog {
     }
 
     private String displaySubject() {
-        return commit.subject().isEmpty() ? "（无提交说明）" : commit.subject();
+        return UiSupport.commitSubjectText(commit.subject(), false);
     }
 }

@@ -7,6 +7,7 @@ import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -39,25 +41,32 @@ public final class TimelineView extends VBox {
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final Consumer<CommitRecord> onSelect;
     private final Consumer<CommitRecord> onOpenDetail;
+    private final Consumer<CommitRecord> onEditBookmark;
+    private final Consumer<String> onOnlyAuthor;
     private Node placeholderNode = new Label("没有符合条件的提交");
 
     /** 当前显示的提交行，按哈希索引，供外层按哈希恢复选中。 */
     private final Map<String, TimelineGroups.CommitRow> rowsByHash = new HashMap<>();
     private final List<TimelineGroups.Row> allRows = new ArrayList<>();
+    private Set<String> bookmarkedHashes = Set.of();
     private boolean updatingSelection;
     private String selectedHash;
 
     public TimelineView(ObservableValue<TimeDisplay> timeDisplay,
                         Consumer<CommitRecord> onSelect,
-                        Consumer<CommitRecord> onOpenDetail) {
+                        Consumer<CommitRecord> onOpenDetail,
+                        Consumer<CommitRecord> onEditBookmark,
+                        Consumer<String> onOnlyAuthor) {
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onSelect = Objects.requireNonNull(onSelect, "onSelect");
         this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
+        this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
+        this.onOnlyAuthor = Objects.requireNonNull(onOnlyAuthor, "onOnlyAuthor");
 
         getStyleClass().add("timeline-view");
         list.getStyleClass().add("timeline-list");
         placeholderNode.getStyleClass().add("muted");
-        list.setCellFactory(view -> new TimelineCell(timeDisplay));
+        list.setCellFactory(view -> new TimelineCell());
         list.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
             if (updatingSelection || curr == null) {
                 return;
@@ -170,8 +179,15 @@ public final class TimelineView extends VBox {
         updatePlaceholder();
     }
 
+    /** 更新当前仓库已加书签的提交集合，并立即刷新时间线中的 ★。 */
+    public void setBookmarkedHashes(Set<String> hashes) {
+        bookmarkedHashes = Set.copyOf(hashes);
+        list.refresh();
+    }
+
     public void clear() {
         selectedHash = null;
+        bookmarkedHashes = Set.of();
         rowsByHash.clear();
         allRows.clear();
         list.getItems().clear();
@@ -189,8 +205,13 @@ public final class TimelineView extends VBox {
         return commit.isMerge() ? List.of("timeline-dot", "merge") : List.of("timeline-dot");
     }
 
+    /** 包级可见，供不启动 JavaFX toolkit 的时间线 ★ 文案测试。 */
+    static String subjectText(String subject, boolean bookmarked) {
+        return UiSupport.commitSubjectText(subject, bookmarked);
+    }
+
     /** 一行时间线：日期标题或提交节点。 */
-    private static final class TimelineCell extends ListCell<TimelineGroups.Row> {
+    private final class TimelineCell extends ListCell<TimelineGroups.Row> {
 
         /** 30px 行高中的半段：9 + 12（圆点）+ 9，让圆点与文字垂直居中。 */
         private static final double SEGMENT_HEIGHT = 9;
@@ -205,10 +226,10 @@ public final class TimelineView extends VBox {
         private final Label authorLabel = new Label();
         private final Label statsLabel = new Label();
         private final HBox row = new HBox(6, rail, hashLabel, subjectLabel, authorLabel, statsLabel);
-        private final ObservableValue<TimeDisplay> timeDisplay;
+        private final ContextMenu commitMenu = UiSupport.commitContextMenu(
+                this::currentCommit, onOpenDetail, onEditBookmark, onOnlyAuthor);
 
-        TimelineCell(ObservableValue<TimeDisplay> timeDisplay) {
-            this.timeDisplay = timeDisplay;
+        TimelineCell() {
             dateLabel.getStyleClass().add("timeline-date");
             dot.getStyleClass().add("timeline-dot");
             dot.setMinSize(12, 12);
@@ -240,6 +261,7 @@ public final class TimelineView extends VBox {
             super.updateItem(item, empty);
             setGraphic(null);
             setTooltip(null);
+            setContextMenu(null);
             getStyleClass().removeAll("timeline-date-cell", "timeline-commit-cell");
             if (empty || item == null) {
                 return;
@@ -252,8 +274,13 @@ public final class TimelineView extends VBox {
             }
             TimelineGroups.CommitRow commitRow = (TimelineGroups.CommitRow) item;
             CommitRecord commit = commitRow.commit();
+            boolean bookmarked = bookmarkedHashes.contains(commit.hash());
             hashLabel.setText(commit.shortHash());
-            subjectLabel.setText(commit.subject().isEmpty() ? "（无提交说明）" : commit.subject());
+            subjectLabel.getStyleClass().remove("muted");
+            if (commit.subject().isEmpty()) {
+                subjectLabel.getStyleClass().add("muted");
+            }
+            subjectLabel.setText(subjectText(commit.subject(), bookmarked));
             authorLabel.setText(commit.authorName());
             statsLabel.setText("+" + commit.additions() + " −" + commit.deletions());
 
@@ -264,8 +291,13 @@ public final class TimelineView extends VBox {
 
             setTooltip(UiSupport.tooltip(
                     timeDisplay.getValue().formatWithOffset(commit) + "\n" + commit.hash()));
+            setContextMenu(commitMenu);
             setGraphic(row);
             getStyleClass().add("timeline-commit-cell");
+        }
+
+        private CommitRecord currentCommit() {
+            return getItem() instanceof TimelineGroups.CommitRow commitRow ? commitRow.commit() : null;
         }
     }
 }

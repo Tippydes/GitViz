@@ -186,8 +186,8 @@ public final class CommitDetailView extends VBox {
     }
 
     /** 当前正在查看的提交；未打开时为空。 */
-    public java.util.Optional<CommitRecord> currentCommit() {
-        return java.util.Optional.ofNullable(currentCommit);
+    public Optional<CommitRecord> currentCommit() {
+        return Optional.ofNullable(currentCommit);
     }
 
     public void goPrevious() {

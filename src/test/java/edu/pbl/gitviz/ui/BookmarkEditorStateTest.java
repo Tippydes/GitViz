@@ -66,6 +66,20 @@ class BookmarkEditorStateTest {
         assertTrue(state.tags().isEmpty());
     }
 
+    @Test
+    void pendingTagHelperHandlesBlankValidAndInvalidInputs() {
+        BookmarkEditorState state = new BookmarkEditorState(bookmark());
+
+        assertNull(BookmarkDialog.commitPendingTag(state, "   "));
+        assertTrue(state.tags().isEmpty());
+
+        assertNull(BookmarkDialog.commitPendingTag(state, "  Bug修复  "));
+        assertEquals(List.of("Bug修复"), state.tags());
+
+        assertEquals("标签不能包含逗号", BookmarkDialog.commitPendingTag(state, "bug,修复"));
+        assertEquals(List.of("Bug修复"), state.tags());
+    }
+
     private static CommitBookmark bookmark() {
         return bookmark(List.of());
     }

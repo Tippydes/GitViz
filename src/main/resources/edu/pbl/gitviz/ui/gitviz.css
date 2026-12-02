@@ -489,6 +489,10 @@
     -fx-text-fill: -gv-text;
 }
 
+.timeline-subject.muted {
+    -fx-text-fill: -gv-muted;
+}
+
 .timeline-author,
 .timeline-stats {
     -fx-text-fill: -gv-muted;

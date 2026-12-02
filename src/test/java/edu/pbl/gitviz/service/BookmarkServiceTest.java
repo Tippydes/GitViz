@@ -16,6 +16,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static edu.pbl.gitviz.service.TestCommits.commit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -180,6 +181,41 @@ class BookmarkServiceTest {
 
             assertFalse(deleted.removed());
             assertTrue(service.find(first.repoId(), commit.hash()).isPresent(), "不能误删其他仓库的书签");
+        }
+    }
+
+    @Test
+    void saveEditsClampsUpdatedAtWhenClockMovesBackwards() throws Exception {
+        AtomicReference<Instant> currentInstant = new AtomicReference<>(Instant.parse("2026-11-30T02:00:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneId.of("Asia/Shanghai");
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return currentInstant.get();
+            }
+        };
+        try (PersistenceService persistence = PersistenceService.open(temp.resolve("data-clock"), mutableClock);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repository = registerRepository(registry, temp.resolve("仓库"));
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord commit = commit("b".repeat(40), "作者", "b@example.com",
+                    "提交", "2026-11-01T10:00:00+08:00");
+            CommitBookmark draft = service.draftFor(repository.repoId(), commit);
+
+            currentInstant.set(Instant.parse("2026-11-30T01:55:00Z"));
+            BookmarkService.SaveResult saved = service.saveEdits(draft, "回拨后编辑", List.of("测试"));
+
+            assertEquals(draft.createdAt(), saved.bookmark().updatedAt());
+            assertEquals("回拨后编辑", saved.bookmark().note());
         }
     }
 

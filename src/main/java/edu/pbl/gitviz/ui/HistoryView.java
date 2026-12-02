@@ -24,7 +24,6 @@ import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableCell;
@@ -118,7 +117,8 @@ public final class HistoryView extends VBox {
                 new FilterResult(DateRange.ALL, FilterCriteria.all(), this.timeDisplay.getValue(), List.of()));
         this.filterBar = new FilterBar(filterState, LocalDate::now);
         this.criteria = filterState.criteriaBinding(LocalDate::now);
-        this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail);
+        this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail,
+                onEditBookmark, filterState::onlyAuthor);
         this.summaryView = new CommitSummaryView(diffService, backgroundExecutor, timeDisplay,
                 hash -> selectByHash(hash, true), this::openDetailByHash, onEditBookmark, statusHint);
 
@@ -294,10 +294,11 @@ public final class HistoryView extends VBox {
         return selection.resolve(visibleCommits);
     }
 
-    /** 更新当前仓库有书签的提交集合，并立即重绘列表中的 ★。 */
+    /** 更新当前仓库有书签的提交集合，并立即重绘列表与时间线中的 ★。 */
     public void setBookmarkedHashes(Set<String> hashes) {
         bookmarkedHashes = Set.copyOf(hashes);
         table.refresh();
+        timelineView.setBookmarkedHashes(bookmarkedHashes);
     }
 
     /** 恢复全部筛选条件（供 P4 空状态里的"重置筛选"调用）。 */
@@ -517,33 +518,11 @@ public final class HistoryView extends VBox {
         });
     }
 
-    /** 每行三个动作：双击/回车/右键"查看差异"进 P5；右键"复制完整哈希"；"只看该作者的提交"改作者条件（§2.2.2 ⑤）。 */
+    /** 每行四个动作：双击/回车/右键"查看差异"进 P5；"复制完整哈希"；"加入书签"；"只看该作者的提交"（§2.2.2 ⑤）。 */
     private TableRow<CommitRecord> createRow() {
         TableRow<CommitRecord> row = new TableRow<>();
-        MenuItem viewDiff = new MenuItem("查看差异");
-        viewDiff.setOnAction(event -> openDetail(row.getItem()));
-        MenuItem copyHash = new MenuItem("复制完整哈希");
-        copyHash.setOnAction(event -> {
-            CommitRecord commit = row.getItem();
-            if (commit != null) {
-                UiSupport.copyToClipboard(commit.hash());
-            }
-        });
-        MenuItem addBookmark = new MenuItem("加入书签");
-        addBookmark.setOnAction(event -> {
-            CommitRecord commit = row.getItem();
-            if (commit != null) {
-                onEditBookmark.accept(commit);
-            }
-        });
-        MenuItem onlyAuthor = new MenuItem("只看该作者的提交");
-        onlyAuthor.setOnAction(event -> {
-            CommitRecord commit = row.getItem();
-            if (commit != null) {
-                filterState.onlyAuthor(commit.authorEmail());
-            }
-        });
-        ContextMenu menu = new ContextMenu(viewDiff, copyHash, addBookmark, onlyAuthor);
+        ContextMenu menu = UiSupport.commitContextMenu(
+                row::getItem, this::openDetail, onEditBookmark, filterState::onlyAuthor);
         row.contextMenuProperty().bind(
                 Bindings.when(row.emptyProperty()).then((ContextMenu) null).otherwise(menu));
         row.setOnMouseClicked(event -> {
@@ -578,7 +557,7 @@ public final class HistoryView extends VBox {
 
     /** 包级可见，供不启动 JavaFX toolkit 的单元格文字测试。 */
     static String subjectText(String subject, boolean bookmarked) {
-        return (bookmarked ? "★ " : "") + subject;
+        return UiSupport.commitSubjectText(subject, bookmarked);
     }
 
     private final class TimeCell extends TableCell<CommitRecord, CommitRecord> {

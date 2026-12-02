@@ -10,7 +10,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -157,7 +156,9 @@ public final class BookmarkService {
     /** 把 P7 的笔记与标签写入编辑副本，并立即尝试持久化。 */
     public SaveResult saveEdits(CommitBookmark draft, String note, List<String> tags) {
         Objects.requireNonNull(draft, "draft");
-        return save(draft.edited(note, tags, OffsetDateTime.now(clock)));
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        OffsetDateTime editedAt = now.isBefore(draft.createdAt()) ? draft.createdAt() : now;
+        return save(draft.edited(note, tags, editedAt));
     }
 
     /** 删除书签并立即排队写盘。 */
@@ -180,13 +181,6 @@ public final class BookmarkService {
     /** 当前运行是否允许写回 bookmarks.json。 */
     public boolean canPersist() {
         return store.canPersist();
-    }
-
-    /** 按更新时间倒序的当前仓库书签；P6 后续直接复用这一顺序。 */
-    public List<CommitBookmark> recentForRepository(String repoId) {
-        return forRepository(repoId).stream()
-                .sorted(Comparator.comparing(CommitBookmark::updatedAt).reversed())
-                .toList();
     }
 
     private void refreshGroup(String repoId) {

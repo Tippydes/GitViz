@@ -161,3 +161,39 @@
 
 ### 保留项
 - 标签只拒绝半角逗号（设计写“不含逗号”，与现有测试一致），未额外扩展为全角逗号。
+
+---
+
+## 小任务 10：主干合并与 PR #41 审查问题整改（Review #6145646827）
+
+### 1. 主干同步与冲突解决（`db349d6`）
+- 合入最新 `origin/main`（`d39aaae`，含 PR #40 / `#12`），在独立工作树中解决 3 处冲突：
+  1. `HistoryView.java`：保留主干的 `UiSupport.sizedColumn`（删除旧 `sized()`）并保留 `SubjectCell` 的 `★` 渲染；
+  2. `WorkspaceView.java`：同时保留 `StatsView` 下钻/聚焦回调、`lastActiveTab` / `result.timeDisplay()` 与 `BookmarkService` / `onEditBookmark` 接线；
+  3. `gitviz.css`：同时保留 P4 统计新样式与 P7 书签对话框样式。
+
+### 2. 阻塞项、规范违例与边界问题修复
+1. **P7 对话框样式与字数位置（[BookmarkDialog.java](../../src/main/java/edu/pbl/gitviz/ui/BookmarkDialog.java)）**：
+   - 在 `configureContent()` 为 `DialogPane` 加载 `gitviz.css`，使 P7 样式、`.root` 色板与 `.dialog-error` 在对话框独立 `Scene` 中生效；
+   - 在 `configureNote()` 为 `noteCount` 设置 `setMaxWidth(Double.MAX_VALUE)` 与 `Pos.CENTER_RIGHT`，确保字数计数对齐右下角；
+   - 去掉多余的 `RepositoryRecord` 参数，直接从 `draft.repoId()` 获取仓库标识；复用 `UiSupport.commitSubjectText` 显示提交标题。
+2. **只读删除与错误区分（[BookmarkDialog.java](../../src/main/java/edu/pbl/gitviz/ui/BookmarkDialog.java)）**：
+   - 提取 `ensureWritable(...)`，区分保存/删除只读提示文案；`attemptDelete()` 先校验可写性再弹出 P9 确认框，并将 `!deleted.removed()` 与 `!deleted.persisted()` 分开提示。
+3. **标签交互与未提交输入（[BookmarkDialog.java](../../src/main/java/edu/pbl/gitviz/ui/BookmarkDialog.java)）**：
+   - 改用 `addEventFilter(KeyEvent.KEY_PRESSED, ...)` 在捕获阶段拦截 `tagField` 的 `Enter`，防止误触发默认按钮“保存”；
+   - 输入改动、空白 `Enter` 与删标签时清除旧错误并刷新建议列表；失焦（且未悬停建议列表）时收起 `suggestions`；
+   - 新增 `commitPendingTag(...)`：点击“保存”时校验并收口 `tagField` 中尚未按 `Enter` 的输入，不合法时阻止保存并定位输入框；取消关闭时一并检查未提交标签输入。
+4. **P3 时间线视图 ★ 与右键菜单（[UiSupport.java](../../src/main/java/edu/pbl/gitviz/ui/UiSupport.java)、[TimelineView.java](../../src/main/java/edu/pbl/gitviz/ui/TimelineView.java)、[HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java)、[gitviz.css](../../src/main/resources/edu/pbl/gitviz/ui/gitviz.css)）**：
+   - 提取 `UiSupport.commitSubjectText(...)` 与 `UiSupport.commitContextMenu(...)`，由 `HistoryView` 与 `TimelineView` 共用，消除重复菜单构建；
+   - `TimelineView` 补齐 `setBookmarkedHashes(...)`、`★` 前缀、空说明 `.timeline-subject.muted` 样式与提交行右键菜单（`DateRow` 与空行不显示菜单）；`HistoryView.setBookmarkedHashes` 同步刷新表格与时间线。
+5. **时钟回拨保护与冗余清理（[BookmarkService.java](../../src/main/java/edu/pbl/gitviz/service/BookmarkService.java)、[BookmarkEditorState.java](../../src/main/java/edu/pbl/gitviz/ui/BookmarkEditorState.java)、[CommitDetailView.java](../../src/main/java/edu/pbl/gitviz/ui/CommitDetailView.java)）**：
+   - `BookmarkService.saveEdits` 将 `updatedAt` 下限夹紧至 `draft.createdAt()`；
+   - 移除无调用方的 `BookmarkService.recentForRepository` 与 `BookmarkEditorState.editedBookmark`；清理 `CommitDetailView.currentCommit()` 冗余全限定名。
+
+### 3. 测试与手工检查
+- 新增回归测试：
+  - `BookmarkServiceTest.saveEditsClampsUpdatedAtWhenClockMovesBackwards`
+  - `BookmarkEditorStateTest.pendingTagHelperHandlesBlankValidAndInvalidInputs`
+  - `TimelineViewTest.bookmarkedTimelineCommitsArePrefixedWithAStar` 及 `gitviz.css` 规则断言（`.timeline-subject.muted`、`.bookmark-dialog .dialog-title`）
+- 验证命令：`.\mvnw.cmd test`（`-Dfile.encoding=GBK`，`-Xlint:all`），97 个主类与 59 个测试类零警告编译通过，**Tests run: 401, Failures: 0, Errors: 0, Skipped: 0**；`git diff --check` 无空白异常。
+- 界面手工走查补充建议（`.\mvnw.cmd javafx:run`）：核对 P7 对话框样式与右下角字数显示、2001 字红字禁用保存、未按 Enter 直接点保存、时间线视图 ★ 与右键“加入书签”。

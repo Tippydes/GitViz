@@ -297,7 +297,7 @@ public final class WorkspaceView extends BorderPane {
         bookmarkEditorOpen = true;
         try {
             CommitBookmark draft = bookmarkService.draftFor(currentSession.record().repoId(), commit);
-            BookmarkDialog.show(getScene().getWindow(), bookmarkService, currentSession.record(), commit, draft)
+            BookmarkDialog.show(getScene().getWindow(), bookmarkService, commit, draft)
                     .ifPresent(result -> {
                         Set<String> hashes = bookmarkService.bookmarkedHashes(currentSession.record().repoId());
                         historyView.setBookmarkedHashes(hashes);

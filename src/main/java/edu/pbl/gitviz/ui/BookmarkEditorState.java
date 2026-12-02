@@ -3,7 +3,6 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.model.BookmarkRules;
 import edu.pbl.gitviz.model.CommitBookmark;
 
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -86,14 +85,5 @@ final class BookmarkEditorState {
 
     boolean canSave() {
         return saveProblem() == null;
-    }
-
-    /** 生成返回给调用方的编辑副本；保存时间由服务层/调用方注入，保证可测试。 */
-    CommitBookmark editedBookmark(CommitBookmark draft, OffsetDateTime editedAt) {
-        String problem = saveProblem();
-        if (problem != null) {
-            throw new IllegalArgumentException(problem);
-        }
-        return draft.edited(note, tags, editedAt);
     }
 }
