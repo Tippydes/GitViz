@@ -139,7 +139,7 @@ class RepositoryStoreTest {
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
         Path repo = Files.createDirectories(temp.resolve("MixedCase"));
 
-        store.commit(store.prepareOpen(repo, null, 1));
+        store.commit(store.prepareOpen(repo, "a".repeat(40), 1));
 
         Path upperCase = Path.of(repo.toString().toUpperCase(Locale.ROOT));
         assertTrue(store.findByPath(upperCase).isPresent(), "大小写不同的同一路径应命中同一条记录");
@@ -151,7 +151,7 @@ class RepositoryStoreTest {
         data.createIfMissing();
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
 
-        RepositoryRecord record = store.prepareOpen(temp.resolve("repo"), null, 3);
+        RepositoryRecord record = store.prepareOpen(temp.resolve("repo"), "a".repeat(40), 3);
         store.commit(record);
 
         assertEquals(record, store.findById(record.repoId()).orElseThrow(),
@@ -167,7 +167,7 @@ class RepositoryStoreTest {
         Path oldPath = temp.resolve("旧位置");
         Path newPath = temp.resolve("新位置");
 
-        RepositoryRecord record = store.prepareOpen(oldPath, null, 1);
+        RepositoryRecord record = store.prepareOpen(oldPath, "a".repeat(40), 1);
         store.commit(record);
         store.commit(new RepositoryRecord(record.repoId(), newPath.toString(), record.displayName(),
                 record.rootCommitHash(), record.firstOpenedAt(), record.lastOpenedAt(), record.openCount(),
@@ -213,6 +213,84 @@ class RepositoryStoreTest {
     }
 
     @Test
+    void aSymbolicLinkAndItsTargetShareOneRecord() throws IOException {
+        // §3.4.3：同一个仓库经链接与真实路径各打开一次，也只能有一条记录（#31）
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+
+        RepositoryRecord record = store.prepareOpen(target, "a".repeat(40), 1);
+        store.commit(record);
+
+        assertEquals(RepositoryStore.pathKey(target), RepositoryStore.pathKey(link),
+                "两种写法的路径比较键必须相同");
+        assertEquals(record.repoId(), store.findByPath(link).orElseThrow().repoId(),
+                "按链接路径也要命中同一条记录");
+    }
+
+    @Test
+    void aRecordWrittenWithALinkPathIsFoundByItsRealPath() throws IOException {
+        // 老数据兼容：早期版本可能把链接写法写进了 repositories.json，按真实路径打开时不能新建第二条
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+
+        RepositoryRecord old = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(old);
+
+        assertEquals(old.repoId(), store.findByPath(target).orElseThrow().repoId());
+        assertEquals(old.repoId(), store.findByPath(link).orElseThrow().repoId(), "原来那种写法仍然命中");
+    }
+
+    @Test
+    void relocatingOntoALocationRecordedAsALinkIsRejected() throws IOException {
+        // 重新定位时"这个位置已经被另一条记录占用"的检查也要能识破链接写法（#31 验收第 4 条）
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord occupant = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        RepositoryRecord other = store.prepareOpen(temp.resolve("另一个仓库"), "b".repeat(40), 2);
+        store.commit(occupant);
+        store.commit(other);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> store.update(other.relocatedTo(target, "b".repeat(40), 2)));
+        assertEquals(2, store.records().size(), "被拒绝的重新定位不能新增记录");
+    }
+
+    @Test
+    void pathKeyFallsBackWhenThePathNoLongerExists() {
+        // 失效记录（断开的网络盘、已删除的文件夹）也要能算出键：回退到绝对化 + normalize，不抛异常
+        Path missing = temp.resolve("不存在的仓库");
+        String expected = missing.toAbsolutePath().normalize().toString();
+        if (Platform.isWindows()) {
+            expected = expected.toLowerCase(Locale.ROOT);
+        }
+
+        assertEquals(expected, RepositoryStore.pathKey(missing));
+    }
+
+    /** 创建指向目录的符号链接；Windows 没有管理员权限或开发者模式时跳过整个测试。 */
+    private static Path linkTo(Path link, Path target) {
+        try {
+            return Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+            Assumptions.assumeTrue(false, "当前环境不能创建符号链接，跳过：" + e.getMessage());
+            return link;
+        }
+    }
+
+    @Test
     void updatingACorruptedRecordOnlyChangesTheFieldTheUserAskedFor() throws IOException {
         DataDirectory data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();
@@ -242,7 +320,7 @@ class RepositoryStoreTest {
         DataDirectory data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
-        RepositoryRecord unknown = store.prepareOpen(temp.resolve("repo"), null, 1);
+        RepositoryRecord unknown = store.prepareOpen(temp.resolve("repo"), "a".repeat(40), 1);
 
         assertThrows(IllegalArgumentException.class, () -> store.update(unknown));
         assertTrue(store.records().isEmpty());
@@ -433,7 +511,7 @@ class RepositoryStoreTest {
         try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
             RepositoryStore downgraded = RepositoryStore.load(runtime, 1, Map.of());
             assertEquals(1, downgraded.records().size());
-            downgraded.commit(downgraded.prepareOpen(temp.resolve("新增不写回"), null, 1));
+            downgraded.commit(downgraded.prepareOpen(temp.resolve("新增不写回"), "a".repeat(40), 1));
             assertTrue(runtime.awaitWrites(TIMEOUT));
 
             assertEquals(2, downgraded.records().size(), "内存中允许继续使用");

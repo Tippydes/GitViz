@@ -448,6 +448,19 @@ class RepositoryLoaderTest {
                 "失败的刷新不是一次新的打开");
     }
 
+    @Test
+    void rootCommitHashFallsBackToTheOldestCommitWhenNoRootIsLoaded() {
+        // 浅克隆或 replace/graft 改写历史时，日志里可能一条无父提交都没有。此时必须退回最早的一条提交，
+        // 否则会写出"有提交但没有根提交"的记录，下次启动被 decodeRecord 整条跳过（#31）
+        CommitRecord older = TestCommits.commit("a".repeat(40), "李同学", "li@example.com", "第一次",
+                "2026-11-01T09:00:00+08:00", 1);
+        CommitRecord newer = TestCommits.commit("b".repeat(40), "李同学", "li@example.com", "第二次",
+                "2026-11-02T09:00:00+08:00", 1);
+
+        assertEquals("a".repeat(40), RepositoryLoader.rootCommitHash(List.of(newer, older)));
+        assertNull(RepositoryLoader.rootCommitHash(List.of()), "空仓库仍然没有根提交");
+    }
+
     private static List<String> hashes(List<CommitRecord> commits) {
         return commits.stream().map(CommitRecord::hash).toList();
     }

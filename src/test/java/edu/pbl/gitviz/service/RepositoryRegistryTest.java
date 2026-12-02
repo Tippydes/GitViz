@@ -187,9 +187,8 @@ class RepositoryRegistryTest {
             assertEquals(rootCommit, relocated.rootCommitHash());
             assertEquals(before.commitCount(), relocated.lastCommitCount(), "提交数跟着根提交一起换");
             assertEquals(record.openCount(), relocated.openCount(), "重新定位不是一次新的打开");
-            // 用 inspect 返回的根目录查：Windows CI 的 %TEMP% 可能是 8.3 短路径，
-            // 与 git 报出的长路径不是同一个字符串
-            assertTrue(registry.findByPath(after.root()).isPresent(), "按新位置应能找到这条记录");
+            // #31 之后路径比较键会解析真实路径，用户用的路径（可能是 8.3 短名）也能直接命中
+            assertTrue(registry.findByPath(moved).isPresent(), "按新位置应能找到这条记录");
             assertEquals(1, registry.recentRepositories().size());
         }
     }

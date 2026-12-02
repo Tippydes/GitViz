@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.model;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.Objects;
@@ -12,7 +13,7 @@ import java.util.UUID;
  * 不可变；需要修改时用 {@code with…} / {@link #reopened} 生成新的一条。
  *
  * @param repoId          仓库标识（主键），36 位小写 UUID，创建后不变
- * @param path            仓库根目录，规范化的绝对路径
+ * @param path            仓库根目录，规范化后的绝对路径（打开时已按 §3.4.3 解析为真实路径）
  * @param displayName     显示名称，1～50 字，默认取文件夹名
  * @param rootCommitHash  根提交哈希；空仓库为 null。用于重新定位时判断是否为同一仓库
  * @param firstOpenedAt   首次打开成功的时间，以后不变
@@ -40,6 +41,10 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
         if (path.isEmpty() || path.length() > MAX_PATH_LENGTH) {
             throw new IllegalArgumentException("path 长度必须在 1～" + MAX_PATH_LENGTH + " 之间");
         }
+        String pathProblem = pathProblem(path);
+        if (pathProblem != null) {
+            throw new IllegalArgumentException(pathProblem);
+        }
         Objects.requireNonNull(displayName, "displayName");
         if (displayName.isEmpty() || displayName.length() > MAX_DISPLAY_NAME_LENGTH) {
             throw new IllegalArgumentException("displayName 长度必须在 1～" + MAX_DISPLAY_NAME_LENGTH + " 之间");
@@ -57,6 +62,14 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
         }
         if (lastCommitCount < 0) {
             throw new IllegalArgumentException("lastCommitCount 不能为负: " + lastCommitCount);
+        }
+        // 与加载端 RepositoryStore.decodeRecord 同一条约束（§3.4.1 双端一致）：空仓库没有根提交，
+        // 有提交就必须有根提交。少了它，界面写入的记录会被下次启动的加载校验整条跳过
+        if (lastCommitCount > 0 && rootCommitHash == null) {
+            throw new IllegalArgumentException("仓库有提交时 rootCommitHash 不能为空");
+        }
+        if (lastCommitCount == 0 && rootCommitHash != null) {
+            throw new IllegalArgumentException("空仓库的 rootCommitHash 必须为 null");
         }
         // 文件可能被手工修改或来自旧版本：缺失时按默认值处理（§3.4.3、§3.5 的版本兼容规则）
         lastActiveTab = lastActiveTab == null ? ActiveTab.HISTORY : lastActiveTab;
@@ -171,6 +184,31 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
     /** 记录中的路径；文件被手工改坏时可能无法解析，由调用方决定如何处理。 */
     public Path repoPath() {
         return Path.of(path);
+    }
+
+    /**
+     * 校验 {@code path}：必须是可以解析的绝对路径，且不含 {@code .}、{@code ..} 与重复的分隔符。
+     *
+     * <p>与加载端一致（§3.4.1 双端一致），但无法解析的路径放行：repositories.json 被手工改坏时，
+     * 记录仍留在列表里，用户还能置顶或改名（§3.7）；这种记录由加载端 {@code decodeRecord} 挡在文件之外。
+     *
+     * @return 不合格时的中文说明；合格或无法解析时返回 null
+     */
+    private static String pathProblem(String path) {
+        Path parsed;
+        try {
+            parsed = Path.of(path);
+        } catch (InvalidPathException e) {
+            // 混进 NUL 之类的非法字符：按"坏记录"处理，不在这里拦
+            return null;
+        }
+        if (!parsed.isAbsolute()) {
+            return "path 必须是绝对路径：" + path;
+        }
+        if (!parsed.equals(parsed.normalize())) {
+            return "path 必须是规范化的路径（不含 . 或 ..）：" + path;
+        }
+        return null;
     }
 
     private static String truncate(String text) {

@@ -236,11 +236,19 @@ public final class RepositoryLoader {
     /**
      * 根提交：没有父提交的提交。有多个根提交时取最早的一条（按作者时间，时间未知的排在最后），
      * 用于重新定位时判断是否为同一仓库（§3.4.3）。空仓库返回 null。
+     *
+     * <p>日志里一条无父提交都没有时（浅克隆、replace/graft 改写了历史）退回最早的一条提交：
+     * 记录里"有提交但没有根提交"是加载端直接拒绝的组合，宁可拿一个还存在的提交当锚点，
+     * 也不能写出下次启动会被整条跳过的记录（#31）。
      */
     static String rootCommitHash(List<CommitRecord> commits) {
+        if (commits.isEmpty()) {
+            return null;
+        }
         return commits.stream()
                 .filter(CommitRecord::isRoot)
                 .max(NEWEST_FIRST)
+                .or(() -> commits.stream().max(NEWEST_FIRST))
                 .map(CommitRecord::hash)
                 .orElse(null);
     }

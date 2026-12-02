@@ -7,6 +7,7 @@ import edu.pbl.gitviz.common.Platform;
 import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.RepositoryRecord;
 
+import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -143,7 +144,7 @@ public final class RepositoryStore {
                 if (!seenIds.add(record.repoId())) {
                     throw new IllegalArgumentException("重复 repoId: " + record.repoId());
                 }
-                String pathKey = pathKey(record.repoPath());
+                String pathKey = indexKey(record.repoPath());
                 if (!seenPathKeys.add(pathKey)) {
                     seenIds.remove(record.repoId());
                     throw new IllegalArgumentException("重复路径: " + record.path());
@@ -208,9 +209,51 @@ public final class RepositoryStore {
         return Optional.ofNullable(byRepoId.get(repoId));
     }
 
-    /** 按规范化路径查找记录：经子目录、符号链接或大小写不同的路径打开同一个仓库，都得到同一条。 */
+    /**
+     * 按路径查找记录：经子目录、符号链接、8.3 短名或大小写不同的路径打开同一个仓库，都得到同一条（§3.4.3）。
+     *
+     * <p>先试不做磁盘访问的比较键（启动时建立的索引用的就是它，见 {@link #indexKey}），再试
+     * {@link #pathKey} 解析出的真实路径。手工改坏或早期版本留下的记录可能存的是链接路径，
+     * 两种键都命中不了，此时才逐条解析记录的路径——只有这里会为老数据付一次磁盘访问，
+     * 正常命中都在内存里完成（§AGENTS.md：文件读写不放在界面线程）。
+     */
     public synchronized Optional<RepositoryRecord> findByPath(Path path) {
-        return Optional.ofNullable(byPathKey.get(pathKey(path)));
+        String direct = indexKey(path);
+        RepositoryRecord hit = byPathKey.get(direct);
+        if (hit != null) {
+            return Optional.of(hit);
+        }
+        Path real = realPathOrNull(path);
+        if (real == null) {
+            // 路径已经不存在：记录只可能是原样命中（上面查过了），换一种写法也解析不到它。
+            // 不往下走可以避免一次无用的逐条扫描——失效路径往往就在断开的网络盘上
+            return Optional.empty();
+        }
+        String resolved = normalizeKey(real);
+        if (!resolved.equals(direct)) {
+            hit = byPathKey.get(resolved);
+            if (hit != null) {
+                return Optional.of(hit);
+            }
+        }
+        return findResolvedPath(resolved);
+    }
+
+    /**
+     * 老数据兼容：记录存的是链接或 8.3 短路径时，索引键也是那种写法，上面的直接查找对不上。
+     * 逐条把记录的路径解析成真实路径再比较，命中就返回，不改写记录也不改索引。
+     */
+    private Optional<RepositoryRecord> findResolvedPath(String key) {
+        for (RepositoryRecord record : records) {
+            try {
+                if (pathKey(record.repoPath()).equals(key)) {
+                    return Optional.of(record);
+                }
+            } catch (InvalidPathException e) {
+                // 记录被手工改坏：无法参与路径比较，跳过即可
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -278,9 +321,9 @@ public final class RepositoryStore {
             throw new IllegalArgumentException("没有这条仓库记录：" + record.repoId());
         }
         // §3.4.3 的"path 全局唯一"是持久化层自己的不变量：界面层的重复检查只是为了给出更友好的
-        // 文案，服务层或以后的功能直接调用 update 时也必须被挡住，否则 byPathKey 会被另一条记录顶掉
-        String key = pathKeyOrNull(record);
-        RepositoryRecord occupant = key == null ? null : byPathKey.get(key);
+        // 文案，服务层或以后的功能直接调用 update 时也必须被挡住，否则 byPathKey 会被另一条记录顶掉。
+        // 用 findByPath 而不是直接查索引：老记录可能存的是链接路径，纯字符串比较会漏判
+        RepositoryRecord occupant = occupantOf(record);
         if (occupant != null && !occupant.repoId().equals(record.repoId())) {
             throw new IllegalArgumentException("这个位置已经是另一条仓库记录：" + record.path());
         }
@@ -308,9 +351,40 @@ public final class RepositoryStore {
         writeSink.accept(serialize(schemaVersion, records));
     }
 
-    /** 路径比较键：绝对化、规范化；Windows 下再转小写（路径不区分大小写）。 */
+    /**
+     * 路径比较键：解析到真实路径（§3.4.3 的 {@code Path.toRealPath()}），再按 Windows 不区分大小写转小写。
+     *
+     * <p>解析真实路径才能让同一仓库的链接写法、8.3 短名与真实路径落到同一个键上。路径已经不存在
+     * （记录失效、断开的网络盘）或没有权限时退回 {@code toAbsolutePath().normalize()}：
+     * 这类路径本来就查不到记录，回退只是为了不抛异常（#31）。
+     */
     public static String pathKey(Path path) {
-        String key = path.toAbsolutePath().normalize().toString();
+        Path real = realPathOrNull(path);
+        return normalizeKey(real != null ? real : path.toAbsolutePath().normalize());
+    }
+
+    /** 解析真实路径；路径不存在、没有权限或断开的网络盘返回 null。 */
+    private static Path realPathOrNull(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException | SecurityException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 索引键：只做字符串层面的规范化，不访问磁盘。
+     *
+     * <p>启动时给每条记录建索引只能用这个键——{@code toRealPath()} 在断开的网络盘上可能阻塞很久，
+     * 而加载 repositories.json 发生在 JavaFX 应用线程（§AGENTS.md）。匹配由 {@link #findByPath}
+     * 补上真实路径那一步，结果与直接用 {@link #pathKey} 建索引一致。
+     */
+    private static String indexKey(Path path) {
+        return normalizeKey(path.toAbsolutePath().normalize());
+    }
+
+    private static String normalizeKey(Path path) {
+        String key = path.toString();
         return Platform.isWindows() ? key.toLowerCase(Locale.ROOT) : key;
     }
 
@@ -323,22 +397,22 @@ public final class RepositoryStore {
     /** 建立路径索引。手工改坏的路径不影响其他记录，只是查不到。 */
     private void indexPath(RepositoryRecord record) {
         try {
-            byPathKey.put(pathKey(record.repoPath()), record);
+            byPathKey.put(indexKey(record.repoPath()), record);
         } catch (InvalidPathException e) {
             // 路径无法解析：记录仍保留在列表中，只是无法通过路径打开
         }
     }
 
     /**
-     * 路径比较键；无法解析时返回 null（记录被手工改坏）。
+     * 新路径当前被哪条记录占着；路径无法解析时返回 null（记录被手工改坏）。
      *
      * <p>参数收整个记录而不是 {@code Path}：{@code record.repoPath()} 自己就会抛
      * {@link InvalidPathException}，如果它在进方法前求值，这个 try 就形同虚设——置顶或重命名
      * 一条坏记录会直接把异常甩到 JavaFX 应用线程上（#6 三轮审查 P2）。
      */
-    private static String pathKeyOrNull(RepositoryRecord record) {
+    private RepositoryRecord occupantOf(RepositoryRecord record) {
         try {
-            return pathKey(record.repoPath());
+            return findByPath(record.repoPath()).orElse(null);
         } catch (InvalidPathException e) {
             return null;
         }
@@ -347,7 +421,7 @@ public final class RepositoryStore {
     /** 移除旧路径的索引；路径改坏时同样忽略。 */
     private void removePathIndex(RepositoryRecord record) {
         try {
-            byPathKey.remove(pathKey(record.repoPath()));
+            byPathKey.remove(indexKey(record.repoPath()));
         } catch (InvalidPathException e) {
             // 原本就没能建立索引，无需移除
         }

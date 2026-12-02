@@ -58,7 +58,9 @@ class RepositoryLocationTest {
     }
 
     private static RepositoryRecord record(String rootCommitHash, int commitCount) {
-        return new RepositoryRecord(UUID.randomUUID().toString(), "D:\\pbl\\仓库", "仓库", rootCommitHash,
+        // 绝对路径：记录会校验 path，写死 "D:\..." 在 Linux 上不是绝对路径
+        Path path = Path.of("").toAbsolutePath().resolve("pbl").resolve("仓库");
+        return new RepositoryRecord(UUID.randomUUID().toString(), path.toString(), "仓库", rootCommitHash,
                 OPENED, OPENED, 1, commitCount, false, false, ActiveTab.HISTORY, null);
     }
 }
