@@ -184,7 +184,9 @@ public final class GitService {
         if (result.succeeded()) {
             return true;
         }
-        if (result.exitCode() == 1 && result.stderr().isBlank()) {
+        // merge-base --is-ancestor 约定退出码 1 即表示"不是祖先"，真正错误用 128 等其余非零码；
+        // 不要求 stderr 为空，以免 git 输出无害 warning 时误判为读取失败
+        if (result.exitCode() == 1) {
             return false;
         }
         if (result.exitCode() == 128 && isMissingCommitError(result.stderr())) {

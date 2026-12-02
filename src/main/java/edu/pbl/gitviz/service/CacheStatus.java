@@ -113,7 +113,8 @@ public record CacheStatus(Kind kind, OffsetDateTime builtAt, int incrementalCoun
             case UNREADABLE -> "需全量构建（元信息无法读取）";
             case VERSION_MISMATCH -> "需全量构建（缓存格式版本不同）";
             case REPO_ID_MISMATCH -> "需全量构建（缓存不属于该仓库）";
-            case HEAD_CHANGED -> "HEAD 已变化，需全量构建";
+            case HEAD_CHANGED -> throw new IllegalArgumentException(
+                    "HEAD_CHANGED 需通过 conclusionForHeadChanged(isAncestor) 给出结论");
             case HIT -> "缓存命中";
         };
     }

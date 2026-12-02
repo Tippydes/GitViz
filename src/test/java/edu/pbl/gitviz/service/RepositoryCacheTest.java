@@ -175,8 +175,8 @@ class RepositoryCacheTest {
                 .filter(progress -> progress.step() == LoadStep.READ_COMMITS)
                 .toList();
         assertTrue(reads.stream().allMatch(LoadProgress::incremental), "增量读取的每条进度都应标记为增量");
-        assertEquals(LoadProgress.startingIncremental(LoadStep.READ_COMMITS), reads.get(0));
-        assertEquals(LoadProgress.countingIncremental(LoadStep.READ_COMMITS, 4), reads.get(1));
+        assertEquals(LoadProgress.startingIncremental(), reads.get(0));
+        assertEquals(LoadProgress.countingIncremental(4), reads.get(1));
         assertEquals(LongStream.rangeClosed(1, 4).boxed().toList(),
                 reads.subList(2, reads.size()).stream().map(LoadProgress::done).toList());
 

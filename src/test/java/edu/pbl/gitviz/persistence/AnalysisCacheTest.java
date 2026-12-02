@@ -285,7 +285,8 @@ class AnalysisCacheTest {
 
         AnalysisCache.Lookup lookup = cache.inspect(repoId, "1".repeat(40));
 
-        assertEquals(AnalysisCache.Lookup.Kind.HEAD_CHANGED, lookup.kind(), "#14 之前 HEAD 变了就全量重建");
+        assertEquals(AnalysisCache.Lookup.Kind.HEAD_CHANGED, lookup.kind(),
+                "HEAD 变化时应返回 HEAD_CHANGED，由服务层继续判定增量或全量");
         assertFalse(lookup.isHit());
     }
 

@@ -580,25 +580,10 @@ public final class AnalysisCache {
      */
     private static void copyOldCsvRows(CSVPrinter printer, Path oldFile, List<String> columns,
                                        int expectedRows, BooleanSupplier cancelled) throws IOException {
-        int copied = 0;
-        try (Reader reader = readerWithoutBom(oldFile);
-             CSVParser parser = CSVParser.parse(reader, READ_FORMAT)) {
-            List<String> header = parser.getHeaderNames();
-            if (!header.equals(columns)) {
-                throw new IOException(oldFile.getFileName() + " 的表头与约定不符：" + header);
-            }
-            for (CSVRecord row : parser) {
-                checkCancelled(cancelled);
-                if (row.size() != columns.size()) {
-                    throw new IOException(oldFile.getFileName() + " 第 " + (copied + 2)
-                            + " 行有 " + row.size() + " 列，应为 " + columns.size() + " 列");
-                }
-                printer.printRecord(row);
-                copied++;
-            }
-        } catch (UncheckedIOException e) {
-            throw e.getCause();
-        }
+        int copied = streamCsvRows(oldFile, columns, row -> {
+            checkCancelled(cancelled);
+            printer.printRecord(row);
+        });
         if (copied != expectedRows) {
             throw new IOException(oldFile.getFileName() + " 有 " + copied
                     + " 行，旧 meta.json 记录的是 " + expectedRows + " 行");
@@ -768,23 +753,33 @@ public final class AnalysisCache {
      */
     private static int readRows(Path file, List<String> columns, RowConsumer consumer)
             throws CacheCorruptedException {
+        try {
+            return streamCsvRows(file, columns, consumer::accept);
+        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
+            throw new CacheCorruptedException(file.getFileName() + " 读取失败：" + e.getMessage(), e);
+        }
+    }
+
+    /** 公共的流式 CSV 遍历骨架：跳 BOM、核对表头、核对每行列数并逐行回调。 */
+    private static int streamCsvRows(Path file, List<String> columns, CheckedRowConsumer consumer)
+            throws IOException {
         int rows = 0;
         try (Reader reader = readerWithoutBom(file);
              CSVParser parser = CSVParser.parse(reader, READ_FORMAT)) {
             List<String> header = parser.getHeaderNames();
             if (!header.equals(columns)) {
-                throw new CacheCorruptedException(file.getFileName() + " 的表头与约定不符：" + header);
+                throw new IOException(file.getFileName() + " 的表头与约定不符：" + header);
             }
             for (CSVRecord row : parser) {
                 if (row.size() != columns.size()) {
-                    throw new CacheCorruptedException(file.getFileName() + " 第 " + (rows + 2)
+                    throw new IOException(file.getFileName() + " 第 " + (rows + 2)
                             + " 行有 " + row.size() + " 列，应为 " + columns.size() + " 列");
                 }
                 consumer.accept(row);
                 rows++;
             }
-        } catch (IOException | UncheckedIOException | IllegalArgumentException | IllegalStateException e) {
-            throw new CacheCorruptedException(file.getFileName() + " 读取失败：" + e.getMessage(), e);
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
         }
         return rows;
     }
@@ -802,6 +797,11 @@ public final class AnalysisCache {
     @FunctionalInterface
     private interface RowConsumer {
         void accept(CSVRecord row);
+    }
+
+    @FunctionalInterface
+    private interface CheckedRowConsumer {
+        void accept(CSVRecord row) throws IOException;
     }
 
     /** 往 CSV 里写行；允许抛 {@link IOException}（{@code Consumer} 不行）。 */

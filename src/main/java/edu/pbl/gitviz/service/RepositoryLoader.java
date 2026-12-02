@@ -6,6 +6,7 @@ import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.persistence.AnalysisCache;
 import edu.pbl.gitviz.persistence.CacheCorruptedException;
+import edu.pbl.gitviz.persistence.CacheMeta;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
@@ -17,6 +18,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -153,9 +155,8 @@ public final class RepositoryLoader {
             AnalysisCache.Lookup lookup = inspectCache(root, head);
 
             List<CommitRecord> commits = null;
-            List<CommitRecord> newCommits = null;
             List<String> warnings = List.of();
-            boolean corrupt = false;
+            CachePlan plan = CachePlan.fullBuild(false);
             if (lookup.isHit()) {
                 listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK,
                         CacheStatus.conclusionOf(lookup.kind())));
@@ -163,9 +164,10 @@ public final class RepositoryLoader {
                     commits = cache.read(lookup.meta().repoId());
                     listener.onProgress(new LoadProgress(LoadStep.READ_COMMITS, commits.size(), commits.size(),
                             "来自缓存"));
+                    plan = new CachePlan.Hit(lookup.meta().builtAt());
                 } catch (CacheCorruptedException e) {
                     // 行数不符、孤儿行、内容被改坏：缓存可以从 Git 重建，直接丢弃（§3.7 表 18）
-                    corrupt = true;
+                    plan = CachePlan.fullBuild(true);
                     listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK, "缓存损坏，重新读取"));
                 }
             } else if (lookup.kind() == AnalysisCache.Lookup.Kind.HEAD_CHANGED) {
@@ -175,20 +177,21 @@ public final class RepositoryLoader {
                 if (ancestor) {
                     try {
                         List<CommitRecord> oldCommits = cache.read(lookup.meta().repoId());
-                        listener.onProgress(LoadProgress.startingIncremental(LoadStep.READ_COMMITS));
+                        listener.onProgress(LoadProgress.startingIncremental());
                         String range = lookup.meta().headHash() + ".." + head.hash();
                         GitService.LogResult log = readCommitsFromGit(root, range, true, token, listener);
                         if (!log.commits().isEmpty()) {
-                            newCommits = sortedByAuthorTime(log.commits());
+                            List<CommitRecord> newCommits = sortedByAuthorTime(log.commits());
                             warnings = log.warnings();
                             List<CommitRecord> merged = new ArrayList<>(newCommits.size() + oldCommits.size());
                             merged.addAll(newCommits);
                             merged.addAll(oldCommits);
                             commits = merged;
+                            plan = new CachePlan.Incremental(newCommits, lookup.meta());
                         }
                     } catch (CacheCorruptedException e) {
                         // 旧缓存已损坏：无法在此基础上追加，改为全量读取并重写（§3.7 表 18）
-                        corrupt = true;
+                        plan = CachePlan.fullBuild(true);
                         listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK, "缓存损坏，重新读取"));
                     }
                 }
@@ -210,7 +213,7 @@ public final class RepositoryLoader {
             RepositoryRecord record = prepareRecord(root, rootHash, commits.size(), countsAsOpen);
 
             listener.onProgress(LoadProgress.starting(LoadStep.WRITE_CACHE));
-            CacheStatus status = updateCache(record, head, environment, commits, newCommits, lookup, corrupt, token);
+            CacheStatus status = updateCache(record, head, environment, commits, plan, token);
             return new RepositorySession(root, head, commits, warnings, record, status);
         } catch (GitException e) {
             throw OpenFailure.from(e, root);
@@ -240,7 +243,7 @@ public final class RepositoryLoader {
             throws GitException {
         long total = git.countCommits(root, revisions, token);
         listener.onProgress(incremental
-                ? LoadProgress.countingIncremental(LoadStep.READ_COMMITS, total)
+                ? LoadProgress.countingIncremental(total)
                 : LoadProgress.counting(LoadStep.READ_COMMITS, total));
 
         AtomicLong read = new AtomicLong();
@@ -281,34 +284,52 @@ public final class RepositoryLoader {
      * 不写 {@code meta.json}，也不写 repositories.json。
      */
     private CacheStatus updateCache(RepositoryRecord record, HeadInfo head, GitEnvironment environment,
-                                    List<CommitRecord> commits, List<CommitRecord> newCommits,
-                                    AnalysisCache.Lookup lookup, boolean corrupt,
+                                    List<CommitRecord> commits, CachePlan plan,
                                     CancellationToken token) throws OpenFailure {
         if (cache == null || !cache.isEnabled()) {
             return CacheStatus.disabled();
         }
-        // 命中但读取报损坏（行数不符、孤儿行……）：这次的数据是重新解析 git log 得来的，
-        // 缓存也必须就地重建成一份好的，否则每次打开都要重复失败
-        if (lookup.isHit() && !corrupt) {
-            return CacheStatus.hit(lookup.meta().builtAt());
+        if (plan instanceof CachePlan.Hit hit) {
+            return CacheStatus.hit(hit.builtAt());
         }
-        AnalysisCache.WriteOutcome outcome = newCommits != null
-                ? cache.writeIncremental(
-                        new AnalysisCache.IncrementalRequest(record.repoId(), head.ref(), head.hash(),
-                                environment.version().toString(), newCommits, lookup.meta()),
-                        token::isCancelled)
-                : cache.write(
-                        new AnalysisCache.BuildRequest(record.repoId(), head.ref(), head.hash(),
-                                environment.version().toString(), commits),
-                        token::isCancelled);
+        AnalysisCache.WriteOutcome outcome;
+        CacheStatus writtenStatus;
+        if (plan instanceof CachePlan.Incremental inc) {
+            outcome = cache.writeIncremental(
+                    new AnalysisCache.IncrementalRequest(record.repoId(), head.ref(), head.hash(),
+                            environment.version().toString(), inc.newCommits(), inc.previousMeta()),
+                    token::isCancelled);
+            writtenStatus = CacheStatus.incremental(inc.newCommits().size());
+        } else {
+            CachePlan.FullBuild full = (CachePlan.FullBuild) plan;
+            outcome = cache.write(
+                    new AnalysisCache.BuildRequest(record.repoId(), head.ref(), head.hash(),
+                            environment.version().toString(), commits),
+                    token::isCancelled);
+            writtenStatus = full.corrupt() ? CacheStatus.rebuilt() : CacheStatus.built();
+        }
         return switch (outcome) {
-            case WRITTEN -> newCommits != null
-                    ? CacheStatus.incremental(newCommits.size())
-                    : (corrupt ? CacheStatus.rebuilt() : CacheStatus.built());
+            case WRITTEN -> writtenStatus;
             case CANCELLED -> throw cancelled(record.repoPath());
             case FAILED -> CacheStatus.writeFailed();
             case SKIPPED -> CacheStatus.skipped();
         };
+    }
+
+    /** 缓存判定与读取阶段得出的后续写盘方案，避免用多个布尔与可空参数隐式传递状态。 */
+    private sealed interface CachePlan {
+        static CachePlan fullBuild(boolean corrupt) {
+            return new FullBuild(corrupt);
+        }
+
+        record Hit(OffsetDateTime builtAt) implements CachePlan {
+        }
+
+        record Incremental(List<CommitRecord> newCommits, CacheMeta previousMeta) implements CachePlan {
+        }
+
+        record FullBuild(boolean corrupt) implements CachePlan {
+        }
     }
 
     /** 写缓存期间被取消：不是错误，界面据此回到发起页面、不弹 P9（§2.3.2"取消"）。 */

@@ -91,3 +91,15 @@
 | 新增含合并提交后增量更新，与全量构建排序后逐行相同 | `RepositoryCacheTest.incrementalUpdateWithNewAndMergeCommitsMatchesFullBuildRowByRow` |
 | `git commit --amend` 与 `git reset` 改写历史转全量构建 | `RepositoryCacheTest.rewritingHistoryWithAmendTriggersFullBuild` / `rewritingHistoryWithResetTriggersFullBuild` |
 | 切换另一条分支（非祖先）转全量构建 | `RepositoryCacheTest.switchingToAnotherDivergedBranchTriggersFullBuild` |
+
+---
+
+## 合并 `origin/main` 与 PR #46 复审收口
+
+1. **合并最新 `origin/main`（`6fcf900`）**：仅在 `GitService.java` 顶部导入区出现 1 处冲突（保留 `Locale` 与 `Map`），合并提交为 `005aa68`。
+2. **PR #46 复审意见逐项收口**：
+   - **Spec 边界修复（`GitService.isAncestor`）**：退出码 `1` 直接返回 `false`，不再要求 `stderr` 为空，避免 git 输出无害 `warning:` 时误抛 `GitException`；在 [GitServiceTest.java](../../src/test/java/edu/pbl/gitviz/service/git/GitServiceTest.java) 新增带 warning stderr 的退出码 `1` 单测（借助 [FakeGit.java](../../src/test/java/edu/pbl/gitviz/testutil/FakeGit.java)）。
+   - **去重 CSV 遍历骨架（`AnalysisCache.streamCsvRows`）**：抽取 `readRows` 与 `copyOldCsvRows` 共享的去 BOM、核对表头与列数的流式遍历辅助。
+   - **消除参数膨胀与隐式哨兵（`RepositoryLoader.CachePlan`）**：引入私有 `sealed interface CachePlan`（`Hit` / `Incremental` / `FullBuild`），将 `updateCache` 参数从 8 个收口为 6 个并消除 `newCommits != null` 哨兵。
+   - **收紧 `LoadProgress` 增量工厂与 `CacheStatus.conclusionOf`**：移除 `startingIncremental` / `countingIncremental` 多余的 `LoadStep` 参数（固定为 `LoadStep.READ_COMMITS`）；`CacheStatus.conclusionOf(HEAD_CHANGED)` 显式抛出 `IllegalArgumentException`，防止滞留死分支；更新 `AnalysisCacheTest` 过时提示文案。
+3. **合并后全量验证**：`.\mvnw.cmd -B test`（111 个主类、65 个测试类，含 `-Xlint:all` 与 `-Dfile.encoding=GBK`）：**Tests run: 485, Failures: 0, Errors: 0, Skipped: 0**，零编译警告。

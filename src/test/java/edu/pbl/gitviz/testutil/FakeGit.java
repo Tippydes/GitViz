@@ -107,6 +107,17 @@ public final class FakeGit {
     }
 
     /**
+     * 执行任意命令时向 stderr 输出指定 ASCII 文本并以给定退出码返回，用来模拟非零退出伴随 warning 的情形。
+     */
+    public static Path exitWithStderr(Path dir, int exitCode, String stderrLine) {
+        return Platform.isWindows()
+                ? script(dir, "fake-git-exit.cmd",
+                        "@echo off\r\necho " + stderrLine + " 1>&2\r\nexit /b " + exitCode + "\r\n")
+                : script(dir, "fake-git-exit.sh",
+                        "#!/bin/sh\nprintf '%s\\n' '" + stderrLine + "' >&2\nexit " + exitCode + "\n");
+    }
+
+    /**
      * 把看到的语言相关变量打印成一行：{@code LC_ALL=[..] LC_MESSAGES=[..] LANGUAGE=[..]}。
      * 用来验证 git 的消息语言被固定成英文，同时 {@code LC_ALL} 没有被传下去（否则字符集会被一起降级）。
      */

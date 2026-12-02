@@ -43,8 +43,8 @@ public record LoadProgress(LoadStep step, long done, long total, String detail, 
     }
 
     /** 刚开始增量读取步骤，新增总数尚未算出。 */
-    public static LoadProgress startingIncremental(LoadStep step) {
-        return new LoadProgress(step, 0, -1, "", true);
+    public static LoadProgress startingIncremental() {
+        return new LoadProgress(LoadStep.READ_COMMITS, 0, -1, "", true);
     }
 
     /** 总数已知，还没开始计数。 */
@@ -53,8 +53,8 @@ public record LoadProgress(LoadStep step, long done, long total, String detail, 
     }
 
     /** 增量读取的新增总数已知，还没开始计数。 */
-    public static LoadProgress countingIncremental(LoadStep step, long total) {
-        return new LoadProgress(step, 0, total, "", true);
+    public static LoadProgress countingIncremental(long total) {
+        return new LoadProgress(LoadStep.READ_COMMITS, 0, total, "", true);
     }
 
     /** 增量读取中，已读 {@code done} / {@code total} 条新增提交。 */

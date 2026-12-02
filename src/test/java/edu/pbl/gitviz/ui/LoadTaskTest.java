@@ -28,8 +28,8 @@ class LoadTaskTest {
 
     @Test
     void incrementalReadStepShowsNewCommitProgress() {
-        assertEquals("读取新增提交", LoadTask.describe(LoadProgress.startingIncremental(LoadStep.READ_COMMITS)));
-        assertEquals("读取新增提交 0 / 16", LoadTask.describe(LoadProgress.countingIncremental(LoadStep.READ_COMMITS, 16)));
+        assertEquals("读取新增提交", LoadTask.describe(LoadProgress.startingIncremental()));
+        assertEquals("读取新增提交 0 / 16", LoadTask.describe(LoadProgress.countingIncremental(16)));
         assertEquals("读取新增提交 12 / 16", LoadTask.describe(LoadProgress.readingIncremental(12, 16)));
     }
 

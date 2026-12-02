@@ -5,6 +5,7 @@ import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.model.HeadInfo;
+import edu.pbl.gitviz.testutil.FakeGit;
 import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -405,5 +406,13 @@ class GitServiceTest {
         GitException error = assertThrows(GitException.class,
                 () -> git.isAncestor(scenario.root(), root, merge, cancelled));
         assertEquals(GitException.Kind.CANCELLED, error.kind());
+    }
+
+    @Test
+    void isAncestorReturnsFalseOnExitCodeOneEvenWithBenignStderrWarning() throws GitException {
+        Path fake = FakeGit.exitWithStderr(temp, 1, "warning: benign notice");
+        GitService git = new GitService(new GitRunner(fake.toString(), GitRunner.DEFAULT_TIMEOUT, Map.of()));
+
+        assertFalse(git.isAncestor(temp, root, merge));
     }
 }
