@@ -85,6 +85,12 @@ public final class UiSupport {
                 MessageDialog.technicalDetailsPane(MessageDialog.technicalDetailsText(error), 5, true)};
     }
 
+    /** 同时切换控件的可见性与布局占位，避免 P5 两处面板重复实现。 */
+    public static void setShown(Node node, boolean shown) {
+        node.setVisible(shown);
+        node.setManaged(shown);
+    }
+
     /** 统一配置 TableView 列宽范围，避免 P3/P4 表格重复设置 min/pref/max。 */
     public static void sizedColumn(TableColumn<?, ?> column, double min, double pref, double max) {
         column.setMinWidth(min);
