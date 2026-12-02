@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
@@ -68,5 +69,27 @@ class RepositorySessionTest {
         // §2.3.3：会话不可变。调用方拿到 authors() 也改不动内部状态
         assertThrows(UnsupportedOperationException.class, () -> session.authors().clear());
         assertEquals(1, session.authorCount());
+    }
+
+    @Test
+    void withLastActiveTabUpdatesOnlyTheRecordTab() {
+        List<CommitRecord> commits = List.of(
+                commit("a000000000000000000000000000000000000001", "李同学", "li@example.com", "初始化",
+                        "2026-11-01T10:00:00+08:00"));
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"),
+                commits.get(0).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
+        RepositorySession session = new RepositorySession(Path.of("repo"),
+                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of("w"), record,
+                CacheStatus.hit(OffsetDateTime.parse("2026-11-30T09:00:00+08:00")));
+
+        RepositorySession updated = session.withLastActiveTab(ActiveTab.STATS);
+
+        assertEquals(ActiveTab.STATS, updated.record().lastActiveTab());
+        assertEquals(ActiveTab.HISTORY, session.record().lastActiveTab());
+        assertEquals(session.commits(), updated.commits());
+        assertEquals(session.authors(), updated.authors());
+        assertEquals(session.warnings(), updated.warnings());
+        assertEquals(session.head(), updated.head());
+        assertEquals(session.cacheStatus(), updated.cacheStatus());
     }
 }

@@ -1,0 +1,1021 @@
+package edu.pbl.gitviz.ui;
+
+import edu.pbl.gitviz.service.DateRange;
+import edu.pbl.gitviz.service.StatsService;
+import edu.pbl.gitviz.service.TimeDisplay;
+import edu.pbl.gitviz.service.TimeGranularity;
+import javafx.beans.binding.Bindings;
+import javafx.beans.binding.ObjectBinding;
+import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.chart.BarChart;
+import javafx.scene.chart.CategoryAxis;
+import javafx.scene.chart.LineChart;
+import javafx.scene.chart.NumberAxis;
+import javafx.scene.chart.XYChart;
+import javafx.scene.control.Button;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.Label;
+import javafx.scene.control.OverrunStyle;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableRow;
+import javafx.scene.control.TableView;
+import javafx.scene.control.Toggle;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.util.Duration;
+import javafx.util.StringConverter;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.LongFunction;
+
+/**
+ * P4 贡献统计页（§2.2.3 ①～⑦）：统计范围、4 张概览卡片、作者提交次数柱状图、
+ * 提交时间分布折线图、作者增删行堆叠条形图、作者明细表与口径说明。
+ *
+ * <p>与 P3 共用同一份 {@link edu.pbl.gitviz.service.FilterState} 和筛选结果；
+ * 窗口宽度不足时，概览卡片与图表网格自动转为竖向排列，不出现水平滚动条（§2.1、#11、#12）。
+ */
+public final class StatsView extends ScrollPane {
+
+    private static final double CARDS_WIDE_MIN_WIDTH = 760;
+    private static final double CHARTS_WIDE_MIN_WIDTH = 860;
+    private static final double STACKED_LABEL_RESERVE = 72;
+    private static final StringConverter<Number> BLANK_TICK_FORMATTER = integerTickFormatter(index -> "");
+
+    private static final String MAILMAP_HELP_TEXT =
+            "作者按转为小写的邮箱识别，显示名取该邮箱最近一次提交使用的名字。\n\n"
+                    + "如果同一位成员先后用过不同的邮箱提交，且仓库根目录下没有配置 .mailmap 映射文件，"
+                    + "程序会按邮箱将它们统计为多位作者。可在仓库根目录添加 .mailmap 文件来合并同一人的多个邮箱。";
+
+    private static final String DISCLAIMER_TEXT =
+            "注：统计结果仅描述仓库的提交历史，不代表个人工作量或代码质量；"
+                    + "合并提交不计入增删行与变更文件数，避免重复统计。";
+
+    private final Runnable onResetFilters;
+    private final Runnable onEditFilters;
+    private final Consumer<String> onSelectAuthor;
+
+    // ① 统计范围
+    private final Label scopeLabel = new Label();
+
+    // ② 概览卡片
+    private final GridPane cardsGrid = new GridPane();
+    private final List<VBox> overviewCards = new ArrayList<>(4);
+    private final Label totalCommitsValue = new Label("0");
+    private final Label totalCommitsSub = new Label();
+    private final Label authorsValue = new Label("0 人");
+    private final Label spanValue = new Label("0 天 / 0 天");
+    private final Label spanSub = new Label();
+    private final Label additionsValue = new Label("+0");
+    private final Label deletionsValue = new Label("−0");
+    private final Label filesChangedSub = new Label();
+    private final Tooltip changesCardTooltip = new Tooltip(
+            "合并提交相对第一父提交的差异包含被合并分支已有改动，因此不计入代码增删行与变更文件数");
+
+    // ③ 作者柱状图
+    private final Label barSubtitle = new Label("柱状图 · 前 10 名");
+    private final CategoryAxis barXAxis = new CategoryAxis();
+    private final NumberAxis barYAxis = new NumberAxis();
+    private final BarChart<String, Number> barChart = new BarChart<>(barXAxis, barYAxis);
+
+    // ④ 时间分布折线图
+    private final Label lineSubtitle = new Label("折线图");
+    private final ToggleGroup granularityGroup = new ToggleGroup();
+    private final Map<TimeGranularity, ToggleButton> granularityButtons = new EnumMap<>(TimeGranularity.class);
+    private final Tooltip dailyLimitTooltip = new Tooltip(
+            "当前时间跨度超过 10 年，按日绘制点数过多，请先缩小筛选日期范围或使用按周 / 按月视图");
+    private final NumberAxis lineXAxis = new NumberAxis();
+    private final NumberAxis lineYAxis = new NumberAxis();
+    private final LineChart<Number, Number> lineChart = new LineChart<>(lineXAxis, lineYAxis);
+
+    // ⑤ 作者增删行堆叠条形图
+    private final Label stackedSubtitle = new Label("堆叠条形图 · 前 10 名");
+    private final VBox stackedBarsBox = new VBox(8);
+
+    // ⑥ 作者明细表
+    private final TableView<StatsService.AuthorDetail> authorTable = new TableView<>();
+    private final TableColumn<StatsService.AuthorDetail, StatsService.AuthorDetail> latestCommitColumn =
+            new TableColumn<>("最近提交");
+    private final Map<TableColumn<StatsService.AuthorDetail, ?>, Comparator<StatsService.AuthorDetail>>
+            authorTableComparators = new HashMap<>();
+
+    // 布局与空状态
+    private final GridPane chartsGrid = new GridPane();
+    private final VBox barCard;
+    private final VBox lineCard;
+    private final VBox stackedCard;
+    private final VBox authorTableCard;
+    private final VBox emptyStateBox = new VBox(8);
+    private final Label emptyTitle = new Label();
+    private final Label emptyHint = new Label();
+    private final Hyperlink resetLink = new Hyperlink("重置筛选");
+
+    private StatsService.Report currentReport;
+    private TimeDisplay currentTimeDisplay = TimeDisplay.defaults();
+    private TimeGranularity manualGranularity;
+    private DateScope lastDateScope;
+    private boolean syncingGranularity;
+    private Boolean compactCards;
+    private Boolean compactCharts;
+
+    public StatsView(Runnable onResetFilters, Runnable onEditFilters, Consumer<String> onSelectAuthor) {
+        this.onResetFilters = Objects.requireNonNull(onResetFilters, "onResetFilters");
+        this.onEditFilters = Objects.requireNonNull(onEditFilters, "onEditFilters");
+        this.onSelectAuthor = Objects.requireNonNull(onSelectAuthor, "onSelectAuthor");
+        getStyleClass().add("stats-scroll");
+        setFitToWidth(true);
+        setHbarPolicy(ScrollBarPolicy.NEVER);
+        setVbarPolicy(ScrollBarPolicy.AS_NEEDED);
+
+        VBox scopeBar = createScopeBar();
+        configureOverviewCards();
+        barCard = createBarChartCard();
+        lineCard = createLineChartCard();
+        stackedCard = createStackedBarCard();
+        authorTableCard = createAuthorTableCard();
+        configureEmptyState();
+
+        chartsGrid.setHgap(12);
+        chartsGrid.setVgap(12);
+        StackPane chartsHost = new StackPane(chartsGrid, emptyStateBox);
+
+        HBox footer = createFooter();
+
+        VBox root = new VBox(14, scopeBar, cardsGrid, chartsHost, footer);
+        root.getStyleClass().add("stats-view");
+        root.setPadding(new Insets(16));
+        setContent(root);
+
+        viewportBoundsProperty().addListener((observable, previous, current) -> updateResponsiveLayout(current.getWidth()));
+        updateResponsiveLayout(900);
+    }
+
+    /**
+     * 用最新统计结果刷新 P4；空结果时保留范围条、概览卡片与口径说明，图表区显示空状态提示。
+     */
+    public void update(StatsService.Report report, String scopeSummary, boolean emptyRepository,
+                       DateScope dateScope, TimeDisplay timeDisplay) {
+        Objects.requireNonNull(report, "report");
+        Objects.requireNonNull(scopeSummary, "scopeSummary");
+        Objects.requireNonNull(dateScope, "dateScope");
+        Objects.requireNonNull(timeDisplay, "timeDisplay");
+
+        this.currentReport = report;
+        this.currentTimeDisplay = timeDisplay;
+        if (!Objects.equals(dateScope, lastDateScope)) {
+            manualGranularity = null;
+        }
+        lastDateScope = dateScope;
+
+        boolean dayAllowed = report.spanDays() <= StatsChartFormat.MAX_DAILY_SPAN_DAYS;
+        updateDailyGranularityAvailability(dayAllowed);
+        if (!dayAllowed && manualGranularity == TimeGranularity.DAY) {
+            manualGranularity = null;
+        }
+
+        scopeLabel.setText(scopeSummary);
+        updateOverviewCards(report);
+
+        if (report.isEmpty()) {
+            showEmptyState(emptyRepository);
+            clearCharts();
+            syncGranularityButtons(manualGranularity != null ? manualGranularity : report.recommendedGranularity());
+            return;
+        }
+
+        showCharts();
+        renderAuthorBarChart(report);
+        TimeGranularity activeGranularity = manualGranularity != null
+                ? manualGranularity : report.recommendedGranularity();
+        syncGranularityButtons(activeGranularity);
+        renderTimelineChart(report, activeGranularity);
+        renderStackedBarChart(report);
+        renderAuthorTable(report);
+    }
+
+    /** 日期筛选条件变动时清除手动粒度，确保下次进入 P4 按新跨度恢复自动粒度（即使中途切回原范围）。 */
+    public void clearManualGranularity() {
+        manualGranularity = null;
+    }
+
+    /** 离开工作区或打开新仓库时清空引用并复位手动粒度与表格排序。 */
+    public void clear() {
+        currentReport = null;
+        manualGranularity = null;
+        lastDateScope = null;
+        authorTable.getSortOrder().clear();
+        clearCharts();
+        updateDailyGranularityAvailability(true);
+    }
+
+    private void clearCharts() {
+        barChart.getData().clear();
+        barXAxis.getCategories().clear();
+        lineChart.getData().clear();
+        lineXAxis.setTickLabelFormatter(BLANK_TICK_FORMATTER);
+        lineSubtitle.setText("折线图");
+        stackedBarsBox.getChildren().clear();
+        stackedSubtitle.setText("堆叠条形图 · 前 10 名");
+        authorTable.getItems().clear();
+    }
+
+    private void updateDailyGranularityAvailability(boolean allowed) {
+        ToggleButton dayButton = granularityButtons.get(TimeGranularity.DAY);
+        if (dayButton != null) {
+            dayButton.setDisable(!allowed);
+            dayButton.setTooltip(allowed ? null : dailyLimitTooltip);
+        }
+    }
+
+    private VBox createScopeBar() {
+        Label badge = new Label("统计范围");
+        badge.getStyleClass().add("stats-scope-badge");
+        badge.setMinWidth(Region.USE_PREF_SIZE);
+
+        scopeLabel.getStyleClass().add("stats-scope-text");
+        scopeLabel.setWrapText(true);
+        scopeLabel.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(scopeLabel, Priority.ALWAYS);
+
+        Label sharedHint = new Label("与提交历史页共享筛选条件");
+        sharedHint.getStyleClass().addAll("muted", "stats-scope-hint");
+        sharedHint.setMinWidth(Region.USE_PREF_SIZE);
+
+        Button editFiltersButton = new Button("修改筛选");
+        editFiltersButton.getStyleClass().add("stats-edit-filters");
+        editFiltersButton.setMinWidth(Region.USE_PREF_SIZE);
+        editFiltersButton.setTooltip(UiSupport.tooltip("回到提交历史页并聚焦筛选栏"));
+        editFiltersButton.setOnAction(event -> onEditFilters.run());
+
+        HBox row = new HBox(10, badge, scopeLabel, sharedHint, editFiltersButton);
+        row.setAlignment(Pos.CENTER_LEFT);
+
+        VBox box = new VBox(row);
+        box.getStyleClass().addAll("stats-card", "stats-scope-card");
+        return box;
+    }
+
+    private void configureOverviewCards() {
+        cardsGrid.setHgap(12);
+        cardsGrid.setVgap(12);
+
+        totalCommitsSub.getStyleClass().addAll("muted", "stats-card-sub");
+        VBox commitsCard = overviewCard("提交总数", totalCommitsValue, totalCommitsSub);
+
+        VBox authorsCard = overviewCard("参与作者", authorsValue, null);
+
+        spanSub.getStyleClass().addAll("muted", "stats-card-sub");
+        VBox spanCard = overviewCard("时间跨度 / 活跃天数", spanValue, spanSub);
+
+        additionsValue.getStyleClass().addAll("additions", "stats-card-value");
+        deletionsValue.getStyleClass().addAll("deletions", "stats-card-value");
+        HBox diffValues = new HBox(10, additionsValue, deletionsValue);
+        diffValues.setAlignment(Pos.BASELINE_LEFT);
+        filesChangedSub.getStyleClass().addAll("muted", "stats-card-sub");
+        filesChangedSub.setWrapText(true);
+        VBox changesCard = overviewCard("代码变更（行）", diffValues, filesChangedSub);
+        Tooltip.install(changesCard, changesCardTooltip);
+
+        overviewCards.addAll(List.of(commitsCard, authorsCard, spanCard, changesCard));
+    }
+
+    private static VBox overviewCard(String titleText, Node primaryNode, Label subLabel) {
+        Label title = new Label(titleText);
+        title.getStyleClass().addAll("muted", "stats-card-title");
+        if (primaryNode instanceof Label label) {
+            label.getStyleClass().add("stats-card-value");
+        }
+        VBox card = new VBox(6, title, primaryNode);
+        if (subLabel != null) {
+            card.getChildren().add(subLabel);
+        }
+        card.getStyleClass().addAll("stats-card", "stats-overview-card");
+        card.setMaxWidth(Double.MAX_VALUE);
+        card.setMaxHeight(Double.MAX_VALUE);
+        return card;
+    }
+
+    private void updateOverviewCards(StatsService.Report report) {
+        totalCommitsValue.setText(StatsChartFormat.formatInteger(report.totalCommits()));
+        boolean hasMerges = report.mergeCommits() > 0;
+        totalCommitsSub.setText(hasMerges ? "含合并提交 " + StatsChartFormat.formatInteger(report.mergeCommits()) + " 次" : "");
+        setNodeVisible(totalCommitsSub, hasMerges);
+
+        authorsValue.setText(StatsChartFormat.formatInteger(report.authorCount()) + " 人");
+        spanValue.setText(StatsChartFormat.formatInteger(report.spanDays()) + " 天 / "
+                + StatsChartFormat.formatInteger(report.activeDays()) + " 天");
+        boolean hasSpan = report.spanStart() != null && report.spanEnd() != null;
+        spanSub.setText(hasSpan ? report.spanStart() + " ~ " + report.spanEnd() : "");
+        setNodeVisible(spanSub, hasSpan);
+
+        additionsValue.setText("+" + StatsChartFormat.formatInteger(report.totalAdditions()));
+        deletionsValue.setText("−" + StatsChartFormat.formatInteger(report.totalDeletions()));
+        filesChangedSub.setText(StatsChartFormat.formatFileChanges(
+                report.totalFilesChanged(), report.binaryFilesChanged()));
+    }
+
+    private VBox createBarChartCard() {
+        Label title = new Label("作者提交次数");
+        title.getStyleClass().add("section-subtitle");
+        barSubtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        HBox header = new HBox(8, title, barSubtitle);
+        header.setAlignment(Pos.BASELINE_LEFT);
+
+        configureIntegerAxis(barYAxis);
+        barXAxis.setAnimated(false);
+        barXAxis.setTickLabelGap(4);
+
+        return chartCard(header, barChart, "stats-bar-chart");
+    }
+
+    private VBox createLineChartCard() {
+        Label title = new Label("提交时间分布");
+        title.getStyleClass().add("section-subtitle");
+        lineSubtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        Pane spacer = new Pane();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        HBox granularityBar = new HBox();
+        granularityBar.getStyleClass().add("stats-granularity-bar");
+        granularityBar.setAlignment(Pos.CENTER_RIGHT);
+        granularityBar.setMinWidth(Region.USE_PREF_SIZE);
+        for (TimeGranularity granularity : TimeGranularity.values()) {
+            ToggleButton btn = new ToggleButton(granularity.label());
+            btn.setToggleGroup(granularityGroup);
+            btn.getStyleClass().add("stats-granularity-button");
+            btn.setOnAction(event -> {
+                if (syncingGranularity) {
+                    return;
+                }
+                manualGranularity = granularity;
+                if (currentReport != null && !currentReport.isEmpty()) {
+                    renderTimelineChart(currentReport, granularity);
+                }
+            });
+            granularityButtons.put(granularity, btn);
+            granularityBar.getChildren().add(btn);
+        }
+        // 保持始终有一个粒度处于选中状态，再点当前按钮不取消选中
+        granularityGroup.selectedToggleProperty().addListener((observable, previous, current) -> {
+            if (current == null && previous != null) {
+                previous.setSelected(true);
+            }
+        });
+
+        HBox header = new HBox(8, title, lineSubtitle, spacer, granularityBar);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        configureIntegerAxis(lineYAxis);
+        lineXAxis.setAnimated(false);
+        lineXAxis.setAutoRanging(false);
+        lineXAxis.setMinorTickVisible(false);
+        lineXAxis.setTickLabelGap(4);
+
+        return chartCard(header, lineChart, "stats-line-chart");
+    }
+
+    private VBox createStackedBarCard() {
+        Label title = new Label("作者增删行");
+        title.getStyleClass().add("section-subtitle");
+        stackedSubtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        Pane spacer = new Pane();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        HBox legend = new HBox(10,
+                legendItem("增加", "stats-legend-add"),
+                legendItem("删除", "stats-legend-del"));
+        legend.setAlignment(Pos.CENTER_RIGHT);
+        legend.setMinWidth(Region.USE_PREF_SIZE);
+
+        HBox header = new HBox(8, title, stackedSubtitle, spacer, legend);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        stackedBarsBox.getStyleClass().add("stats-stacked-list");
+        ScrollPane scroll = new ScrollPane(stackedBarsBox);
+        scroll.getStyleClass().add("stats-stacked-scroll");
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollBarPolicy.NEVER);
+        scroll.setVbarPolicy(ScrollBarPolicy.AS_NEEDED);
+        scroll.setPrefHeight(300);
+        scroll.setMinHeight(240);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+
+        VBox card = new VBox(8, header, scroll);
+        card.getStyleClass().add("stats-card");
+        card.setMinWidth(0);
+        card.setMaxWidth(Double.MAX_VALUE);
+        return card;
+    }
+
+    private static HBox legendItem(String text, String swatchClass) {
+        Region swatch = new Region();
+        swatch.getStyleClass().addAll("stats-legend-swatch", swatchClass);
+        Label label = new Label(text);
+        label.getStyleClass().addAll("muted", "stats-legend-label");
+        HBox box = new HBox(4, swatch, label);
+        box.setAlignment(Pos.CENTER_LEFT);
+        return box;
+    }
+
+    private VBox createAuthorTableCard() {
+        Label title = new Label("作者明细");
+        title.getStyleClass().add("section-subtitle");
+        Label hint = new Label("点击表头排序 · 单击行查看提交");
+        hint.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        HBox header = new HBox(8, title, hint);
+        header.setAlignment(Pos.BASELINE_LEFT);
+
+        configureAuthorTable();
+        VBox.setVgrow(authorTable, Priority.ALWAYS);
+
+        VBox card = new VBox(8, header, authorTable);
+        card.getStyleClass().add("stats-card");
+        card.setMinWidth(0);
+        card.setMaxWidth(Double.MAX_VALUE);
+        return card;
+    }
+
+    private void configureAuthorTable() {
+        TableColumn<StatsService.AuthorDetail, StatsService.AuthorDetail> authorCol = new TableColumn<>("作者");
+        authorCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
+        authorCol.setCellFactory(col -> new AuthorNameCell());
+        UiSupport.sizedColumn(authorCol, 80, 115, 220);
+        authorTableComparators.put(authorCol, Comparator.comparing(StatsService.AuthorDetail::label));
+
+        TableColumn<StatsService.AuthorDetail, Integer> commitsCol = new TableColumn<>("提交");
+        commitsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().commitCount()));
+        commitsCol.setCellFactory(col -> numericCell((Integer v) -> StatsChartFormat.formatInteger(v), null));
+        UiSupport.sizedColumn(commitsCol, 48, 60, 90);
+        authorTableComparators.put(commitsCol, Comparator.comparingInt(StatsService.AuthorDetail::commitCount));
+
+        TableColumn<StatsService.AuthorDetail, Double> shareCol = new TableColumn<>("占比");
+        shareCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().sharePercent()));
+        shareCol.setCellFactory(col -> numericCell(StatsChartFormat::formatPercent, null));
+        UiSupport.sizedColumn(shareCol, 54, 66, 95);
+        authorTableComparators.put(shareCol, Comparator.comparingDouble(StatsService.AuthorDetail::sharePercent));
+
+        TableColumn<StatsService.AuthorDetail, Long> additionsCol = new TableColumn<>("增加");
+        additionsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().additions()));
+        additionsCol.setCellFactory(col -> numericCell(v -> "+" + StatsChartFormat.formatInteger(v), "additions"));
+        UiSupport.sizedColumn(additionsCol, 60, 78, 120);
+        authorTableComparators.put(additionsCol, Comparator.comparingLong(StatsService.AuthorDetail::additions));
+
+        TableColumn<StatsService.AuthorDetail, Long> deletionsCol = new TableColumn<>("删除");
+        deletionsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().deletions()));
+        deletionsCol.setCellFactory(col -> numericCell(v -> "−" + StatsChartFormat.formatInteger(v), "deletions"));
+        UiSupport.sizedColumn(deletionsCol, 60, 78, 120);
+        authorTableComparators.put(deletionsCol, Comparator.comparingLong(StatsService.AuthorDetail::deletions));
+
+        latestCommitColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
+        latestCommitColumn.setCellFactory(col -> new LatestCommitCell());
+        UiSupport.sizedColumn(latestCommitColumn, 115, 134, 190);
+
+        List<TableColumn<StatsService.AuthorDetail, ?>> columns = List.of(
+                authorCol, commitsCol, shareCol, additionsCol, deletionsCol, latestCommitColumn);
+        for (TableColumn<StatsService.AuthorDetail, ?> col : columns) {
+            col.setReorderable(false);
+            col.setSortable(true);
+        }
+        authorTable.getColumns().setAll(columns);
+        authorTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        authorTable.setFixedCellSize(28);
+        authorTable.setPrefHeight(300);
+        authorTable.setMinHeight(240);
+        authorTable.setPlaceholder(new Label("没有作者统计数据"));
+        authorTable.getStyleClass().add("stats-author-table");
+        authorTable.setRowFactory(tv -> {
+            TableRow<StatsService.AuthorDetail> row = new TableRow<>();
+            row.setOnMouseClicked(event -> {
+                if (isPrimarySingleClick(event) && !row.isEmpty()) {
+                    StatsService.AuthorDetail detail = row.getItem();
+                    if (detail != null) {
+                        event.consume();
+                        onSelectAuthor.accept(detail.email());
+                    }
+                }
+            });
+            return row;
+        });
+        configureAuthorTableSortPolicy();
+    }
+
+    private void configureAuthorTableSortPolicy() {
+        authorTable.setSortPolicy(tv -> {
+            ObservableList<TableColumn<StatsService.AuthorDetail, ?>> sortOrder = tv.getSortOrder();
+            if (sortOrder.isEmpty()) {
+                if (currentReport != null) {
+                    tv.getItems().setAll(currentReport.authorDetails());
+                }
+                return true;
+            }
+            Comparator<StatsService.AuthorDetail> combined = null;
+            for (TableColumn<StatsService.AuthorDetail, ?> col : sortOrder) {
+                boolean descending = col.getSortType() == TableColumn.SortType.DESCENDING;
+                Comparator<StatsService.AuthorDetail> cmp;
+                if (col == latestCommitColumn) {
+                    cmp = (a, b) -> StatsChartFormat.compareAuthorTimeUnknownLast(
+                            a.latestCommitTime(), b.latestCommitTime(), descending);
+                } else {
+                    Comparator<StatsService.AuthorDetail> base = authorTableComparators.get(col);
+                    if (base == null) {
+                        continue;
+                    }
+                    cmp = descending ? base.reversed() : base;
+                }
+                combined = combined == null ? cmp : combined.thenComparing(cmp);
+            }
+            if (combined != null) {
+                FXCollections.sort(tv.getItems(), combined);
+            }
+            return true;
+        });
+    }
+
+    private static <T> TableCell<StatsService.AuthorDetail, T> numericCell(
+            Function<T, String> formatter, String extraStyleClass) {
+        return new TableCell<>() {
+            {
+                getStyleClass().add("stats-table-num");
+                if (extraStyleClass != null) {
+                    getStyleClass().add(extraStyleClass);
+                }
+                setAlignment(Pos.CENTER_RIGHT);
+            }
+
+            @Override
+            protected void updateItem(T value, boolean empty) {
+                super.updateItem(value, empty);
+                setText(empty || value == null ? null : formatter.apply(value));
+            }
+        };
+    }
+
+    private static final class AuthorNameCell extends TableCell<StatsService.AuthorDetail, StatsService.AuthorDetail> {
+        @Override
+        protected void updateItem(StatsService.AuthorDetail detail, boolean empty) {
+            super.updateItem(detail, empty);
+            if (empty || detail == null) {
+                setText(null);
+                setTooltip(null);
+            } else {
+                setText(detail.label());
+                setTooltip(UiSupport.tooltip(StatsChartFormat.formatAuthorDetailTooltip(detail)));
+            }
+        }
+    }
+
+    private final class LatestCommitCell extends TableCell<StatsService.AuthorDetail, StatsService.AuthorDetail> {
+        @Override
+        protected void updateItem(StatsService.AuthorDetail detail, boolean empty) {
+            super.updateItem(detail, empty);
+            setText(empty || detail == null ? null : currentTimeDisplay.format(detail.latestCommitTime()));
+        }
+    }
+
+    private static VBox chartCard(HBox header, XYChart<?, ?> chart, String chartStyleClass) {
+        chart.setAnimated(false);
+        chart.setLegendVisible(false);
+        chart.setMinWidth(0);
+        chart.setPrefHeight(300);
+        chart.setMinHeight(240);
+        chart.getStyleClass().add(chartStyleClass);
+        VBox.setVgrow(chart, Priority.ALWAYS);
+
+        VBox card = new VBox(8, header, chart);
+        card.getStyleClass().add("stats-card");
+        card.setMinWidth(0);
+        card.setMaxWidth(Double.MAX_VALUE);
+        return card;
+    }
+
+    private static void configureIntegerAxis(NumberAxis axis) {
+        axis.setAnimated(false);
+        axis.setAutoRanging(false);
+        axis.setLowerBound(0);
+        axis.setMinorTickVisible(false);
+        axis.setForceZeroInRange(true);
+        axis.setTickLabelFormatter(integerTickFormatter(StatsChartFormat::formatInteger));
+    }
+
+    private static StringConverter<Number> integerTickFormatter(LongFunction<String> formatter) {
+        return new StringConverter<>() {
+            @Override
+            public String toString(Number value) {
+                if (value == null) {
+                    return "";
+                }
+                double d = value.doubleValue();
+                if (Math.abs(d - Math.rint(d)) > 1e-6) {
+                    return "";
+                }
+                return formatter.apply(Math.round(d));
+            }
+
+            @Override
+            public Number fromString(String text) {
+                return 0;
+            }
+        };
+    }
+
+    private static void applyYAxisScale(NumberAxis axis, int maxCount) {
+        StatsChartFormat.AxisScale scale = StatsChartFormat.niceYAxis(maxCount);
+        axis.setLowerBound(0);
+        axis.setUpperBound(scale.upperBound());
+        axis.setTickUnit(scale.tickUnit());
+    }
+
+    private void renderAuthorBarChart(StatsService.Report report) {
+        List<StatsService.AuthorBar> bars = report.authorBars();
+        boolean hasOther = bars.stream().anyMatch(StatsService.AuthorBar::other);
+        barSubtitle.setText(hasOther ? "柱状图 · 前 10 名，其余合并为“其他”" : "柱状图 · 按提交数从多到少");
+
+        int maxCount = 0;
+        List<String> categories = new ArrayList<>(bars.size());
+        XYChart.Series<String, Number> series = new XYChart.Series<>();
+        for (StatsService.AuthorBar bar : bars) {
+            maxCount = Math.max(maxCount, bar.commitCount());
+            categories.add(bar.label());
+            XYChart.Data<String, Number> point = new XYChart.Data<>(bar.label(), bar.commitCount());
+            onNodeReady(point, node -> decorateBarNode(node, bar));
+            series.getData().add(point);
+        }
+
+        applyYAxisScale(barYAxis, maxCount);
+        barXAxis.setCategories(FXCollections.observableArrayList(categories));
+        barChart.getData().setAll(List.of(series));
+    }
+
+    private void decorateBarNode(Node node, StatsService.AuthorBar bar) {
+        node.getStyleClass().removeAll("stats-bar-other", "stats-clickable-bar");
+        node.setOnMouseClicked(null);
+        if (bar.other()) {
+            node.getStyleClass().add("stats-bar-other");
+        } else {
+            StatsChartFormat.drilldownEmail(bar)
+                    .ifPresent(email -> attachAuthorDrilldown(node, "stats-clickable-bar", email));
+        }
+        installChartTooltip(node, StatsChartFormat.formatCommitBarTooltip(bar), 150);
+
+        if (node instanceof StackPane stack) {
+            Label countLabel = new Label(StatsChartFormat.formatInteger(bar.commitCount()));
+            countLabel.getStyleClass().add("stats-bar-value");
+            countLabel.setMouseTransparent(true);
+            countLabel.setMinWidth(Region.USE_PREF_SIZE);
+            StackPane.setAlignment(countLabel, Pos.TOP_CENTER);
+            countLabel.setTranslateY(-18);
+            stack.getChildren().setAll(countLabel);
+        }
+    }
+
+    private void renderTimelineChart(StatsService.Report report, TimeGranularity granularity) {
+        List<StatsService.TimeBucket> buckets = report.timeline(granularity);
+        if (buckets.isEmpty()) {
+            lineChart.getData().clear();
+            lineXAxis.setTickLabelFormatter(BLANK_TICK_FORMATTER);
+            lineXAxis.setLowerBound(0);
+            lineXAxis.setUpperBound(1);
+            lineXAxis.setTickUnit(1);
+            applyYAxisScale(lineYAxis, 0);
+            lineSubtitle.setText("折线图");
+            return;
+        }
+
+        boolean multiYear = buckets.get(0).startDate().getYear()
+                != buckets.get(buckets.size() - 1).startDate().getYear();
+        boolean createSymbols = buckets.size() <= StatsChartFormat.MAX_LINE_SYMBOLS;
+        int stride = StatsChartFormat.tickLabelStride(buckets.size());
+        Map<Integer, String> axisDisplayLabels = new HashMap<>(buckets.size() * 2);
+        int maxCount = 0;
+
+        XYChart.Series<Number, Number> series = new XYChart.Series<>();
+        for (int i = 0; i < buckets.size(); i++) {
+            StatsService.TimeBucket bucket = buckets.get(i);
+            maxCount = Math.max(maxCount, bucket.commitCount());
+            axisDisplayLabels.put(i, StatsChartFormat.formatAxisLabel(granularity, bucket.startDate(), multiYear));
+
+            XYChart.Data<Number, Number> point = new XYChart.Data<>(i, bucket.commitCount());
+            if (createSymbols) {
+                String tooltipText = StatsChartFormat.formatBucketTooltip(granularity, bucket);
+                onNodeReady(point, node -> installChartTooltip(node, tooltipText, 120));
+            }
+            series.getData().add(point);
+        }
+
+        lineXAxis.setTickLabelFormatter(integerTickFormatter(
+                index -> index >= 0 && index <= Integer.MAX_VALUE
+                        ? axisDisplayLabels.getOrDefault((int) index, "")
+                        : ""));
+
+        if (buckets.size() == 1) {
+            lineXAxis.setLowerBound(-1);
+            lineXAxis.setUpperBound(1);
+            lineXAxis.setTickUnit(1);
+        } else {
+            lineXAxis.setLowerBound(0);
+            lineXAxis.setUpperBound(buckets.size() - 1);
+            lineXAxis.setTickUnit(stride);
+        }
+
+        applyYAxisScale(lineYAxis, maxCount);
+        lineSubtitle.setText(createSymbols ? "折线图" : "折线图（点数较多，已隐藏数据点标记）");
+        lineChart.setCreateSymbols(createSymbols);
+        lineChart.getData().setAll(List.of(series));
+    }
+
+    private void renderStackedBarChart(StatsService.Report report) {
+        List<StatsService.AuthorBar> bars = report.authorBars();
+        boolean hasOther = bars.stream().anyMatch(StatsService.AuthorBar::other);
+        stackedSubtitle.setText(hasOther ? "堆叠条形图 · 前 10 名，其余合并为“其他”" : "堆叠条形图 · 按提交数从多到少");
+
+        long maxTotal = bars.stream()
+                .mapToLong(StatsService.AuthorBar::totalChangedLines)
+                .max()
+                .orElse(0L);
+
+        List<Node> rows = new ArrayList<>(bars.size());
+        for (StatsService.AuthorBar bar : bars) {
+            rows.add(createStackedRow(bar, maxTotal));
+        }
+        stackedBarsBox.getChildren().setAll(rows);
+    }
+
+    private HBox createStackedRow(StatsService.AuthorBar bar, long maxTotal) {
+        Label nameLabel = new Label(bar.label());
+        nameLabel.getStyleClass().add("stats-stacked-author");
+        if (bar.other()) {
+            nameLabel.getStyleClass().add("muted");
+        }
+        nameLabel.setMinWidth(84);
+        nameLabel.setPrefWidth(98);
+        nameLabel.setMaxWidth(110);
+        nameLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
+
+        Region addBar = new Region();
+        addBar.getStyleClass().add("stats-stacked-add");
+        Region delBar = new Region();
+        delBar.getStyleClass().add("stats-stacked-del");
+        configureStackedSegmentStyles(bar, addBar, delBar);
+
+        Label totalLabel = new Label(StatsChartFormat.formatInteger(bar.totalChangedLines()));
+        totalLabel.getStyleClass().addAll("muted", "stats-stacked-total");
+        totalLabel.setMinWidth(Region.USE_PREF_SIZE);
+        totalLabel.setMouseTransparent(true);
+
+        HBox barCluster = new HBox(0, addBar, delBar);
+        barCluster.setAlignment(Pos.CENTER_LEFT);
+        HBox track = new HBox(6, barCluster, totalLabel);
+        track.setAlignment(Pos.CENTER_LEFT);
+        track.setMinWidth(0);
+        HBox.setHgrow(track, Priority.ALWAYS);
+
+        bindStackedWidths(track, addBar, delBar, bar.additions(), bar.deletions(), maxTotal);
+
+        HBox row = new HBox(10, nameLabel, track);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("stats-stacked-row");
+        StatsChartFormat.drilldownEmail(bar)
+                .ifPresent(email -> attachAuthorDrilldown(row, "stats-stacked-clickable", email));
+        installChartTooltip(row, StatsChartFormat.formatStackedLinesTooltip(bar), 150);
+        return row;
+    }
+
+    private void attachAuthorDrilldown(Node node, String styleClass, String email) {
+        node.getStyleClass().add(styleClass);
+        node.setOnMouseClicked(event -> {
+            if (isPrimarySingleClick(event)) {
+                event.consume();
+                onSelectAuthor.accept(email);
+            }
+        });
+    }
+
+    private static boolean isPrimarySingleClick(MouseEvent event) {
+        return event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1;
+    }
+
+    private static void installChartTooltip(Node node, String text, double delayMillis) {
+        Tooltip tooltip = new Tooltip(text);
+        tooltip.setShowDelay(Duration.millis(delayMillis));
+        Tooltip.install(node, tooltip);
+    }
+
+    private static void configureStackedSegmentStyles(StatsService.AuthorBar bar, Region addBar, Region delBar) {
+        boolean hasAdd = bar.additions() > 0;
+        boolean hasDel = bar.deletions() > 0;
+        setNodeVisible(addBar, hasAdd);
+        setNodeVisible(delBar, hasDel);
+        if (hasAdd && hasDel) {
+            addBar.getStyleClass().add("stats-stacked-left");
+            delBar.getStyleClass().add("stats-stacked-right");
+        } else if (hasAdd) {
+            addBar.getStyleClass().add("stats-stacked-solo");
+        } else if (hasDel) {
+            delBar.getStyleClass().add("stats-stacked-solo");
+        }
+    }
+
+    private static void bindStackedWidths(HBox track, Region addBar, Region delBar,
+                                          long additions, long deletions, long maxTotal) {
+        if (maxTotal <= 0 || (additions <= 0 && deletions <= 0)) {
+            addBar.setPrefWidth(0);
+            delBar.setPrefWidth(0);
+            return;
+        }
+        ObjectBinding<SegmentWidths> widths = Bindings.createObjectBinding(
+                () -> computeSegmentWidths(additions, deletions, maxTotal,
+                        Math.max(0.0, track.getWidth() - STACKED_LABEL_RESERVE)),
+                track.widthProperty());
+        for (Region segment : List.of(addBar, delBar)) {
+            segment.setMinHeight(16);
+            segment.setPrefHeight(16);
+            segment.setMaxHeight(16);
+            segment.setMinWidth(Region.USE_PREF_SIZE);
+            segment.setMaxWidth(Region.USE_PREF_SIZE);
+        }
+        addBar.prefWidthProperty().bind(Bindings.createDoubleBinding(() -> widths.get().additions(), widths));
+        delBar.prefWidthProperty().bind(Bindings.createDoubleBinding(() -> widths.get().deletions(), widths));
+    }
+
+    private static SegmentWidths computeSegmentWidths(long additions, long deletions, long maxTotal,
+                                                      double availableWidth) {
+        if (maxTotal <= 0 || availableWidth <= 0) {
+            return new SegmentWidths(0, 0);
+        }
+        double addW = additions <= 0 ? 0 : Math.max(2.0, availableWidth * additions / maxTotal);
+        double delW = deletions <= 0 ? 0 : Math.max(2.0, availableWidth * deletions / maxTotal);
+        double sum = addW + delW;
+        if (sum > availableWidth && sum > 0) {
+            double scale = availableWidth / sum;
+            addW *= scale;
+            delW *= scale;
+        }
+        return new SegmentWidths(addW, delW);
+    }
+
+    private record SegmentWidths(double additions, double deletions) {
+    }
+
+    private void renderAuthorTable(StatsService.Report report) {
+        authorTable.getItems().setAll(report.authorDetails());
+        if (!authorTable.getSortOrder().isEmpty()) {
+            authorTable.sort();
+        }
+        // AuthorDetail 不含 TimeDisplay，只切换时区/时间格式时条目本身 equals 仍为 true，需显式刷新单元格
+        authorTable.refresh();
+    }
+
+    private static void onNodeReady(XYChart.Data<?, ?> point, Consumer<Node> decorator) {
+        point.nodeProperty().addListener((obs, prev, node) -> {
+            if (node != null) {
+                decorator.accept(node);
+            }
+        });
+        Node existing = point.getNode();
+        if (existing != null) {
+            decorator.accept(existing);
+        }
+    }
+
+    private void syncGranularityButtons(TimeGranularity active) {
+        syncingGranularity = true;
+        try {
+            Toggle toggle = granularityButtons.get(active);
+            if (toggle != null) {
+                granularityGroup.selectToggle(toggle);
+            }
+        } finally {
+            syncingGranularity = false;
+        }
+    }
+
+    private void configureEmptyState() {
+        emptyTitle.getStyleClass().add("empty-state-title");
+        emptyHint.getStyleClass().add("muted");
+        emptyHint.setWrapText(true);
+        emptyHint.setMaxWidth(440);
+        resetLink.setOnAction(event -> onResetFilters.run());
+
+        emptyStateBox.setAlignment(Pos.CENTER);
+        emptyStateBox.setPadding(new Insets(48, 24, 48, 24));
+        emptyStateBox.getStyleClass().addAll("stats-card", "stats-empty-card");
+        emptyStateBox.getChildren().addAll(emptyTitle, emptyHint, resetLink);
+    }
+
+    private void showEmptyState(boolean emptyRepository) {
+        setNodeVisible(chartsGrid, false);
+        setNodeVisible(emptyStateBox, true);
+
+        if (emptyRepository) {
+            emptyTitle.setText("该仓库还没有任何提交");
+            emptyHint.setText("可以先在命令行中完成第一次提交（git add、git commit），再回到这里按 F5 刷新。");
+            setNodeVisible(resetLink, false);
+        } else {
+            emptyTitle.setText("没有符合条件的提交");
+            emptyHint.setText("当前筛选条件下没有匹配到任何提交记录，可以调整筛选条件或重置筛选。");
+            setNodeVisible(resetLink, true);
+        }
+    }
+
+    private void showCharts() {
+        setNodeVisible(emptyStateBox, false);
+        setNodeVisible(chartsGrid, true);
+    }
+
+    private static void setNodeVisible(Node node, boolean visible) {
+        node.setVisible(visible);
+        node.setManaged(visible);
+    }
+
+    private HBox createFooter() {
+        Label disclaimer = new Label(DISCLAIMER_TEXT);
+        disclaimer.getStyleClass().addAll("muted", "stats-disclaimer");
+        disclaimer.setWrapText(true);
+        HBox.setHgrow(disclaimer, Priority.ALWAYS);
+
+        Button helpButton = new Button("作者口径说明 (?)");
+        helpButton.getStyleClass().add("stats-help-button");
+        helpButton.setMinWidth(Region.USE_PREF_SIZE);
+        Tooltip helpTooltip = new Tooltip(MAILMAP_HELP_TEXT);
+        helpTooltip.setShowDelay(Duration.millis(200));
+        helpTooltip.setShowDuration(Duration.seconds(20));
+        helpTooltip.setWrapText(true);
+        helpTooltip.setMaxWidth(380);
+        helpButton.setTooltip(helpTooltip);
+        helpButton.setOnAction(event -> MessageDialog.inform(
+                getScene() == null ? null : getScene().getWindow(),
+                "作者统计口径与 .mailmap 说明",
+                MAILMAP_HELP_TEXT));
+
+        HBox footer = new HBox(12, disclaimer, helpButton);
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("stats-footer");
+        return footer;
+    }
+
+    private void updateResponsiveLayout(double viewportWidth) {
+        if (viewportWidth <= 0) {
+            return;
+        }
+        boolean narrowCards = viewportWidth < CARDS_WIDE_MIN_WIDTH;
+        if (!Boolean.valueOf(narrowCards).equals(compactCards)) {
+            compactCards = narrowCards;
+            applyGrid(cardsGrid, narrowCards ? 2 : 4, overviewCards);
+        }
+
+        boolean narrowCharts = viewportWidth < CHARTS_WIDE_MIN_WIDTH;
+        if (!Boolean.valueOf(narrowCharts).equals(compactCharts)) {
+            compactCharts = narrowCharts;
+            applyGrid(chartsGrid, narrowCharts ? 1 : 2,
+                    List.of(barCard, lineCard, stackedCard, authorTableCard));
+        }
+    }
+
+    private static void applyGrid(GridPane grid, int columns, List<? extends Node> nodes) {
+        grid.getChildren().clear();
+        grid.getColumnConstraints().clear();
+        for (int i = 0; i < columns; i++) {
+            ColumnConstraints cc = new ColumnConstraints();
+            cc.setPercentWidth(100.0 / columns);
+            cc.setHgrow(Priority.ALWAYS);
+            grid.getColumnConstraints().add(cc);
+        }
+        for (int i = 0; i < nodes.size(); i++) {
+            grid.add(nodes.get(i), i % columns, i / columns);
+        }
+    }
+
+    /** P4 刷新手动粒度判断所需的日期范围快照，避免依赖 P3 的完整筛选结果。 */
+    public record DateScope(DateRange dateRange, LocalDate from, LocalDate to) {
+        public DateScope {
+            Objects.requireNonNull(dateRange, "dateRange");
+        }
+    }
+}

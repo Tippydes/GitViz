@@ -4,29 +4,37 @@ import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.RecentRepos;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.TextField;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * P1 右侧的"最近打开的仓库"列表（§2.2.1 ③）。
+ * P1 右侧的"最近打开的仓库"列表（§2.2.1 ③④）。
  *
  * <p>置顶的在前、其余按最近打开时间倒序；右上角的输入框按名称或路径即时过滤；双击打开；
- * 底部显示"已显示 N / 10 条"，置顶的记录不计入上限。
+ * 右键提供打开、置顶 / 取消置顶、重命名、重新定位；底部显示"已显示 N / 10 条"，置顶的记录不计入上限。
+ *
+ * <p>路径已不存在的记录以灰色显示，前面加警告图标，右侧提供"重新定位…"按钮；双击这样的记录
+ * 仍然进入打开流程，由校验链报告"路径不存在"。
  *
  * <p>规则本身由服务层算好（{@link RecentRepos.Listing}），本类只负责显示：过滤词一变就向服务层重新要一份，
  * 这样上限是在过滤之后才截断的，第 11 条起的仓库同样能被搜到。
- * 右键菜单（置顶、重命名、重新定位、移除）与失效路径的显示由 #6、#20 加入。
  */
 final class RecentReposView extends VBox {
 
@@ -35,11 +43,13 @@ final class RecentReposView extends VBox {
     private final TextField filterField = new TextField();
     private final ListView<RepositoryRecord> list = new ListView<>();
     private final Label countLabel = new Label();
-    private final Consumer<RepositoryRecord> onOpen;
+    private final RecentRepoActions actions;
     private final Function<String, RecentRepos.Listing> listing;
+    /** 路径已失效的 repoId，由服务层在后台检查好；界面只读，不在渲染单元格时碰文件系统。 */
+    private Set<String> missingRepoIds = Set.of();
 
-    RecentReposView(Consumer<RepositoryRecord> onOpen, Function<String, RecentRepos.Listing> listing) {
-        this.onOpen = Objects.requireNonNull(onOpen, "onOpen");
+    RecentReposView(RecentRepoActions actions, Function<String, RecentRepos.Listing> listing) {
+        this.actions = Objects.requireNonNull(actions, "actions");
         this.listing = Objects.requireNonNull(listing, "listing");
         getStyleClass().add("recent-panel");
         setSpacing(10);
@@ -68,7 +78,7 @@ final class RecentReposView extends VBox {
         refresh();
     }
 
-    /** 按当前过滤词向服务层重新要一份列表；记录变化（打开、归档、置顶）后也调用它。 */
+    /** 按当前过滤词向服务层重新要一份列表；记录变化（打开、置顶、重命名、重新定位）后也调用它。 */
     void refresh() {
         RecentRepos.Listing current = listing.apply(filterField.getText());
         list.setItems(FXCollections.observableArrayList(current.visible()));
@@ -79,6 +89,17 @@ final class RecentReposView extends VBox {
         countLabel.setText(text);
     }
 
+    /**
+     * 更新"路径已失效"的记录集合：由 {@link MainWindow} 在后台检查完成后传入（§2.2.1 ③）。
+     *
+     * <p>不在这里调 {@code Files.isDirectory}：失效记录可能指向断开的网络盘，渲染时同步 stat
+     * 会把整个窗口卡住；而且每次滚动、过滤重排都会重复检查。
+     */
+    void setMissingRepos(Set<String> repoIds) {
+        this.missingRepoIds = Set.copyOf(repoIds);
+        refresh();
+    }
+
     private static Label emptyState() {
         Label label = new Label("还没有打开过仓库，可以把文件夹拖到左侧");
         label.getStyleClass().add("muted");
@@ -87,34 +108,94 @@ final class RecentReposView extends VBox {
         return label;
     }
 
-    /** 两行显示：名称 + 路径；右侧是最近打开时间与上次的提交数。 */
+    /** 路径已不存在的记录：记录被手工改坏时同样按失效处理，避免整页崩掉。 */
+    private boolean isMissing(RepositoryRecord record) {
+        return missingRepoIds.contains(record.repoId());
+    }
+
+    /** 两行显示：名称 + 路径；右侧是最近打开时间与上次的提交数。失效时右侧换成"重新定位…"。 */
     private final class RecentRepoCell extends ListCell<RepositoryRecord> {
 
+        private final Label warning = new Label("⚠");
         private final Label name = new Label();
         private final Label path = new Label();
         private final Label openedAt = new Label();
         private final Label commitCount = new Label();
+        private final Button relocateButton = new Button("重新定位…");
         private final VBox left = new VBox(2, name, path);
-        private final VBox right = new VBox(2, openedAt, commitCount);
+        private final VBox right = new VBox(2, openedAt, commitCount, relocateButton);
         private final HBox row;
+
+        private final MenuItem openItem = new MenuItem("打开");
+        private final MenuItem pinItem = new MenuItem("置顶");
+        private final MenuItem renameItem = new MenuItem("重命名…");
+        private final MenuItem relocateItem = new MenuItem("重新定位…");
+        private final ContextMenu menu = new ContextMenu(openItem, pinItem, renameItem, relocateItem);
 
         RecentRepoCell() {
             name.getStyleClass().add("recent-name");
             path.getStyleClass().addAll("muted", "recent-path");
             openedAt.getStyleClass().add("recent-meta");
             commitCount.getStyleClass().addAll("muted", "recent-meta");
+            warning.getStyleClass().add("recent-warning");
+            relocateButton.getStyleClass().add("recent-relocate");
+            warning.setVisible(false);
+            warning.setManaged(false);
+            relocateButton.setVisible(false);
+            relocateButton.setManaged(false);
+            // 名称和路径可以压缩：窗口变窄时显示省略号，而不是把右侧的时间和按钮挤出面板。
+            // prefWidth 设为 0 是关键——否则 ListCell 的首选宽度会跟着长名称一起涨，出现横向滚动条。
+            name.setMinWidth(0);
+            path.setMinWidth(0);
+            name.setPrefWidth(0);
+            path.setPrefWidth(0);
+            name.setMaxWidth(Double.MAX_VALUE);
+            path.setMaxWidth(Double.MAX_VALUE);
+            left.setMinWidth(0);
+            left.setPrefWidth(0);
+
             right.setAlignment(Pos.CENTER_RIGHT);
+            right.setMinWidth(Region.USE_PREF_SIZE);
             Pane spacer = new Pane();
             HBox.setHgrow(spacer, Priority.ALWAYS);
             HBox.setHgrow(left, Priority.ALWAYS);
-            row = new HBox(12, left, spacer, right);
+            row = new HBox(8, warning, left, spacer, right);
             row.setAlignment(Pos.CENTER_LEFT);
             row.getStyleClass().add("recent-row");
+
             setOnMouseClicked(event -> {
-                if (event.getClickCount() == 2 && !isEmpty()) {
-                    onOpen.accept(getItem());
+                if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !isEmpty()) {
+                    actions.open(getItem());
                 }
             });
+            // 右键先选中这一行，菜单里的操作才对应看得见的那条记录
+            setOnContextMenuRequested(event -> {
+                if (!isEmpty()) {
+                    list.getSelectionModel().select(getIndex());
+                }
+            });
+
+            openItem.setOnAction(event -> withItem(actions::open));
+            pinItem.setOnAction(event -> withItem(record -> actions.setPinned(record, !record.pinned())));
+            renameItem.setOnAction(event -> withItem(actions::rename));
+            relocateItem.setOnAction(event -> withItem(actions::relocate));
+            menu.setOnShowing(event -> {
+                RepositoryRecord record = getItem();
+                if (record != null) {
+                    pinItem.setText(record.pinned() ? "取消置顶" : "置顶");
+                }
+            });
+            relocateButton.setOnAction(event -> {
+                withItem(actions::relocate);
+                event.consume();
+            });
+        }
+
+        private void withItem(Consumer<RepositoryRecord> action) {
+            RepositoryRecord record = getItem();
+            if (record != null) {
+                action.accept(record);
+            }
         }
 
         @Override
@@ -122,13 +203,32 @@ final class RecentReposView extends VBox {
             super.updateItem(record, empty);
             if (empty || record == null) {
                 setGraphic(null);
+                setContextMenu(null);
+                getStyleClass().remove("recent-missing");
                 return;
             }
+            boolean missing = isMissing(record);
             name.setText(record.pinned() ? "★ " + record.displayName() : record.displayName());
-            path.setText(record.path());
+            path.setText(missing ? record.path() + "（位置已失效）" : record.path());
             openedAt.setText(OPENED_AT.format(record.lastOpenedAt()));
-            commitCount.setText(record.lastCommitCount() + " 次提交");
+
+            warning.setVisible(missing);
+            warning.setManaged(missing);
+            relocateButton.setVisible(missing);
+            relocateButton.setManaged(missing);
+            commitCount.setVisible(!missing);
+            commitCount.setManaged(!missing);
+            if (!missing) {
+                commitCount.setText(record.lastCommitCount() + " 次提交");
+            }
+
+            // 单元格会被复用：先清掉上一次的状态类，避免样式类越积越多
+            getStyleClass().remove("recent-missing");
+            if (missing) {
+                getStyleClass().add("recent-missing");
+            }
             setGraphic(row);
+            setContextMenu(menu);
         }
     }
 }

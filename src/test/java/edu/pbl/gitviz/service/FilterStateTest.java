@@ -109,6 +109,26 @@ class FilterStateTest {
     }
 
     @Test
+    void onlyAuthorPreservesCustomDatesAndSupportsEmptyEmail() {
+        FilterState state = new FilterState();
+        state.dateRangeProperty().set(DateRange.CUSTOM);
+        state.startDateProperty().set(LocalDate.parse("2026-09-01"));
+        state.endDateProperty().set(LocalDate.parse("2026-09-30"));
+        state.includeMergesProperty().set(true);
+        state.keywordProperty().set("feat");
+
+        state.onlyAuthor("");
+
+        FilterCriteria criteria = state.criteria(TODAY);
+        assertEquals(Set.of(""), criteria.authorEmails(), "无邮箱作者也应能作为唯一作者条件");
+        assertEquals(DateRange.CUSTOM, state.dateRangeProperty().get());
+        assertEquals(LocalDate.parse("2026-09-01"), criteria.from());
+        assertEquals(LocalDate.parse("2026-09-30"), criteria.to());
+        assertTrue(criteria.includeMerges());
+        assertEquals("feat", criteria.keyword());
+    }
+
+    @Test
     void theBindingRecomputesWhenAnyConditionChanges() {
         FilterState state = new FilterState();
         var binding = state.criteriaBinding(() -> TODAY);
@@ -122,6 +142,40 @@ class FilterStateTest {
 
         state.dateRangeProperty().set(DateRange.LAST_7_DAYS);
         assertEquals(TODAY.minusDays(7), binding.get().from());
+    }
+
+    @Test
+    void isDefaultOnlyAcceptsTheAllRange() {
+        FilterState state = new FilterState();
+        assertTrue(state.isDefault(TODAY));
+
+        // "自定义"但两端都空：换算出条件与"全部"完全一样，界面上的下拉框却停在"自定义"（#35）
+        state.dateRangeProperty().set(DateRange.CUSTOM);
+        assertTrue(state.criteria(TODAY).isAll(), "条件本身确实不限任何东西");
+        assertFalse(state.isDefault(TODAY), "但用户动过时间范围，\"重置\"必须可点");
+
+        // 只填了一端也算筛过
+        state.startDateProperty().set(LocalDate.parse("2026-09-01"));
+        assertFalse(state.isDefault(TODAY));
+
+        state.reset();
+        assertTrue(state.isDefault(TODAY));
+    }
+
+    @Test
+    void invalidatingTheBindingRecomputesTheRelativeRangeWithTheNewToday() {
+        FilterState state = new FilterState();
+        state.dateRangeProperty().set(DateRange.LAST_7_DAYS);
+        LocalDate[] today = {TODAY};
+        var binding = state.criteriaBinding(() -> today[0]);
+        assertEquals(LocalDate.parse("2026-10-26"), binding.get().from());
+
+        // 换会话时 HistoryView 直接 invalidate：条件没变，但"今天"变了（跨过午夜后按 F5）
+        today[0] = TODAY.plusDays(1);
+        binding.invalidate();
+
+        assertEquals(LocalDate.parse("2026-10-27"), binding.get().from());
+        assertEquals(TODAY.plusDays(1), binding.get().to());
     }
 
     @Test

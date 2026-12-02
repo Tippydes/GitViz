@@ -2,6 +2,7 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.service.Authors;
 import edu.pbl.gitviz.service.DateRange;
+import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.FilterState;
 import javafx.animation.PauseTransition;
 import javafx.beans.Observable;
@@ -167,6 +168,9 @@ public final class FilterBar extends HBox {
             }
         });
         picker.valueProperty().addListener((observable, previous, current) -> {
+            // 从日历弹窗点选日期走的是 setValue(...)，不经过 fromString(...)：
+            // 这里顺手清掉红框与提示，否则要等到失焦 revertIfInvalid() 才消失（#35）
+            converter.clearInvalid();
             if (!syncing && state.dateRangeProperty().get() == DateRange.CUSTOM) {
                 property.set(current);
             }
@@ -199,9 +203,11 @@ public final class FilterBar extends HBox {
         Button resetButton = new Button("重置");
         resetButton.setTooltip(new Tooltip("恢复为全部条件"));
         resetButton.setOnAction(event -> resetFilters());
-        // 输入框里已打字但还没生效时也要可点，否则前 300 毫秒内"重置"是灰的
+        // 两个"看起来没筛"但用户确实动过的情况也要可点：
+        // 1. 关键词已打字但还在 300 毫秒防抖里（前 300 毫秒内按钮不能是灰的）；
+        // 2. 时间范围切到了"自定义"但两端都空——条件与"全部"相同，仍要能一键退回"全部"（#35）
         resetButton.disableProperty().bind(Bindings.createBooleanBinding(
-                () -> state.criteria(today.get()).isAll() && keywordField.getText().strip().isEmpty(),
+                () -> state.isDefault(today.get()) && keywordField.getText().strip().isEmpty(),
                 stateDependenciesWithKeywordField()));
         return resetButton;
     }
@@ -269,23 +275,21 @@ public final class FilterBar extends HBox {
 
     /**
      * 时间范围不是"自定义"时，起止日期只读地显示换算后的日期（如"近 30 天"显示 2026-10-03 ~ 2026-11-02）。
+     *
+     * <p>换算只做一次：{@link FilterState#criteria} 里已经有"自定义取用户填的值、相对范围按今天换算"
+     * 的分支，这里直接用它算出的起止，免得两处各写一套、日后改规则漏掉一边（#35）。
      */
     private void updateDatePickers() {
-        DateRange range = state.dateRangeProperty().get();
-        boolean custom = range == DateRange.CUSTOM;
+        boolean custom = state.dateRangeProperty().get() == DateRange.CUSTOM;
+        FilterCriteria current = state.criteria(today.get());
         syncControls(() -> {
             // 只有"自定义"时用户才能改；其他范围只读地显示换算后的日期
             startPicker.setEditable(custom);
             endPicker.setEditable(custom);
             startPicker.setDisable(!custom);
             endPicker.setDisable(!custom);
-            if (custom) {
-                startPicker.setValue(state.startDateProperty().get());
-                endPicker.setValue(state.endDateProperty().get());
-            } else {
-                startPicker.setValue(range.start(today.get()));
-                endPicker.setValue(range.end(today.get()));
-            }
+            startPicker.setValue(current.from());
+            endPicker.setValue(current.to());
         });
     }
 
@@ -381,6 +385,13 @@ public final class FilterBar extends HBox {
             }
             mark(false);
             picker.getEditor().setText(toString(picker.getValue()));
+        }
+
+        /** 值被换掉（例如从日历弹窗里选了日期）时立即清掉非法标记与提示。 */
+        void clearInvalid() {
+            if (invalid) {
+                mark(false);
+            }
         }
 
         private void mark(boolean bad) {

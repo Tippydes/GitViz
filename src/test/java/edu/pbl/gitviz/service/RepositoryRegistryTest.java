@@ -1,13 +1,15 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.persistence.AtomicFileWriter;
 import edu.pbl.gitviz.persistence.DataDirectory;
+import edu.pbl.gitviz.service.git.CancellationToken;
+import edu.pbl.gitviz.testutil.TestRepo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,10 +19,13 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -152,6 +157,96 @@ class RepositoryRegistryTest {
     }
 
     @Test
+    void relocatingAMovedRepositoryKeepsTheRepoIdAndASingleRecord() throws Exception {
+        TestRepo repo = TestRepo.init(temp);
+        String rootCommit = repo.write("a.txt", "1\n").commit("初始化");
+        Path original = repo.root();
+        // 移动后的目录用 ASCII 名：Linux JDK 17 会用 GBK 编码 ProcessBuilder 的路径，
+        // 处于非 ASCII 目录下的仓库拉不起 git（见 TestRepo 类注释）；中文路径由
+        // RepositoryRecordTest 覆盖，那里不需要启动进程
+        Path moved = temp.resolve("moved-repo");
+
+        try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
+            RepositoryLocation before = registry.newLoader(repo.gitService())
+                    .inspect(original, new CancellationToken());
+            RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), before.root(),
+                    before.rootCommitHash(), before.commitCount(), OffsetDateTime.now(CLOCK));
+            registry.recordOpened(record);
+
+            Files.move(original, moved);
+
+            RepositoryLocation after = registry.newLoader(repo.gitService())
+                    .inspect(moved, new CancellationToken());
+            assertEquals(before.rootCommitHash(), after.rootCommitHash(), "移动文件夹不会改变根提交");
+            registry.relocate(record, after.root(), after.rootCommitHash(), after.commitCount());
+
+            assertEquals(1, registry.records().size(), "重新定位只改这一条记录，不会新增");
+            RepositoryRecord relocated = registry.records().get(0);
+            assertEquals(record.repoId(), relocated.repoId(), "repoId 不变，书签、方案与缓存才能保留");
+            assertEquals(moved.toRealPath().toString(), relocated.path());
+            assertEquals(rootCommit, relocated.rootCommitHash());
+            assertEquals(before.commitCount(), relocated.lastCommitCount(), "提交数跟着根提交一起换");
+            assertEquals(record.openCount(), relocated.openCount(), "重新定位不是一次新的打开");
+            // 用 inspect 返回的根目录查：Windows CI 的 %TEMP% 可能是 8.3 短路径，
+            // 与 git 报出的长路径不是同一个字符串
+            assertTrue(registry.findByPath(after.root()).isPresent(), "按新位置应能找到这条记录");
+            assertEquals(1, registry.recentRepositories().size());
+        }
+    }
+
+    @Test
+    void pinningAndRenamingApplyToTheLatestRecordAndAreWrittenImmediately() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        Path repoPath = Files.createDirectories(temp.resolve("仓库"));
+        UUID repoId = UUID.randomUUID();
+
+        try (RepositoryRegistry registry = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryRecord record = RepositoryRecord.firstOpened(repoId, repoPath, null, 0,
+                    OffsetDateTime.now(CLOCK));
+            registry.recordOpened(record);
+            // 两次操作都拿最初的快照：第二次不能把第一次的置顶覆盖掉
+            registry.setPinned(record, true);
+            registry.rename(record, "  新名字  ");
+            registry.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        try (RepositoryRegistry reopened = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryRecord record = reopened.records().get(0);
+            assertEquals(repoId.toString(), record.repoId());
+            assertTrue(record.pinned(), "置顶要立即写进文件");
+            assertEquals("新名字", record.displayName());
+        }
+    }
+
+    @Test
+    void missingPathsAreFoundByTheServiceLayer() throws Exception {
+        try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
+            Path alive = Files.createDirectories(temp.resolve("还在"));
+            Path gone = temp.resolve("已经不在了");
+            RepositoryRecord aliveRecord = recordFor(alive);
+            RepositoryRecord goneRecord = recordFor(gone);
+            registry.recordOpened(aliveRecord);
+            registry.recordOpened(goneRecord);
+
+            // 界面渲染时只读这一份结果，不在单元格里调 Files.isDirectory（断开的网络盘会卡住 FX 线程）
+            Set<String> missing = registry.findMissingRepoIds();
+
+            assertEquals(Set.of(goneRecord.repoId()), missing);
+            assertFalse(missing.contains(aliveRecord.repoId()));
+        }
+    }
+
+    @Test
+    void archivedRecordsAreNotPathChecked() throws Exception {
+        try (RepositoryRegistry registry = RepositoryRegistry.open(temp.resolve("data"), CLOCK)) {
+            RepositoryRecord archived = recordFor(temp.resolve("已经归档")).withArchived(true);
+            registry.recordOpened(archived);
+
+            assertTrue(registry.findMissingRepoIds().isEmpty(), "归档记录不显示，不必检查它的路径");
+        }
+    }
+
+    @Test
     void unwritableDataRootStillStartsInMemoryWithoutCrashing() throws Exception {
         Path fileAsDir = Files.writeString(temp.resolve("not-a-dir"), "x", StandardCharsets.UTF_8);
         try (RepositoryRegistry registry = RepositoryRegistry.open(fileAsDir, CLOCK)) {
@@ -166,6 +261,63 @@ class RepositoryRegistryTest {
         try (RepositoryRegistry first = RepositoryRegistry.open(dataRoot, CLOCK)) {
             assertEquals(dataRoot.toAbsolutePath().normalize(), first.dataDirectory());
             assertThrows(AppAlreadyRunningException.class, () -> RepositoryRegistry.open(dataRoot, CLOCK));
+        }
+    }
+
+    @Test
+    void lastActiveTabPersistsAcrossRestartAndRestoresOnReopenForNormalAndEmptyRepos() throws Exception {
+        Path dataRoot = temp.resolve("data");
+        TestRepo normalRepo = TestRepo.init(temp.resolve("normal"));
+        normalRepo.write("a.txt", "1\n").commit("初始化");
+        TestRepo emptyRepo = TestRepo.init(temp.resolve("empty"));
+
+        String normalId;
+        String emptyId;
+        try (RepositoryRegistry registry = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryLoader loader = registry.newLoader(normalRepo.gitService());
+            RepositorySession normalSession = loader.load(normalRepo.root());
+            assertEquals(ActiveTab.HISTORY, normalSession.record().lastActiveTab());
+            registry.recordOpened(normalSession.record());
+            normalId = normalSession.record().repoId();
+
+            RepositorySession emptySession = loader.load(emptyRepo.root());
+            registry.recordOpened(emptySession.record());
+            emptyId = emptySession.record().repoId();
+
+            // 模拟切到统计页后返回首页/切换仓库/关窗（写入 STATS）；也验证 BOOKMARKS 能正常往返持久化
+            assertEquals(Optional.of(ActiveTab.STATS),
+                    registry.updateLastActiveTab(normalId, ActiveTab.STATS).map(RepositoryRecord::lastActiveTab));
+            assertEquals(Optional.of(ActiveTab.STATS),
+                    registry.updateLastActiveTab(emptyId, ActiveTab.STATS).map(RepositoryRecord::lastActiveTab));
+            // 同值重复调用保持幂等
+            assertEquals(Optional.of(ActiveTab.STATS),
+                    registry.updateLastActiveTab(normalId, ActiveTab.STATS).map(RepositoryRecord::lastActiveTab));
+            assertTrue(registry.updateLastActiveTab(UUID.randomUUID().toString(), ActiveTab.STATS).isEmpty());
+            registry.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        // 重启应用后重新打开两个仓库：记录中的 lastActiveTab 仍为 STATS（T03）
+        try (RepositoryRegistry reopened = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            RepositoryLoader loader = reopened.newLoader(normalRepo.gitService());
+            RepositorySession normalReopened = loader.load(normalRepo.root());
+            RepositorySession emptyReopened = loader.load(emptyRepo.root());
+
+            assertEquals(ActiveTab.STATS, normalReopened.record().lastActiveTab());
+            assertEquals(ActiveTab.STATS, emptyReopened.record().lastActiveTab());
+
+            // 停在 BOOKMARKS（或由新版本写入）也能持久化并在覆写为 HISTORY 后更新
+            reopened.updateLastActiveTab(normalId, ActiveTab.BOOKMARKS);
+            reopened.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        try (RepositoryRegistry checkBookmarks = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            assertEquals(ActiveTab.BOOKMARKS, checkBookmarks.findById(normalId).orElseThrow().lastActiveTab());
+            checkBookmarks.updateLastActiveTab(normalId, ActiveTab.HISTORY);
+            checkBookmarks.awaitWrites(Duration.ofSeconds(10));
+        }
+
+        try (RepositoryRegistry checkHistory = RepositoryRegistry.open(dataRoot, CLOCK)) {
+            assertEquals(ActiveTab.HISTORY, checkHistory.findById(normalId).orElseThrow().lastActiveTab());
         }
     }
 

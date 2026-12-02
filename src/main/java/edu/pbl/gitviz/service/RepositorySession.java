@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
@@ -59,9 +60,25 @@ public final class RepositorySession {
         this.cacheStatus = Objects.requireNonNull(cacheStatus, "cacheStatus");
     }
 
+    private RepositorySession(RepositorySession base, RepositoryRecord newRecord) {
+        this.repoRoot = base.repoRoot;
+        this.head = base.head;
+        this.commits = base.commits;
+        this.commitsByHash = base.commitsByHash;
+        this.authors = base.authors;
+        this.warnings = base.warnings;
+        this.record = Objects.requireNonNull(newRecord, "newRecord");
+        this.cacheStatus = base.cacheStatus;
+    }
+
     /** 这次打开对应的仓库记录；界面层在校验成功后把它交给 {@link RepositoryRegistry} 写盘。 */
     public RepositoryRecord record() {
         return record;
+    }
+
+    /** 保留提交与索引，仅替换记录中的上次停留子页（工作区同仓重载时保持当前子页，#12）。 */
+    public RepositorySession withLastActiveTab(ActiveTab tab) {
+        return new RepositorySession(this, record.withLastActiveTab(tab));
     }
 
     /**

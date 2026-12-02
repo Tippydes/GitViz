@@ -1,0 +1,89 @@
+package edu.pbl.gitviz.ui;
+
+import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.service.git.GitException;
+import javafx.animation.PauseTransition;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.util.Duration;
+
+import java.util.Objects;
+
+/**
+ * P3/P5 共用的小控件与文案辅助（§2.2.2 ⑥）：提示气泡、作者文字、短哈希、剪贴板与错误节点。
+ *
+ * <p>这些方法不读仓库、不写文件，也不持有控件状态；反馈计时器由调用方传入。
+ */
+public final class UiSupport {
+
+    private UiSupport() {
+    }
+
+    public static Tooltip tooltip(String text) {
+        Tooltip tip = new Tooltip(text);
+        tip.setShowDelay(Duration.millis(300));
+        tip.setWrapText(true);
+        tip.setMaxWidth(360);
+        return tip;
+    }
+
+    public static Label dot() {
+        Label label = new Label("·");
+        label.getStyleClass().add("muted");
+        return label;
+    }
+
+    public static String shortHash(String hash) {
+        Objects.requireNonNull(hash, "hash");
+        return hash.length() > 7 ? hash.substring(0, 7) : hash;
+    }
+
+    public static String authorText(CommitRecord commit) {
+        Objects.requireNonNull(commit, "commit");
+        return commit.authorEmail().isEmpty()
+                ? commit.authorName()
+                : commit.authorName() + " <" + commit.authorEmail() + ">";
+    }
+
+    /** 复制完整哈希，无按钮反馈（右键菜单用）。 */
+    public static void copyToClipboard(String text) {
+        ClipboardContent content = new ClipboardContent();
+        content.putString(text);
+        Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    /** 复制完整哈希，并把按钮短暂改成"已复制"。 */
+    public static void copyWithFeedback(String text, Button button, PauseTransition timer) {
+        Objects.requireNonNull(button, "button");
+        Objects.requireNonNull(timer, "timer");
+        copyToClipboard(text);
+        button.setText("已复制");
+        timer.setOnFinished(event -> button.setText("复制"));
+        timer.playFromStart();
+    }
+
+    /**
+     * 正文/差异读取失败时的初学者提示 + 默认折叠的技术详情（§1.2 面向初学者的文案）。
+     */
+    public static Node[] inlineErrorNodes(String prefix, String fallbackMessage, Throwable error) {
+        String message = error instanceof GitException gitError
+                ? gitError.userMessage() : fallbackMessage;
+        Label errorLabel = new Label(prefix + message);
+        errorLabel.getStyleClass().add("inline-error");
+        errorLabel.setWrapText(true);
+        return new Node[]{errorLabel,
+                MessageDialog.technicalDetailsPane(MessageDialog.technicalDetailsText(error), 5, true)};
+    }
+
+    /** 统一配置 TableView 列宽范围，避免 P3/P4 表格重复设置 min/pref/max。 */
+    public static void sizedColumn(TableColumn<?, ?> column, double min, double pref, double max) {
+        column.setMinWidth(min);
+        column.setPrefWidth(pref);
+        column.setMaxWidth(max);
+    }
+}

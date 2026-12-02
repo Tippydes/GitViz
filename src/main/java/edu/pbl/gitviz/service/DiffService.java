@@ -90,9 +90,10 @@ public final class DiffService {
         Objects.requireNonNull(token, "token");
 
         // 二进制不产生 git 调用，结果也不值得占 20 份文本差异的缓存槽位（否则连看几个图片就会把
-        // 之前读过的文本差异挤出去）。直接返回标记，查询缓存前短路。
+        // 之前读过的文本差异挤出去）。因此跳过缓存，但仍交给 GitService 返回标记：
+        // "已取消就抛 CANCELLED"的约定只写在 GitService 一处，两个入口语义一致。
         if (change.binary()) {
-            return FileDiff.binary(change);
+            return git.readFileDiff(repoRoot.toAbsolutePath().normalize(), commitHash, change, options, token);
         }
 
         DiffKey key = new DiffKey(repoRoot.toAbsolutePath().normalize(), commitHash,

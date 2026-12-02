@@ -13,7 +13,6 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableSet;
 
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Objects;
@@ -95,12 +94,16 @@ public final class FilterState {
     }
 
     /**
-     * 把作者条件替换成这一位（右键"只看该作者的提交"）：其他条件保持不变（§2.2.2 ⑤）。
+     * 把作者条件替换成这一位（右键"只看该作者的提交"与 P4 下钻 T11）：其他条件保持不变（§2.2.2 ⑤、§2.3.1 T11）。
      */
     public void onlyAuthor(String email) {
         Objects.requireNonNull(email, "email");
+        String normalized = email.toLowerCase(Locale.ROOT);
+        if (authorEmails.size() == 1 && authorEmails.contains(normalized)) {
+            return;
+        }
         authorEmails.clear();
-        authorEmails.add(email.toLowerCase(Locale.ROOT));
+        authorEmails.add(normalized);
     }
 
     /**
@@ -120,18 +123,28 @@ public final class FilterState {
     }
 
     /**
+     * 是否处于"全部条件"：所有条件都是默认值，**并且**时间范围就是"全部"。
+     *
+     * <p>不能直接用 {@link FilterCriteria#isAll()}：「自定义」但两端都没填时换算出来的条件与
+     * {@link FilterCriteria#all()} 完全相同，可界面上的下拉框明明停在"自定义"。若拿它决定
+     * "重置"按钮是否禁用，用户切到"自定义"后按钮仍是灰的，没法一键退回"全部"（#35）。
+     *
+     * @param today 相对时间范围的基准日，由调用方注入
+     */
+    public boolean isDefault(LocalDate today) {
+        return dateRange.get() == DateRange.ALL && criteria(today).isAll();
+    }
+
+    /**
      * 条件变化时自动重算的绑定。{@code today} 每次求值都会调用一次，
      * 所以相对范围在条件变化的那一刻才换算，符合"应用时以当天为基准"的要求。
      *
-     * @param extraDependencies 条件之外还需要让绑定失效的依赖，例如"换了一个仓库"
-     *                          （跨过午夜后按 F5，条件没变但"今天"变了）
+     * <p>会话换了（打开新仓库、F5 刷新）但条件没变时，绑定不会自己失效；这种情况由调用方
+     * 直接 {@code criteria.invalidate()}，比再塞一个从不读取的依赖更直白（#35）。
      */
-    public ObjectBinding<FilterCriteria> criteriaBinding(Supplier<LocalDate> today, Observable... extraDependencies) {
+    public ObjectBinding<FilterCriteria> criteriaBinding(Supplier<LocalDate> today) {
         Objects.requireNonNull(today, "today");
-        Observable[] base = dependencies();
-        Observable[] all = Arrays.copyOf(base, base.length + extraDependencies.length);
-        System.arraycopy(extraDependencies, 0, all, base.length, extraDependencies.length);
-        return Bindings.createObjectBinding(() -> criteria(today.get()), all);
+        return Bindings.createObjectBinding(() -> criteria(today.get()), dependencies());
     }
 
     /** 影响筛选结果的全部可观察属性，供界面与绑定监听。 */

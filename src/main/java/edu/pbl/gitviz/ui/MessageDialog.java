@@ -3,6 +3,7 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.git.GitException;
+import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar.ButtonData;
@@ -11,6 +12,7 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -28,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * P9 消息提示（§2.2.6）的形态：
@@ -36,6 +39,7 @@ import java.util.Optional;
  *   <li><b>错误</b>：图标、标题、给初学者看的中文说明、出错的路径、默认折叠的"技术详情"（命令、退出码、
  *       原始输出，可复制），以及按错误类型给出的操作（表 3）；</li>
  *   <li><b>确认</b>：说明 + "确认 / 取消"，默认按钮是"取消"，误按 Enter 不会执行危险操作；</li>
+ *   <li><b>单行输入与提示</b>：用于重命名校验（{@link #promptText}）与普通提示（{@link #inform}）；</li>
  *   <li><b>单实例提示</b>：启动检测到 {@code app.lock} 被占用时提示“程序已在运行”后退出（T01）。</li>
  * </ul>
  *
@@ -146,6 +150,69 @@ final class MessageDialog {
         return dialog.showAndWait().orElse(false);
     }
 
+    /**
+     * 单行文本输入（重命名仓库用，§2.2.1 ④）。规则由调用方传入，对话框只负责显示实时提示与禁用按钮，
+     * 不自己实现一遍长度或空白规则（那样改阈值时两处会悄悄漂移）。
+     *
+     * @param validation 输入文字 → 不合格原因；合格时返回 null
+     * @return 用户确认后的名称（已去首尾空格）；取消时为 empty
+     */
+    static Optional<String> promptText(Window owner, String title, String message, String initial,
+                                       Function<String, String> validation) {
+        Dialog<String> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle(title);
+        dialog.setResizable(true);
+
+        DialogPane pane = configurePane(dialog, "✎", "dialog-icon-question", title, 460);
+        Label hint = wrappedLabel(message, 420);
+        TextField field = new TextField(initial == null ? "" : initial);
+        field.setPrefColumnCount(28);
+        Label problem = wrappedLabel("", 420);
+        problem.getStyleClass().add("dialog-error");
+        pane.setContent(new VBox(8, hint, field, problem));
+
+        ButtonType confirm = new ButtonType("确定", ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType("取消", ButtonData.CANCEL_CLOSE);
+        pane.getButtonTypes().addAll(confirm, cancel);
+        Button confirmButton = (Button) pane.lookupButton(confirm);
+
+        Runnable validate = () -> {
+            String error = validation.apply(field.getText());
+            problem.setText(error == null ? "" : error);
+            problem.setVisible(error != null);
+            problem.setManaged(error != null);
+            if (confirmButton != null) {
+                confirmButton.setDisable(error != null);
+            }
+        };
+        field.textProperty().addListener((observable, previous, current) -> validate.run());
+        validate.run();
+
+        dialog.setResultConverter(button -> button == confirm ? field.getText().strip() : null);
+        Platform.runLater(() -> {
+            field.requestFocus();
+            field.selectAll();
+        });
+        return Optional.ofNullable(dialog.showAndWait().orElse(null));
+    }
+
+    /** 只说明一件事的提示框（例如“这个文件夹已经是列表中的另一个仓库”），只有一个“知道了”。 */
+    static void inform(Window owner, String title, String message) {
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle(title);
+        // 与 showError / confirm / promptText 保持一致：文案较长时用户可以拉大窗口
+        dialog.setResizable(true);
+
+        DialogPane pane = configurePane(dialog, "i", "dialog-icon-question", title, 560);
+        pane.setContent(new VBox(wrappedLabel(message, 520)));
+        pane.getButtonTypes().add(new ButtonType("知道了", ButtonData.CANCEL_CLOSE));
+        dialog.showAndWait();
+    }
+
     private static DialogPane configurePane(Dialog<?> dialog, String glyph, String iconStyle,
                                             String headerText, double prefWidth) {
         DialogPane pane = dialog.getDialogPane();
@@ -254,6 +321,7 @@ final class MessageDialog {
     private static String label(ErrorAction action) {
         return switch (action) {
             case RESELECT -> "重新选择…";
+            case RELOCATE -> "重新定位…";
             case OPEN_SETTINGS -> "打开设置";
             case RETRY -> "重试";
             case COPY_COMMAND -> "复制命令";

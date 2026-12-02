@@ -107,6 +107,23 @@ public final class RepositoryLoader {
         return read(repoPath, token, false, listener);
     }
 
+    /**
+     * 只检查位置，不创建记录、不改变打开次数：用于重新定位时判断新位置是不是同一个仓库（§2.2.1 ④）。
+     *
+     * <p>校验链与打开仓库完全相同（路径、Git 环境、仓库根目录），失败时抛出的 {@link OpenFailure}
+     * 可以直接交给 P9 显示；成功时返回根目录、根提交哈希与提交数。
+     *
+     * @param repoPath 用户选择的新位置，可以是仓库根目录或其中任意子目录
+     */
+    public RepositoryLocation inspect(Path repoPath, CancellationToken token) throws OpenFailure {
+        Objects.requireNonNull(token, "token");
+        Path path = repoPath.toAbsolutePath().normalize();
+        validatePathAndGit(path, token);
+        Path root = locateRoot(path, token);
+        Snapshot snapshot = readSnapshot(root, token, LoadListener.NONE);
+        return new RepositoryLocation(root, rootCommitHash(snapshot.commits()), snapshot.commits().size());
+    }
+
     private RepositorySession read(Path repoPath, CancellationToken token, boolean countsAsOpen,
                                    LoadListener listener) throws OpenFailure {
         Objects.requireNonNull(token, "token");
@@ -154,16 +171,8 @@ public final class RepositoryLoader {
             }
             if (commits == null) {
                 listener.onProgress(LoadProgress.starting(LoadStep.READ_COMMITS));
-                // 总数事先数出来，进度才有分母（§2.2.6(a)）。这里用同一个哈希，保证分母与下面读到的条数一致。
-                long total = git.countCommits(root, head.hash(), token);
-                listener.onProgress(LoadProgress.counting(LoadStep.READ_COMMITS, total));
-
-                AtomicLong read = new AtomicLong();
-                GitService.LogResult log = git.readLogWithWarnings(root, head.hash(),
-                        commit -> listener.onProgress(
-                                new LoadProgress(LoadStep.READ_COMMITS, read.incrementAndGet(), total)),
-                        token);
-                commits = new ArrayList<>(log.commits());
+                GitService.LogResult log = readCommitsFromGit(root, head, token, listener);
+                commits = log.commits();
                 warnings = log.warnings();
             }
             // 缓存读出来的行按文件顺序（新到旧）排列，git log 也是；统一排一次，两条路径的结果才严格一致
@@ -178,6 +187,40 @@ public final class RepositoryLoader {
         } catch (GitException e) {
             throw OpenFailure.from(e, root);
         }
+    }
+
+    /**
+     * 读一次提交快照，专供 {@link #inspect} 重新定位时比对根提交与提交数（不读写分析缓存）。
+     */
+    private Snapshot readSnapshot(Path root, CancellationToken token, LoadListener listener) throws OpenFailure {
+        try {
+            if (!git.hasCommits(root, token)) {
+                // 新建的空仓库不是错误：进入 P3 并显示空状态（§2.2.2 空状态、§2.3.2①）
+                return new Snapshot(Optional.empty(), List.of(), List.of());
+            }
+            HeadInfo head = git.readHead(root, token);
+            GitService.LogResult log = readCommitsFromGit(root, head, token, listener);
+            return new Snapshot(Optional.of(head), List.copyOf(sortedByAuthorTime(log.commits())), log.warnings());
+        } catch (GitException e) {
+            throw OpenFailure.from(e, root);
+        }
+    }
+
+    /** 按指定 HEAD 哈希全量读取提交：先数总数再流式读 log，保证进度分母与读取结果锁定在同一个提交上。 */
+    private GitService.LogResult readCommitsFromGit(Path root, HeadInfo head, CancellationToken token,
+                                                    LoadListener listener) throws GitException {
+        long total = git.countCommits(root, head.hash(), token);
+        listener.onProgress(LoadProgress.counting(LoadStep.READ_COMMITS, total));
+
+        AtomicLong read = new AtomicLong();
+        return git.readLogWithWarnings(root, head.hash(),
+                commit -> listener.onProgress(
+                        new LoadProgress(LoadStep.READ_COMMITS, read.incrementAndGet(), total)),
+                token);
+    }
+
+    /** 一次读取的结果；空仓库的 head 为空。 */
+    private record Snapshot(Optional<HeadInfo> head, List<CommitRecord> commits, List<String> warnings) {
     }
 
     /**
