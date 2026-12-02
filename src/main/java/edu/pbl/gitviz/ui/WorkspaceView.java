@@ -10,6 +10,7 @@ import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeDisplay;
+import javafx.animation.PauseTransition;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -66,6 +67,8 @@ public final class WorkspaceView extends BorderPane {
     private final Button dismissNoticeButton = new Button("×");
     private final HBox persistenceStatusBox = new HBox(6, persistenceLabel, openDataDirectoryLink, dismissNoticeButton);
     private final Label shortcutsLabel = new Label();
+    /** 临时提示显示几秒后恢复 §2.2.2 ⑦ 的统计，避免永久覆盖。 */
+    private final PauseTransition statusHintTimer = new PauseTransition(Duration.seconds(4));
     private final ToggleButton historyNav = new ToggleButton("提交历史");
     private final ToggleButton statsNav = new ToggleButton("贡献统计");
     private final ComboBox<RepoChoice> repoSelector = new ComboBox<>();
@@ -101,7 +104,8 @@ public final class WorkspaceView extends BorderPane {
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
-        historyView = new HistoryView(timeDisplay, filterState, this::openCommitDetail);
+        historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
+                this::openCommitDetail, this::showStatusHint);
         statsView = new StatsView(historyView::resetFilters);
         historyView.visibleCountProperty().addListener((observable, previous, current) -> {
             if (activeTab == ActiveTab.HISTORY && !showingDetail) {
@@ -113,6 +117,7 @@ public final class WorkspaceView extends BorderPane {
         filterState.startDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         filterState.endDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         timeDisplay.addListener((observable, previous, current) -> markStatsDirtyAndRefresh());
+        statusHintTimer.setOnFinished(event -> updateHistoryStatus());
         commitDetailView = new CommitDetailView(
                 diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
 
@@ -268,6 +273,7 @@ public final class WorkspaceView extends BorderPane {
     }
 
     private void showStatsPanel() {
+        statusHintTimer.stop();
         activeTab = ActiveTab.STATS;
         showingDetail = false;
         if (statsDirty) {
@@ -325,6 +331,7 @@ public final class WorkspaceView extends BorderPane {
 
     /** 状态栏（P3）：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */
     private void updateHistoryStatus() {
+        statusHintTimer.stop();
         if (activeTab != ActiveTab.HISTORY || showingDetail) {
             return;
         }
@@ -337,6 +344,7 @@ public final class WorkspaceView extends BorderPane {
 
     /** 状态栏（P4）：总提交数、统计范围内条数、统计参与作者数。 */
     private void updateStatsStatus() {
+        statusHintTimer.stop();
         if (activeTab != ActiveTab.STATS || showingDetail) {
             return;
         }
@@ -345,6 +353,15 @@ public final class WorkspaceView extends BorderPane {
         int authors = currentStatsReport == null ? 0 : currentStatsReport.authorCount();
         statusSummaryLabel.setText("共 " + total + " 条提交 · 统计范围内 " + visible + " 条 · " + authors + " 位作者");
         shortcutsLabel.setText(STATS_SHORTCUTS);
+    }
+
+    /** 摘要区等位置的临时提示（如父提交不在筛选结果中），显示在状态栏。 */
+    private void showStatusHint(String hint) {
+        if (activeTab == ActiveTab.HISTORY && !showingDetail && hint != null && !hint.isBlank()) {
+            statusSummaryLabel.setText(hint);
+            statusHintTimer.stop();
+            statusHintTimer.playFromStart();
+        }
     }
 
     private void updateDetailStatus(CommitRecord commit) {
