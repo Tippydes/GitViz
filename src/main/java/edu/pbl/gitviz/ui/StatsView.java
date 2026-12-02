@@ -79,7 +79,7 @@ public final class StatsView extends ScrollPane {
     private final Label additionsValue = new Label("+0");
     private final Label deletionsValue = new Label("−0");
     private final Label filesChangedSub = new Label();
-    private final Tooltip lineCardTooltip = new Tooltip(
+    private final Tooltip changesCardTooltip = new Tooltip(
             "合并提交相对第一父提交的差异包含被合并分支已有改动，因此不计入代码增删行与变更文件数");
 
     // ③ 作者柱状图
@@ -168,11 +168,7 @@ public final class StatsView extends ScrollPane {
 
         if (report.isEmpty()) {
             showEmptyState(emptyRepository);
-            barChart.getData().clear();
-            barXAxis.getCategories().clear();
-            lineChart.getData().clear();
-            lineXAxis.setTickLabelFormatter(BLANK_TICK_FORMATTER);
-            lineSubtitle.setText("折线图");
+            clearCharts();
             syncGranularityButtons(manualGranularity != null ? manualGranularity : report.recommendedGranularity());
             return;
         }
@@ -195,12 +191,16 @@ public final class StatsView extends ScrollPane {
         currentReport = null;
         manualGranularity = null;
         lastDateScope = null;
+        clearCharts();
+        updateDailyGranularityAvailability(true);
+    }
+
+    private void clearCharts() {
         barChart.getData().clear();
         barXAxis.getCategories().clear();
         lineChart.getData().clear();
         lineXAxis.setTickLabelFormatter(BLANK_TICK_FORMATTER);
         lineSubtitle.setText("折线图");
-        updateDailyGranularityAvailability(true);
     }
 
     private void updateDailyGranularityAvailability(boolean allowed) {
@@ -251,7 +251,7 @@ public final class StatsView extends ScrollPane {
         filesChangedSub.getStyleClass().addAll("muted", "stats-card-sub");
         filesChangedSub.setWrapText(true);
         VBox changesCard = overviewCard("代码变更（行）", diffValues, filesChangedSub);
-        Tooltip.install(changesCard, lineCardTooltip);
+        Tooltip.install(changesCard, changesCardTooltip);
 
         overviewCards.addAll(List.of(commitsCard, authorsCard, spanCard, changesCard));
     }
@@ -430,7 +430,7 @@ public final class StatsView extends ScrollPane {
         if (bar.other()) {
             node.getStyleClass().add("stats-bar-other");
         }
-        Tooltip tooltip = new Tooltip(barTooltipText(bar));
+        Tooltip tooltip = new Tooltip(StatsChartFormat.formatAuthorTooltip(bar));
         tooltip.setShowDelay(Duration.millis(150));
         Tooltip.install(node, tooltip);
 
@@ -443,18 +443,6 @@ public final class StatsView extends ScrollPane {
             countLabel.setTranslateY(-18);
             stack.getChildren().setAll(countLabel);
         }
-    }
-
-    private static String barTooltipText(StatsService.AuthorBar bar) {
-        String count = StatsChartFormat.formatInteger(bar.commitCount());
-        String pct = StatsChartFormat.formatPercent(bar.sharePercent());
-        if (bar.other()) {
-            return "其他（合并 " + bar.mergedAuthorCount() + " 位作者）：" + count + " 次（" + pct + "）";
-        }
-        if (!bar.label().equals(bar.displayName()) && bar.email() != null && !bar.email().isEmpty()) {
-            return bar.displayName() + " <" + bar.email() + ">：" + count + " 次（" + pct + "）";
-        }
-        return bar.displayName() + "：" + count + " 次（" + pct + "）";
     }
 
     private void renderTimelineChart(StatsService.Report report, TimeGranularity granularity) {

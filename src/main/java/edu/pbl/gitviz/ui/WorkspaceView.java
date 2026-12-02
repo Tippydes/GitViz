@@ -200,13 +200,14 @@ public final class WorkspaceView extends BorderPane {
 
     /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
     public void clear() {
+        statusHintTimer.stop();
+        currentSession = null;
+        currentStatsReport = null;
+        activeTab = ActiveTab.HISTORY;
         commitDetailView.clear();
         historyView.clear();
         statsView.clear();
-        currentSession = null;
-        currentStatsReport = null;
         statsDirty = false;
-        activeTab = ActiveTab.HISTORY;
         showHistoryPanel();
     }
 

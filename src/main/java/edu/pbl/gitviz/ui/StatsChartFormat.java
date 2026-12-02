@@ -87,6 +87,22 @@ final class StatsChartFormat {
         };
     }
 
+    static String formatAuthorTooltip(StatsService.AuthorBar bar) {
+        Objects.requireNonNull(bar, "bar");
+        String count = formatInteger(bar.commitCount());
+        String pct = formatPercent(bar.sharePercent());
+        if (bar.other()) {
+            return "其他（合并 " + bar.mergedAuthorCount() + " 位作者）：" + count + " 次（" + pct + "）";
+        }
+        if (!bar.label().equals(bar.displayName())) {
+            if (bar.email() != null && !bar.email().isEmpty()) {
+                return bar.displayName() + " <" + bar.email() + ">：" + count + " 次（" + pct + "）";
+            }
+            return bar.label() + "：" + count + " 次（" + pct + "）";
+        }
+        return bar.displayName() + "：" + count + " 次（" + pct + "）";
+    }
+
     /** 点数较多时稀释 X 轴刻度文字间隔，避免类目轴标签互相挤压成省略号。 */
     static int tickLabelStride(int bucketCount) {
         if (bucketCount <= 12) {

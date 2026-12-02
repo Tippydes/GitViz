@@ -60,4 +60,16 @@ class StatsChartFormatTest {
         assertEquals(1, StatsChartFormat.tickLabelStride(12));
         assertTrue(StatsChartFormat.tickLabelStride(31) >= 3);
     }
+
+    @Test
+    void formatsAuthorBarTooltipsForNormalDisambiguatedEmptyEmailAndOther() {
+        assertEquals("张同学：12 次（40.0%）", StatsChartFormat.formatAuthorTooltip(
+                new StatsService.AuthorBar("张同学", "张同学", "zhang@x.com", 12, 40.0, false, 1)));
+        assertEquals("张同学 <alice@x.com>：6 次（20.0%）", StatsChartFormat.formatAuthorTooltip(
+                new StatsService.AuthorBar("张同学 (alice)", "张同学", "alice@x.com", 6, 20.0, false, 1)));
+        assertEquals("其他 (无邮箱)：3 次（10.0%）", StatsChartFormat.formatAuthorTooltip(
+                new StatsService.AuthorBar("其他 (无邮箱)", "其他", "", 3, 10.0, false, 1)));
+        assertEquals("其他（合并 5 位作者）：10 次（33.3%）", StatsChartFormat.formatAuthorTooltip(
+                new StatsService.AuthorBar("其他", "其他", null, 10, 33.33, true, 5)));
+    }
 }
