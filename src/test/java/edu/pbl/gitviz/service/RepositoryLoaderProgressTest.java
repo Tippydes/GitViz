@@ -45,7 +45,7 @@ class RepositoryLoaderProgressTest {
     }
 
     @Test
-    void reportsTheThreeStepsInOrderAndCountsEveryCommit() throws OpenFailure {
+    void reportsTheFiveStepsInOrderAndCountsEveryCommit() throws OpenFailure {
         TestRepo repo = TestRepo.init(temp);
         int count = 12;
         for (int i = 1; i <= count; i++) {
@@ -57,9 +57,18 @@ class RepositoryLoaderProgressTest {
                 .load(repo.root(), new CancellationToken(), events::add);
 
         // 步骤按执行顺序出现，各报告一次"开始"
-        assertEquals(List.of(LoadStep.VALIDATE, LoadStep.LOCATE_ROOT, LoadStep.READ_COMMITS),
+        assertEquals(List.of(LoadStep.VALIDATE, LoadStep.LOCATE_ROOT, LoadStep.CACHE_CHECK,
+                        LoadStep.READ_COMMITS, LoadStep.WRITE_CACHE),
                 events.stream().map(LoadProgress::step).distinct().toList());
         assertEquals(LoadProgress.starting(LoadStep.VALIDATE), events.get(0));
+
+        // 第一次打开没有缓存：检查缓存这一步要写明结论，用户才知道为什么要全量读取（§2.2.6(a)）
+        LoadProgress cacheCheck = events.stream()
+                .filter(progress -> progress.step() == LoadStep.CACHE_CHECK)
+                .reduce((first, second) -> second)
+                .orElseThrow();
+        assertEquals("需全量构建（还没有缓存）", cacheCheck.detail());
+        assertEquals(CacheStatus.Kind.FULL_BUILD, session.cacheStatus().kind());
 
         List<LoadProgress> reads = events.stream()
                 .filter(progress -> progress.step() == LoadStep.READ_COMMITS)
@@ -85,10 +94,13 @@ class RepositoryLoaderProgressTest {
                 .load(repo.root(), new CancellationToken(), events::add);
 
         assertFalse(session.hasCommits());
-        // 空仓库照样走"读取提交"这一步（先确认有没有提交），但没有提交可读，也就没有分母：
-        // 进度条始终是不确定态，不会先跳到 100% 再进空状态
+        // 空仓库走到"读取提交"就结束：没有提交可读，也就没有分母，进度条始终是不确定态，
+        // 不会先跳到 100% 再进空状态；缓存那一步也要说明"不建缓存"（§3.4.6）
         assertTrue(events.stream().allMatch(progress -> !progress.hasTotal()));
         assertEquals(LoadStep.READ_COMMITS, events.get(events.size() - 1).step());
+        assertEquals(CacheStatus.Kind.NONE, session.cacheStatus().kind());
+        assertTrue(events.stream().anyMatch(progress -> progress.step() == LoadStep.CACHE_CHECK
+                && progress.detail().contains("空仓库")));
     }
 
     @Test

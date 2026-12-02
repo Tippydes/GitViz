@@ -43,6 +43,8 @@ class TimelineViewTest {
         String body = css.substring(rule, Math.min(css.length(), rule + 200));
         assertTrue(body.contains("transparent"), "空心节点应为透明背景");
         assertFalse(body.contains("-fx-background-color: -gv-accent"), "空心节点不能沿用实心节点的背景色");
+        assertTrue(css.contains(".timeline-subject.muted"), "时间线空提交说明应有 muted 样式规则");
+        assertTrue(css.contains(".bookmark-dialog .dialog-title"), "P7 书签对话框应有标题样式规则");
     }
 
     private static CommitRecord commit(int index, int parentCount) {

@@ -89,7 +89,8 @@ public final class MainWindow {
                 filter -> context.registry().recentRepositories(context.settings().maxRecentRepos(), filter),
                 this::openGeneralSettings, this::openGitSettings);
         this.workspaceView = new WorkspaceView(
-                context.timeDisplayProperty(), context.diffService(), context.backgroundExecutor(),
+                context.timeDisplayProperty(), context.diffService(), context.bookmarkService(),
+                context.backgroundExecutor(),
                 this::goHome, this::refresh, this::switchRepository, this::openOther,
                 this::openGeneralSettings);
         this.noticeBoard = new PersistenceNoticeBoard(java.util.List.of());
@@ -141,6 +142,11 @@ public final class MainWindow {
                 this::openGeneralSettings);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN),
                 this::focusFilter);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.D, KeyCombination.SHORTCUT_DOWN), () -> {
+            if (session != null) {
+                workspaceView.openBookmarkForCurrent();
+            }
+        });
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
             if (session != null) {
                 workspaceView.detailBack();

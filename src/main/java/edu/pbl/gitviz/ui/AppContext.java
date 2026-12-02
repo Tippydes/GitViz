@@ -2,6 +2,7 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.service.AppAlreadyRunningException;
+import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.PersistenceService;
 import edu.pbl.gitviz.service.RepositoryLoader;
@@ -32,6 +33,7 @@ public final class AppContext {
     private final PersistenceService persistence;
     private final RepositoryRegistry registry;
     private final SettingsService settingsService;
+    private final BookmarkService bookmarkService;
     private final DiffService diffService;
     private final ObjectProperty<AppSettings> settings;
     private final ObjectProperty<TimeDisplay> timeDisplay;
@@ -42,11 +44,13 @@ public final class AppContext {
     private RepositoryLoader repositoryLoader;
 
     private AppContext(GitService gitService, PersistenceService persistence,
-                       RepositoryRegistry registry, SettingsService settingsService) {
+                       RepositoryRegistry registry, SettingsService settingsService,
+                       BookmarkService bookmarkService) {
         this.gitService = Objects.requireNonNull(gitService, "gitService");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
         this.registry = Objects.requireNonNull(registry, "registry");
         this.settingsService = Objects.requireNonNull(settingsService, "settingsService");
+        this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
         this.repositoryLoader = registry.newLoader(gitService);
         this.diffService = new DiffService(() -> this.gitService);
 
@@ -72,7 +76,8 @@ public final class AppContext {
             SettingsService settingsService = SettingsService.open(persistence);
             GitService gitService = newGitService(settingsService.settings());
             RepositoryRegistry registry = RepositoryRegistry.open(persistence);
-            return new AppContext(gitService, persistence, registry, settingsService);
+            BookmarkService bookmarkService = BookmarkService.open(persistence, registry);
+            return new AppContext(gitService, persistence, registry, settingsService, bookmarkService);
         } catch (RuntimeException e) {
             persistence.close();
             throw e;
@@ -131,6 +136,10 @@ public final class AppContext {
     /** 按设置中的可执行文件创建 GitService；null 表示从 PATH 查找（实现在 service 层共用）。 */
     private static GitService newGitService(AppSettings settings) {
         return GitService.forExecutable(settings.gitExecutable());
+    }
+
+    public BookmarkService bookmarkService() {
+        return bookmarkService;
     }
 
     public RepositoryLoader repositoryLoader() {
