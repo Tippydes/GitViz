@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -147,6 +148,49 @@ public final class GitService {
     /** 同 {@link #countCommits(Path, String, CancellationToken)}，不可取消。 */
     public long countCommits(Path repo, String revisions) throws GitException {
         return countCommits(repo, revisions, new CancellationToken());
+    }
+
+    /**
+     * 判定 {@code ancestor} 是否是 {@code descendant} 的祖先（§2.3.2②）：
+     * {@code git merge-base --is-ancestor <ancestor> <descendant>}。
+     *
+     * <p>退出码 0 表示是祖先，退出码 1 表示不是祖先。若旧提交哈希在仓库对象库中已不存在
+     * （如历史被改写后经 {@code git gc} 回收、浅克隆或同路径换了仓库，git 以退出码 128 报告
+     * {@code Not a valid commit name} / {@code Not a valid object name} / {@code bad object}），
+     * 同样返回 false，由调用方安全降级为全量构建；其余错误（取消、超时、非 Git 仓库、权限不足等）
+     * 仍抛出 {@link GitException}。
+     */
+    public boolean isAncestor(Path repo, String ancestor, String descendant, CancellationToken token)
+            throws GitException {
+        Objects.requireNonNull(repo, "repo");
+        requireRevision(ancestor, "ancestor");
+        requireRevision(descendant, "descendant");
+        Objects.requireNonNull(token, "token");
+        GitResult<String> result = runner.runText(repo,
+                GitCommand.of("merge-base", "--is-ancestor", ancestor, descendant), token);
+        if (result.succeeded()) {
+            return true;
+        }
+        if (result.exitCode() == 1 && result.stderr().isBlank()) {
+            return false;
+        }
+        if (result.exitCode() == 128 && isMissingCommitError(result.stderr())) {
+            return false;
+        }
+        throw GitException.nonZeroExit(result.commandLine(), result.exitCode(), result.stderr());
+    }
+
+    /** 同 {@link #isAncestor(Path, String, String, CancellationToken)}，不可取消。 */
+    public boolean isAncestor(Path repo, String ancestor, String descendant) throws GitException {
+        return isAncestor(repo, ancestor, descendant, new CancellationToken());
+    }
+
+    private static boolean isMissingCommitError(String stderr) {
+        String lower = stderr.toLowerCase(Locale.ROOT);
+        return lower.contains("not a valid commit name")
+                || lower.contains("not a valid object name")
+                || lower.contains("invalid object name")
+                || lower.contains("bad object");
     }
 
     /** 当前 HEAD 的完整哈希，以及它所在的分支（分离头指针时 ref 为 null）。 */
