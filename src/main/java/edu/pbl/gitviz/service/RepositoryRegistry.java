@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.GitService;
@@ -152,6 +153,26 @@ public final class RepositoryRegistry implements AutoCloseable {
     public RepositoryRecord relocate(RepositoryRecord record, Path newRoot, String newRootCommitHash,
                                       int commitCount) {
         return save(latest(record).relocatedTo(newRoot, newRootCommitHash, commitCount));
+    }
+
+    /**
+     * 更新仓库上次停留的子页并排队写盘（§3.6 ⑦⑧、T20/T21/T25、#12）。
+     *
+     * <p>只在记录存在且 {@code lastActiveTab} 真正变化时写盘，避免未切换子页时无意义重写与备份轮换；
+     * 只读模式与高版本文件由持久化层保护，绝不写盘。
+     */
+    public Optional<RepositoryRecord> updateLastActiveTab(String repoId, ActiveTab tab) {
+        Objects.requireNonNull(repoId, "repoId");
+        Objects.requireNonNull(tab, "tab");
+        Optional<RepositoryRecord> existing = store.findById(repoId);
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+        RepositoryRecord current = existing.get();
+        if (current.lastActiveTab() == tab) {
+            return existing;
+        }
+        return Optional.of(save(current.withLastActiveTab(tab)));
     }
 
     /**

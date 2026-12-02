@@ -73,4 +73,31 @@
 - [StatsChartFormatTest.java](../../src/test/java/edu/pbl/gitviz/ui/StatsChartFormatTest.java)：新增 1 例（共 8 例），验证 `drilldownEmail` 对真实作者、无邮箱作者与“其他”的判定。
 - 运行 `.\mvnw.cmd test -Dtest=FilterStateTest,StatsChartFormatTest`：20 个用例全部通过，编译零警告。
 
+---
+
+## 小任务 4：`lastActiveTab` 子页记忆、持久化接入与设计文档同步
+
+### 完成内容
+1. **记录模型与注册表持久化（[RepositoryRecord.java](../../src/main/java/edu/pbl/gitviz/model/RepositoryRecord.java)、[RepositoryRegistry.java](../../src/main/java/edu/pbl/gitviz/service/RepositoryRegistry.java)）**
+   - `RepositoryRecord` 新增 `withLastActiveTab(ActiveTab)`。
+   - `RepositoryRegistry` 新增 `updateLastActiveTab(String repoId, ActiveTab)`：按 `repoId` 查找当前记录，仅在子页真正变化时排队写入 `repositories.json`（只读模式与高版本文件继续由持久化层保护不写盘）。
+2. **工作区与主窗口生命周期接线（[WorkspaceView.java](../../src/main/java/edu/pbl/gitviz/ui/WorkspaceView.java)、[MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java)）**
+   - **T03 打开恢复**：`WorkspaceView.setSession(..., resetFilters = true)` 按 `session.record().lastActiveTab()` 决定初始子页（空仓库停在 `STATS` 时直接进入 P4 空状态；P6 未落地前 `BOOKMARKS` 通过 `resolveSupportedTab` 安全回退到 `HISTORY`）；`F5` 刷新（`resetFilters = false`）仍保持内存中的当前子页。
+   - **T07 / T20 / T21 / T25 写入时机**：切换子页（含 P4 / P3 / 下钻 / 修改筛选）只在内存中更新 `WorkspaceView.activeTab()`；返回首页（T20 及下拉框“打开其他…”）、在工作区成功切换其他仓库（T21，失败或取消不修改记录）以及关闭窗口（T25，`stage.setOnHidden` 中于 `workspaceView.clear()` 之前）将 `lastActiveTab` 写入 `repositories.json`，退出时等待单线程写盘完成（最多 3 秒）。
+3. **设计文档同步（[system-design.md](../design/system-design.md)）**
+   - 同步更新 §2.2.3 ①⑤⑥ 与 §2.3.1 表 4（T03、T11），补充确认后的口径：⑤ 按前 10 名 + “其他”按提交数降序、0 变更保留、可点击下钻；⑥ 展示全部作者与 `TimeDisplay` 格式化及未知时间固定置后排序；① “修改筛选”聚焦关键词输入框；空仓库与未接入 `#16` 前 `BOOKMARKS` 的恢复规则。
+
+### 自动化测试（TDD）
+- [RepositoryRecordTest.java](../../src/test/java/edu/pbl/gitviz/model/RepositoryRecordTest.java)：新增 1 例（共 10 例），验证 `withLastActiveTab` 只变更目标子页且保持其余字段不变。
+- [RepositoryRegistryTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositoryRegistryTest.java)：新增 1 例（共 12 例），基于 `@TempDir` + `TestRepo` 模拟关闭重启，验证正常仓库与空仓库停留在 `STATS` 写入后重新打开仍为 `STATS`，以及 `BOOKMARKS` 往返与覆写为 `HISTORY`。
+- [WorkspaceTabTest.java](../../src/test/java/edu/pbl/gitviz/ui/WorkspaceTabTest.java)：新增 1 例，验证 `resolveSupportedTab` 对 `HISTORY`、`STATS`、`BOOKMARKS` 与 `null` 的映射。
+- 运行 `.\mvnw.cmd test -Dtest=RepositoryRecordTest,RepositoryRegistryTest,WorkspaceTabTest`：23 个用例全部通过，编译零警告。
+
+### 界面手工检查步骤（运行 `.\mvnw.cmd javafx:run` 核对）
+1. **⑤ 堆叠条形图**：打开多作者仓库进入 P4，确认 ⑤ 展示前 10 名（超 10 人含“其他”）、按提交数降序排列，绿红分段比例与末尾千分位合计正确，右上角显示图例；打开有纯二进制文件或仅含合并提交的作者，确认保留一条且标注 `0`；悬停提示展示 `+增 / −删（合计）`。
+2. **⑥ 作者明细表与排序**：核对 ⑥ 列出全部作者（含第 11 名及以后），默认按提交数降序；验证重名不同邮箱时“作者”列附邮箱前缀消歧、悬停显示完整邮箱；依次点击 6 个列头排序（含“最近提交”列升序/降序下时间“未知”固定排在最后，三次点击恢复默认序）；在设置页切换时区或格式后确认“最近提交”同步更新。
+3. **T11 下钻与 ①“修改筛选”**：先在 P3 设定“近 30 天”和关键词（或“包含合并提交”），再切到 P4；分别点击 ③ 柱状图、⑤ 堆叠条形图、⑥ 明细表中的某位作者，确认均回到 P3 且只有作者条件替换为该作者、其余条件不变；确认“其他”在 ③ 与 ⑤ 上不可点击；再切回 P4 点击“修改筛选”，确认回到 P3 且光标聚焦在关键词输入框。
+4. **`lastActiveTab` 子页记忆**：停留在 P4 时分别执行（a）点“首页”后再打开该仓库、（b）下拉框切换到另一仓库再切回、（c）关闭窗口后重启程序再打开该仓库，确认均直接进入 P4；切回 P3 再返回首页/关窗后重开确认回到 P3；在空仓库停留在 P4 后重开确认直接进入 P4 空状态；在工作区切库失败或取消后确认原记录未被修改。
+
+
 
