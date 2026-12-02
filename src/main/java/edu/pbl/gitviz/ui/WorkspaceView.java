@@ -357,7 +357,12 @@ public final class WorkspaceView extends BorderPane {
         filterState.onlyAuthor(email);
     }
 
-    /** 状态栏（P3）：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */
+    /**
+     * 状态栏（P3）：提交总数、当前显示数、作者数与缓存状态（§2.2.2 ⑦）。
+     *
+     * <p>缓存状态由服务层给成一句话（"已从本地缓存加载（构建于 …）"），这里只管拼接：
+     * 界面不需要知道"命中""重建""写失败"分别是哪种情况。
+     */
     private void updateHistoryStatus() {
         statusHintTimer.stop();
         if (activeTab != ActiveTab.HISTORY || showingDetail) {
@@ -365,8 +370,15 @@ public final class WorkspaceView extends BorderPane {
         }
         int total = currentSession == null ? 0 : currentSession.commitCount();
         int authors = currentSession == null ? 0 : currentSession.authorCount();
-        statusSummaryLabel.setText("提交 " + total + " · 显示 " + historyView.visibleCountProperty().get()
-                + " · 作者 " + authors);
+        StringBuilder summary = new StringBuilder()
+                .append("提交 ").append(total)
+                .append(" · 显示 ").append(historyView.visibleCountProperty().get())
+                .append(" · 作者 ").append(authors);
+        String cacheText = currentSession == null ? "" : currentSession.cacheStatus().describe();
+        if (!cacheText.isEmpty()) {
+            summary.append(" · ").append(cacheText);
+        }
+        statusSummaryLabel.setText(summary.toString());
         shortcutsLabel.setText(HISTORY_SHORTCUTS);
     }
 

@@ -3,10 +3,14 @@ package edu.pbl.gitviz.persistence;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -33,10 +37,17 @@ public final class PersistenceExecutor implements AutoCloseable {
 
     /** 待写入的快照，按提交顺序保存；同一个文件的旧快照会被新快照替换。 */
     private final Map<Path, String> pending = new LinkedHashMap<>();
+    /** 待执行的任务，按提交顺序执行（例如流式写缓存 CSV，见 {@link #submitJob}）。 */
+    private final Deque<Job> jobs = new ArrayDeque<>();
     private final Object lock = new Object();
 
-    private boolean draining;
+    /** 写线程是否已收到 drain 调度且尚未退出循环（防重复投递）。 */
+    private boolean scheduled;
+    /** 写线程当前是否正在执行某一项工作体（工作结束后立即清零，早于通知 future 完成）。 */
+    private boolean busy;
     private boolean closed;
+    /** 退出时已放弃排队的工作：写线程此后不会再从队列里取任何东西。 */
+    private boolean aborted;
 
     public PersistenceExecutor() {
         this(new AtomicFileWriter(), failure -> { });
@@ -69,17 +80,43 @@ public final class PersistenceExecutor implements AutoCloseable {
                 throw new IllegalStateException("持久化线程已关闭，不能再写入: " + target);
             }
             pending.put(target, content);
-            if (!draining) {
-                draining = true;
+            if (!scheduled) {
+                scheduled = true;
                 worker.execute(this::drain);
             }
         }
     }
 
+    /**
+     * 排队执行一个任务，并在写线程上按提交顺序运行。
+     *
+     * <p>用于数据量大、不适合先在内存里拼成整份字符串再交给写线程的写入——分析缓存的两个 CSV
+     * 由写线程流式遍历不可变的提交列表写出（§3.6）。调用方可以等返回的 future 完成，
+     * 以此保证"缓存写完才写 repositories.json"的顺序（§2.3.2②）。
+     *
+     * @return 任务执行完成后完成；任务抛出异常时以该异常异常完成
+     * @throws IllegalStateException 已经 {@link #close}
+     */
+    public CompletableFuture<Void> submitJob(Runnable job) {
+        Objects.requireNonNull(job, "job");
+        CompletableFuture<Void> completion = new CompletableFuture<>();
+        synchronized (lock) {
+            if (closed) {
+                throw new IllegalStateException("持久化线程已关闭，不能再写入");
+            }
+            jobs.addLast(new Job(job, completion));
+            if (!scheduled) {
+                scheduled = true;
+                worker.execute(this::drain);
+            }
+        }
+        return completion;
+    }
+
     /** 是否还有排队的或正在进行的写入。 */
     public boolean isIdle() {
         synchronized (lock) {
-            return !draining && pending.isEmpty();
+            return !busy && pending.isEmpty() && jobs.isEmpty();
         }
     }
 
@@ -95,7 +132,7 @@ public final class PersistenceExecutor implements AutoCloseable {
     /** 与 {@link #awaitIdle} 相同，但用绝对截止时间，便于多段等待共享同一个总预算。 */
     private boolean awaitIdleUntil(long deadlineNanos) throws InterruptedException {
         synchronized (lock) {
-            while (draining || !pending.isEmpty()) {
+            while (busy || !pending.isEmpty() || !jobs.isEmpty()) {
                 long remainingNanos = deadlineNanos - System.nanoTime();
                 if (remainingNanos <= 0) {
                     return false;
@@ -132,45 +169,131 @@ public final class PersistenceExecutor implements AutoCloseable {
         long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
         if (remainingMillis <= 0) {
             // 已经用完预算：不再等，直接结束线程，写了一半的临时文件由下次启动清理
-            worker.shutdownNow();
+            abortQueuedAndShutdown();
             return;
         }
         try {
             if (!worker.awaitTermination(remainingMillis, TimeUnit.MILLISECONDS)) {
-                worker.shutdownNow();
+                abortQueuedAndShutdown();
             }
         } catch (InterruptedException e) {
-            worker.shutdownNow();
+            abortQueuedAndShutdown();
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * 放弃还没开始的工作，然后强停写线程。
+     *
+     * <p>顺序是关键：先在锁内清空队列并置位 {@code aborted}，再 {@code shutdownNow()}。反过来的话，
+     * 正在执行的任务一旦响应中断返回，{@code drain()} 会抢在清理之前进 {@link #takeNext()} 把本该作废的
+     * 任务取走、在已经置了中断标志的写线程上继续跑完，随后作废时队列已空，等 future 的调用方就永远
+     * 等不到结果（§3.6 ⑧、T25）。{@code aborted} 也让 {@code drain()} 不再取到任何新工作。
+     */
+    private void abortQueuedAndShutdown() {
+        Deque<Job> leftover;
+        synchronized (lock) {
+            aborted = true;
+            leftover = new ArrayDeque<>(jobs);
+            jobs.clear();
+            pending.clear();
+            busy = false;
+            scheduled = false;
+            lock.notifyAll();
+        }
+        worker.shutdownNow();
+        // 没有这一步，等待 submitJob 返回值的调用方（例如打开仓库的后台线程在等缓存写完）
+        // 会永远等下去——工作线程已经被关掉，再也没有人会去完成这些 future
+        for (Job job : leftover) {
+            job.completion().completeExceptionally(
+                    new CancellationException("持久化线程已关闭，排队中的写入被丢弃"));
         }
     }
 
     private void drain() {
         while (true) {
-            Map.Entry<Path, String> next = takeNext();
+            Work next = takeNext();
             if (next == null) {
                 return;
             }
-            try {
-                writer.write(next.getKey(), next.getValue());
-            } catch (IOException e) {
-                onFailure.accept(e);
+            if (next instanceof PendingSnapshot snapshot) {
+                try {
+                    writer.write(snapshot.target(), snapshot.content());
+                } catch (IOException e) {
+                    onFailure.accept(e);
+                } finally {
+                    finishWork();
+                }
+            } else if (next instanceof Job job) {
+                Throwable failure = null;
+                try {
+                    job.body().run();
+                } catch (RuntimeException | Error e) {
+                    // 任务自己的失败只报告给等待它的调用方，写线程继续处理后面的任务
+                    failure = e;
+                } finally {
+                    finishWork();
+                }
+                if (failure == null) {
+                    job.completion().complete(null);
+                } else {
+                    job.completion().completeExceptionally(failure);
+                }
             }
         }
     }
 
-    /** 取出下一个快照；没有时把线程状态标记为空闲并唤醒等待者。 */
-    private Map.Entry<Path, String> takeNext() {
+    /** 一项工作完成后先置空闲再唤醒等待方：done.join() 返回时 isIdle() 必须立即为 true。 */
+    private void finishWork() {
         synchronized (lock) {
-            Iterator<Map.Entry<Path, String>> iterator = pending.entrySet().iterator();
-            if (!iterator.hasNext()) {
-                draining = false;
+            busy = false;
+            if (pending.isEmpty() && jobs.isEmpty()) {
+                lock.notifyAll();
+            }
+        }
+    }
+
+    /**
+     * 取出下一个待办：字符串快照优先（它们都很小，排队等大文件不合适），任务按提交顺序执行；
+     * 两者都空时把线程状态标记为空闲并唤醒等待者。
+     */
+    private Work takeNext() {
+        synchronized (lock) {
+            if (aborted) {
+                // 已经放弃队列：正在执行的任务收尾后直接退出，不再碰剩下的工作
+                busy = false;
+                scheduled = false;
                 lock.notifyAll();
                 return null;
             }
-            Map.Entry<Path, String> next = iterator.next();
-            iterator.remove();
-            return next;
+            Iterator<Map.Entry<Path, String>> iterator = pending.entrySet().iterator();
+            if (iterator.hasNext()) {
+                Map.Entry<Path, String> next = iterator.next();
+                iterator.remove();
+                busy = true;
+                return new PendingSnapshot(next.getKey(), next.getValue());
+            }
+            Work job = jobs.pollFirst();
+            if (job == null) {
+                busy = false;
+                scheduled = false;
+                lock.notifyAll();
+                return null;
+            }
+            busy = true;
+            return job;
         }
+    }
+
+    /** 排队的一项工作：整文件字符串快照，或一个要按顺序执行的流式写入任务。 */
+    private sealed interface Work permits PendingSnapshot, Job {
+    }
+
+    /** 一次排队的整文件写入。 */
+    private record PendingSnapshot(Path target, String content) implements Work {
+    }
+
+    /** 一次排队的任务，以及等待它完成的调用方。 */
+    private record Job(Runnable body, CompletableFuture<Void> completion) implements Work {
     }
 }

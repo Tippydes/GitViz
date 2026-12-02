@@ -39,6 +39,8 @@ final class LoadingDialog {
     private final Runnable onCancel;
     private final List<Label> markers = new ArrayList<>();
     private final List<Label> texts = new ArrayList<>();
+    /** 每一步完成时的文字（含"检查缓存"的结论），打勾后继续显示。 */
+    private final String[] concluded = new String[LoadStep.values().length];
     /** 已经因为结束或取消而关闭：此后用户再操作（按 Esc、点 X）都不再重复处理。 */
     private boolean closing;
 
@@ -138,7 +140,7 @@ final class LoadingDialog {
         return box;
     }
 
-    /** 画步骤清单：这一步之前的都已完成，当前这一步用 Task 的说明文字（含实时数字）。 */
+    /** 画步骤清单：这一步之前的都已完成，当前这一步用 Task 的说明文字（含实时数字与结论）。 */
     private void render(LoadProgress progress) {
         for (LoadStep step : LoadStep.values()) {
             int index = step.ordinal();
@@ -153,7 +155,15 @@ final class LoadingDialog {
 
             if (active) {
                 String message = task.getMessage();
-                text.setText(message == null || message.isBlank() ? LoadTask.describe(progress) : message);
+                String shown = message == null || message.isBlank() ? LoadTask.describe(progress) : message;
+                text.setText(shown);
+                // 记住完成时的文字：检查缓存的结论（命中 / 需要重建）要留在这行里，
+                // 否则这一步打勾之后文字又变回"检查缓存"，用户就看不到结论了（§2.2.6(a)）
+                concluded[index] = shown;
+            } else if (done) {
+                // 对话框 300 毫秒后才创建：这一步可能早就完成了，而 Task 的 message 已经换成了下一步。
+                // 结论从 LoadTask 按步骤留下的记录里取，不能只看本实例的 concluded
+                text.setText(completedText(step, concluded[index], task.detailOf(step)));
             } else {
                 text.setText(LoadTask.label(step));
             }
@@ -162,6 +172,23 @@ final class LoadingDialog {
                 text.getStyleClass().add("loading-step-active");
             }
         }
+    }
+
+    /**
+     * 已完成的步骤该显示什么文字。
+     *
+     * <p>优先用 {@link LoadTask} 按步骤留下的最新结论：本实例的 {@code concluded} 只记着"那一步当时
+     * 显示过的字"，可能已经过时——命中缓存之后再发现 CSV 损坏，结论会从"缓存命中"变成
+     * "缓存损坏，重新读取"，用户看到的必须是后者（§2.2.6(a)、#13 AC）。
+     *
+     * <p>没有结论的步骤（如"读取提交"只有计数）退回本实例记住的最后一次文字，这样打勾之后仍保留
+     * 最终数字；两者都没有时显示步骤名。
+     */
+    static String completedText(LoadStep step, String concluded, String detail) {
+        if (detail != null) {
+            return detail;
+        }
+        return concluded != null ? concluded : LoadTask.label(step);
     }
 
     /** 用户点了"取消"、按了 Esc 或关掉窗口：先让调用方终止后台任务，再关闭。 */
