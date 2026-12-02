@@ -90,3 +90,19 @@
 ### 测试与手工检查
 - 编译与 `BookmarkEditorStateTest`、`BookmarkServiceTest` 共 8 例通过。
 - 手工检查将在页面入口接通后统一执行：新建/编辑标题、Enter 添加与 × 删除、建议点击、2001 字禁用保存、改后取消确认、删除确认、只读保持打开。
+
+---
+
+## 小任务 6：页面入口、Ctrl+D 与 ★ 即时刷新
+
+### 完成内容
+1. **应用接线**：`AppContext` 启动时创建一次 `BookmarkService`，`MainWindow` 将它传给 `WorkspaceView`。
+2. **四处入口**：P3 摘要区“编辑笔记”、P3 列表右键“加入书签”、P5 导航“编辑笔记”、全局 Ctrl+D。
+3. **上下文分发**：Ctrl+D 在 P3 编辑当前选中提交，在 P5 编辑当前查看提交；统计页忽略；无选中提交时状态栏提示先选择。
+4. **★ 刷新**：P7 保存或删除成功后，工作区立即重新读取当前仓库书签哈希并刷新 P3 表格；提交说明为空时显示“★ （无提交说明）”。
+5. **自动新建/编辑**：所有入口都调用 `BookmarkService.draftFor`，已有书签时进入编辑模式，否则进入新建模式。
+
+### 测试
+- 新增 `HistoryViewTest`：1 例，验证 ★ 前缀与空提交说明组合。
+- `HistoryViewTest`、`BookmarkEditorStateTest`、`BookmarkServiceTest` 共 9 例通过。
+- 页面入口、右键菜单、Ctrl+D、P5 按钮和 ★ 实际重绘列入统一手工走查。
