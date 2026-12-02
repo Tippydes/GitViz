@@ -53,6 +53,11 @@ public final class DataDirectory {
         return root.resolve("repositories.json");
     }
 
+    /** 应用设置 {@code settings.json}（§3.4.2）。 */
+    public Path settingsFile() {
+        return root.resolve("settings.json");
+    }
+
     /** 单实例锁文件 {@code app.lock}（§3.2 表 7）。 */
     public Path lockFile() {
         return root.resolve("app.lock");

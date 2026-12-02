@@ -32,12 +32,48 @@
     -fx-focus-color: -gv-accent;
 }
 
+/* ---------- 深色主题（设置中的"深色"或"跟随系统"） ---------- */
+
+.root.dark {
+    -gv-text: #e6edf3;
+    -gv-muted: #9198a1;
+    -gv-gutter-text: #7d8590;
+    -gv-border: #30363d;
+    -gv-surface: #0d1117;
+    -gv-card: #161b22;
+    -gv-accent: #58a6ff;
+    -gv-info: #79c0ff;
+    -gv-info-bg: #0c2d6b;
+    -gv-info-border: #1f6feb;
+    -gv-addition: #3fb950;
+    -gv-add-bg: #12261e;
+    -gv-add-border: #238636;
+    -gv-add-gutter-bg: #1b4721;
+    -gv-deletion: #f85149;
+    -gv-del-bg: #25171c;
+    -gv-del-border: #6e2b28;
+    -gv-del-gutter-bg: #4c1f24;
+    -gv-warning: #d29922;
+    -gv-warning-bg: #2b2112;
+    -gv-warning-border: #9e6a03;
+    -gv-nav-selected: #58a6ff;
+    -gv-neutral: #6e7681;
+    -gv-on-accent: #0d1117;
+
+    -fx-base: #21262d;
+    -fx-background: #0d1117;
+    -fx-control-inner-background: #161b22;
+    -fx-text-background-color: -gv-text;
+    -fx-accent: -gv-accent;
+    -fx-focus-color: -gv-accent;
+}
+
 .muted {
     -fx-text-fill: -gv-muted;
 }
 
 .section-title {
-    -fx-font-size: 16px;
+    -fx-font-size: 1.143em;
     -fx-font-weight: bold;
 }
 
@@ -49,7 +85,7 @@
 }
 
 .welcome-title {
-    -fx-font-size: 26px;
+    -fx-font-size: 1.857em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
@@ -74,7 +110,7 @@
 .git-pill {
     -fx-padding: 4 10;
     -fx-background-radius: 12;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: white;
 }
 
@@ -111,7 +147,7 @@
 }
 
 .drop-zone-title {
-    -fx-font-size: 15px;
+    -fx-font-size: 1.071em;
 }
 
 .drop-zone-hint {
@@ -153,15 +189,15 @@
 }
 
 .recent-path {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .recent-meta {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .recent-count {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .welcome-footer {
@@ -223,7 +259,7 @@
 
 .status-bar .label {
     -fx-text-fill: -gv-muted;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .status-bar .status-warning {
@@ -236,13 +272,13 @@
 
 .status-link {
     -fx-padding: 0;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-accent;
 }
 
 .status-dismiss {
     -fx-padding: 0 5;
-    -fx-font-size: 11px;
+    -fx-font-size: 0.786em;
     -fx-background-color: transparent;
     -fx-text-fill: -gv-muted;
     -fx-cursor: hand;
@@ -277,12 +313,12 @@
 }
 
 .notice-detail {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
 .notice-dismiss {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-padding: 3 10;
 }
 
@@ -319,7 +355,7 @@
 /* ---------- P3 视图切换、摘要区与时间线（§2.2.2 ④⑤⑥） ---------- */
 
 .view-switch .view-toggle {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-padding: 3 10;
     -fx-background-color: transparent;
     -fx-border-color: -gv-border;
@@ -377,17 +413,17 @@
 }
 
 .summary-subject {
-    -fx-font-size: 15px;
+    -fx-font-size: 1.071em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
 
 .summary-meta .label {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .summary-hash {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-min-width: 80;
 }
 
@@ -399,7 +435,7 @@
 
 .summary-body {
     -fx-text-fill: -gv-text;
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
 }
 
 .summary-stats {
@@ -407,7 +443,7 @@
 }
 
 .summary-view-diff {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .timeline-view {
@@ -436,7 +472,7 @@
 }
 
 .timeline-list .list-cell.timeline-date-cell {
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
     -fx-padding: 10 8 4 8;
@@ -482,7 +518,7 @@
 
 .timeline-hash {
     -fx-text-fill: -gv-muted;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .timeline-subject {
@@ -492,7 +528,7 @@
 .timeline-author,
 .timeline-stats {
     -fx-text-fill: -gv-muted;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 /* ---------- P2 加载进度、P9 消息提示 ---------- */
@@ -507,7 +543,7 @@
 
 .loading-path {
     -fx-font-family: "Monospaced";
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
@@ -515,7 +551,7 @@
 .loading-step-marker {
     -fx-min-width: 16;
     -fx-alignment: center;
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
 }
 
 /* 已完成 / 进行中 / 未开始：只换颜色，步骤行不会跟着跳动 */
@@ -547,7 +583,7 @@
 
 .technical-details {
     -fx-font-family: "Monospaced";
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .message-dialog {
@@ -564,7 +600,7 @@
     -fx-alignment: center;
     -fx-text-fill: white;
     -fx-font-weight: bold;
-    -fx-font-size: 16px;
+    -fx-font-size: 1.143em;
 }
 
 .dialog-icon-error {
@@ -577,12 +613,12 @@
 
 .dialog-path {
     -fx-font-family: "Monospaced";
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
 .empty-state-title {
-    -fx-font-size: 16px;
+    -fx-font-size: 1.143em;
     -fx-font-weight: bold;
 }
 
@@ -617,13 +653,13 @@
 }
 
 .commit-detail-subject {
-    -fx-font-size: 16px;
+    -fx-font-size: 1.143em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
 
 .commit-detail-meta .label {
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
 }
 
 .merge-badge {
@@ -631,11 +667,11 @@
     -fx-text-fill: -gv-accent;
     -fx-background-radius: 4;
     -fx-padding: 1 6;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .copy-hash-button {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.786em;
     -fx-padding: 2 8;
 }
 
@@ -703,7 +739,7 @@
 }
 
 .change-badge {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.786em;
     -fx-font-weight: bold;
     -fx-background-radius: 4;
     -fx-border-radius: 4;
@@ -735,7 +771,7 @@
 }
 
 .binary-badge {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.786em;
     -fx-text-fill: -gv-muted;
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
@@ -745,12 +781,12 @@
 }
 
 .file-legend {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
 .diff-path-label {
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
     -fx-text-fill: -gv-text;
 }
 
@@ -763,7 +799,7 @@
 }
 
 .merge-diff-notice .label {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-info;
 }
 
@@ -790,13 +826,13 @@
 }
 
 .diff-gutter {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-gutter-text;
     -fx-padding: 0 6 0 4;
 }
 
 .diff-code-text {
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
     -fx-text-fill: -gv-text;
 }
 
@@ -837,7 +873,7 @@
 /* ---------- P5 差异选项、编码提示与大差异折叠 ---------- */
 
 .diff-option {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
@@ -846,12 +882,12 @@
 }
 
 .diff-option-label {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
 .diff-context-combo {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-pref-width: 68px;
 }
 
@@ -864,12 +900,12 @@
 }
 
 .diff-encoding-notice .label {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-warning;
 }
 
 .diff-fold-link {
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
 }
 
 .diff-lines-list .list-cell:filled:selected {
@@ -892,7 +928,7 @@
 .filter-bar .check-box,
 .filter-bar .text-field,
 .filter-bar .button {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 /* 手输的日期无法解析时标红：保留原值，不悄悄清空范围（FilterBar.DateConverter） */
@@ -915,14 +951,14 @@
 }
 
 .recent-relocate {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.786em;
     -fx-padding: 2 8;
 }
 
 /* 重命名输入框下方的校验说明 */
 .dialog-error {
     -fx-text-fill: -gv-deletion;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 /* ---------- P4 贡献统计（§2.2.3） ---------- */
@@ -960,17 +996,17 @@
     -fx-background-radius: 4;
     -fx-padding: 2 8;
     -fx-font-weight: bold;
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-text;
 }
 
 .stats-scope-text {
     -fx-text-fill: -gv-text;
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
 }
 
 .stats-scope-hint {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-overview-card {
@@ -978,11 +1014,11 @@
 }
 
 .stats-card-title {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-card-value {
-    -fx-font-size: 22px;
+    -fx-font-size: 1.571em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
@@ -996,11 +1032,11 @@
 }
 
 .stats-card-sub {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-chart-subtitle {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-granularity-bar {
@@ -1008,7 +1044,7 @@
 }
 
 .stats-granularity-button {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-padding: 3 10;
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
@@ -1050,7 +1086,7 @@
 }
 
 .stats-bar-value {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.786em;
     -fx-text-fill: -gv-muted;
 }
 
@@ -1075,11 +1111,11 @@
 }
 
 .stats-disclaimer {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-help-button {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-padding: 3 10;
 }
 
@@ -1102,7 +1138,7 @@
 }
 
 .stats-legend-label {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-stacked-scroll {
@@ -1130,7 +1166,7 @@
 }
 
 .stats-stacked-author {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-text;
 }
 
@@ -1155,7 +1191,7 @@
 }
 
 .stats-stacked-total {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-author-table {
@@ -1165,11 +1201,11 @@
 }
 
 .stats-author-table .column-header .label {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .stats-author-table .table-cell {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-alignment: center-left;
 }
 
@@ -1183,7 +1219,7 @@
 }
 
 .stats-edit-filters {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-padding: 3 10;
 }
 
@@ -1195,4 +1231,25 @@
 
 .stats-author-table .table-row-cell:filled:hover {
     -fx-background-color: -gv-surface;
+}
+
+/* ---------- P8 设置对话框（#18） ---------- */
+
+.pill-clickable {
+    -fx-cursor: hand;
+}
+
+.form-hint {
+    -fx-text-fill: -gv-muted;
+    -fx-font-size: 0.857em;
+}
+
+.form-hint-error {
+    -fx-text-fill: -gv-deletion;
+}
+
+.invalid-field {
+    -fx-border-color: -gv-deletion;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 3;
 }

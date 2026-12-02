@@ -1,7 +1,10 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.PersistenceNotice;
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.model.Theme;
+import edu.pbl.gitviz.model.WindowState;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.ErrorType;
@@ -23,6 +26,7 @@ import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.StackPane;
 import javafx.stage.DirectoryChooser;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 import java.io.File;
@@ -53,6 +57,8 @@ public final class MainWindow {
     private final Stage stage;
     private final AppContext context;
     private final StackPane content = new StackPane();
+    /** 场景根节点：主题样式类与界面字号都加在它上面（{@link Appearance}）。 */
+    private final StackPane root = new StackPane();
     /**
      * 加载期间盖在内容上的透明层：P2 要 300 毫秒后才出现，这之前主窗口也不能接受操作（§2.1），
      * 否则用户能在 P2 弹出前用 Ctrl+O 打开目录选择器、或拨动工作区的仓库下拉框。
@@ -68,18 +74,23 @@ public final class MainWindow {
     private RepositorySession session;
     private LoadingDialog loadingDialog;
     private LoadAttempt inFlight;
-    /** 上次浏览的目录，作为目录选择器的初始位置；持久化到 settings 是 #18 的事。 */
+    /** 上次浏览的目录，作为目录选择器的初始位置；退出时写入 settings.json 的 lastBrowseDir。 */
     private Path lastBrowsedDirectory;
+    /** 系统深色模式只在需要时检测一次（"跟随系统"）。 */
+    private boolean systemDarkRequested;
 
     public MainWindow(Stage stage, AppContext context) {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.context = Objects.requireNonNull(context, "context");
+        this.lastBrowsedDirectory = savedBrowseDirectory();
         this.welcomeView = new WelcomeView(this::openRepository, this::chooseFolder, recentActions(),
                 context.persistence().dataDirectory(), this::openDataDirectory,
-                context.registry()::recentRepositories);
+                filter -> context.registry().recentRepositories(context.settings().maxRecentRepos(), filter),
+                this::openGeneralSettings, this::openGitSettings);
         this.workspaceView = new WorkspaceView(
                 context.timeDisplayProperty(), context.diffService(), context.backgroundExecutor(),
-                this::goHome, this::refresh, this::switchRepository, this::openOther);
+                this::goHome, this::refresh, this::switchRepository, this::openOther,
+                this::openGeneralSettings);
         this.noticeBoard = new PersistenceNoticeBoard(java.util.List.of());
         this.noticeListener = notice -> Platform.runLater(() -> addPersistenceNotice(notice));
         // 先注册监听再读取启动期通知，避免两条路径之间错失运行期通知（PersistenceNoticeBoard 自带去重）
@@ -97,8 +108,12 @@ public final class MainWindow {
         inputBlocker.setVisible(false);
         inputBlocker.addEventFilter(MouseEvent.ANY, Event::consume);
 
-        StackPane root = new StackPane(content, inputBlocker);
+        root.getChildren().addAll(content, inputBlocker);
         Scene scene = new Scene(root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
+        Appearance.update(context.settings().theme(), context.settings().uiFontSize());
+        Appearance.apply(root);
+        context.settingsProperty().addListener((observable, previous, current) ->
+                onSettingsChanged(previous, current));
         // 键盘过滤器挂在 Scene 而不是 root：场景级快捷键（Ctrl+1、Esc、Alt+↑/↓）由 Scene 处理，
         // 焦点为空时事件可能不经过 root，挂在这里才能连同 accelerators 一起拦住
         scene.addEventFilter(KeyEvent.ANY, event -> {
@@ -121,6 +136,8 @@ public final class MainWindow {
         });
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN),
                 this::chooseFolder);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN),
+                this::openGeneralSettings);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN),
                 this::focusFilter);
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.ESCAPE), () -> {
@@ -142,14 +159,17 @@ public final class MainWindow {
         stage.setScene(scene);
         stage.setMinWidth(MIN_WIDTH);
         stage.setMinHeight(MIN_HEIGHT);
+        restoreWindowState();
         stage.setOnHidden(event -> {
             context.persistence().removeNoticeListener(noticeListener);
             abortLoading();
             saveCurrentActiveTab();
+            saveWindowState();
             workspaceView.clear();
         });
         showWelcome();
         detectGitEnvironment();
+        ensureSystemDarkModeDetected();
     }
 
     /** T01：启动时获取单实例锁失败，提示“程序已在运行”后退出。 */
@@ -483,6 +503,118 @@ public final class MainWindow {
         showWelcome();
     }
 
+    /** 设置入口（T18）：任意页面都能打开，默认停在"常规"分组。 */
+    private void openGeneralSettings() {
+        openSettings(SettingsDialog.Section.GENERAL);
+    }
+
+    /** P1 的 Git 胶囊、P9 的"打开设置"直接进入"Git 环境"分组（§2.2.1 ①、§2.2.6 表 3）。 */
+    private void openGitSettings() {
+        openSettings(SettingsDialog.Section.GIT);
+    }
+
+    /**
+     * 打开 P8（T18 → T19）。对话框只改副本；点"保存"后由 {@link #onSettingsChanged} 负责写盘与刷新。
+     * 加载期间不打开第二个模态窗口（§2.1），与目录选择器保持一致。
+     */
+    private void openSettings(SettingsDialog.Section section) {
+        if (inFlight != null) {
+            return;
+        }
+        SettingsDialog.show(stage, context.settings(), section, context.backgroundExecutor())
+                .ifPresent(context::applySettings);
+    }
+
+    /**
+     * 设置保存后立即生效（T19）：主题与字号重绘，最近仓库数影响 P1 列表与工作区下拉框，
+     * git 路径变化后重新检测并更新胶囊。
+     */
+    private void onSettingsChanged(AppSettings previous, AppSettings current) {
+        Appearance.update(current.theme(), current.uiFontSize());
+        Appearance.apply(root);
+        welcomeView.refreshRecent();
+        if (session != null) {
+            workspaceView.setRecent(context.registry().recentRepositories(current.maxRecentRepos()),
+                    session.record().repoId());
+        }
+        if (!Objects.equals(previous == null ? null : previous.gitExecutable(), current.gitExecutable())) {
+            detectGitEnvironment();
+        }
+        ensureSystemDarkModeDetected();
+    }
+
+    /** 启动时按 settings.json 恢复窗口位置、尺寸、最大化与 P3 分隔比例（§3.6 ⑧）。 */
+    private void restoreWindowState() {
+        WindowState state = context.settings().window();
+        stage.setWidth(state.width());
+        stage.setHeight(state.height());
+        if (state.hasPosition() && isVisibleOnSomeScreen(state)) {
+            stage.setX(state.x());
+            stage.setY(state.y());
+        }
+        stage.setMaximized(state.maximized());
+        workspaceView.setHistorySplit(state.historySplit());
+    }
+
+    /** 坐标可能来自已经拔掉的外接显示器：不在任何屏幕内时保持居中（表 10）。 */
+    private static boolean isVisibleOnSomeScreen(WindowState state) {
+        return !Screen.getScreensForRectangle(state.x(), state.y(), state.width(), state.height()).isEmpty();
+    }
+
+    /** 退出时写窗口状态与上次浏览目录（§3.6 ⑧、T25）。只在关闭时调用一次。 */
+    private void saveWindowState() {
+        double x = stage.getX();
+        double y = stage.getY();
+        int width = clamp((int) Math.round(stage.getWidth()), WindowState.MIN_WIDTH, WindowState.MAX_WIDTH);
+        int height = clamp((int) Math.round(stage.getHeight()), WindowState.MIN_HEIGHT, WindowState.MAX_HEIGHT);
+        double split = workspaceView.historySplit();
+        Double savedX = Double.isFinite(x) ? x : null;
+        Double savedY = Double.isFinite(y) ? y : null;
+        WindowState state = new WindowState(savedX, savedY, width, height, stage.isMaximized(), split);
+        context.persistSettings(context.settings()
+                .withWindow(state)
+                .withLastBrowseDir(lastBrowsedDirectory == null ? null : lastBrowsedDirectory.toString()));
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    /** settings.json 里的 lastBrowseDir；文件被手工改坏时按未设置处理。 */
+    private Path savedBrowseDirectory() {
+        String text = context.settings().lastBrowseDir();
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return Path.of(text);
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /**
+     * "跟随系统"需要读操作系统的深色模式偏好，读注册表 / defaults 会启动子进程：
+     * 只在主题为 SYSTEM 且还没检测过时放到后台做一次，结果回来后重绘。
+     */
+    private void ensureSystemDarkModeDetected() {
+        if (systemDarkRequested || context.settings().theme() != Theme.SYSTEM) {
+            return;
+        }
+        systemDarkRequested = true;
+        Task<Boolean> task = new Task<>() {
+            @Override
+            protected Boolean call() {
+                return edu.pbl.gitviz.common.Platform.prefersDarkTheme().orElse(false);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            Appearance.setSystemDark(task.getValue());
+            Appearance.apply(root);
+        });
+        context.runInBackground(task);
+    }
+
     /** P1 底部数据目录或恢复提示：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */
     void openDataDirectory() {
         Path directory = context.persistence().dataDirectory();
@@ -627,8 +759,9 @@ public final class MainWindow {
                     load(retryPath, countsAsOpen);
                 }
             }
+            case OPEN_SETTINGS -> openGitSettings();
             default -> {
-                // 关闭，以及尚未接上的"打开设置"（#18）：什么都不做
+                // 关闭：什么都不做
             }
         }
     }
@@ -724,7 +857,8 @@ public final class MainWindow {
         session = newSession;
         // 下次打开目录选择器时从这里开始：仓库根目录比用户输入的那一层更有用
         lastBrowsedDirectory = newSession.repoRoot();
-        workspaceView.setSession(newSession, context.registry().recentRepositories(), resetFilters);
+        workspaceView.setSession(newSession,
+                context.registry().recentRepositories(context.settings().maxRecentRepos()), resetFilters);
         content.getChildren().setAll(workspaceView);
         String name = newSession.hasCommits() ? newSession.displayName() : newSession.displayName() + "（空仓库）";
         stage.setTitle(BASE_TITLE + " — " + name);

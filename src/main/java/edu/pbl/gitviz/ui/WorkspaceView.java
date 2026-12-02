@@ -100,7 +100,8 @@ public final class WorkspaceView extends BorderPane {
                          Runnable onHome,
                          Runnable onRefresh,
                          Consumer<Path> onSwitchRepo,
-                         Runnable onOpenOther) {
+                         Runnable onOpenOther,
+                         Runnable onOpenSettings) {
         Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
@@ -122,7 +123,7 @@ public final class WorkspaceView extends BorderPane {
                 diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
 
         contentHost.getChildren().addAll(historyView, statsView, commitDetailView);
-        setTop(createToolbar(onHome, onRefresh));
+        setTop(createToolbar(onHome, onRefresh, Objects.requireNonNull(onOpenSettings, "onOpenSettings")));
         setLeft(createNavigation());
         setCenter(contentHost);
         setBottom(createStatusBar());
@@ -211,6 +212,16 @@ public final class WorkspaceView extends BorderPane {
         updatingSelector = true;
         selectCurrent();
         updatingSelector = false;
+    }
+
+    /** P3 列表与摘要的分隔比例；退出时写入 settings.json（§3.6 ⑧）。 */
+    public double historySplit() {
+        return historyView.historySplit();
+    }
+
+    /** 启动时恢复上次的分隔比例（0.3～0.8，超出范围的值已被持久化层回退）。 */
+    public void setHistorySplit(double split) {
+        historyView.setHistorySplit(split);
     }
 
     /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
@@ -442,7 +453,7 @@ public final class WorkspaceView extends BorderPane {
         repoSelector.getSelectionModel().select(index);
     }
 
-    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh) {
+    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh, Runnable onOpenSettings) {
         Button homeButton = new Button("⌂ 首页");
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
@@ -488,7 +499,11 @@ public final class WorkspaceView extends BorderPane {
         refreshButton.setTooltip(new Tooltip("重新读取提交历史（F5）"));
         refreshButton.setOnAction(event -> onRefresh.run());
 
-        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton);
+        Button settingsButton = new Button("设置");
+        settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
+        settingsButton.setOnAction(event -> onOpenSettings.run());
+
+        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton, settingsButton);
         toolbar.getStyleClass().add("workspace-toolbar");
         return toolbar;
     }

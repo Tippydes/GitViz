@@ -70,7 +70,16 @@ public final class RepositoryRegistry implements AutoCloseable {
      * @see #recentRepositories(String)
      */
     public List<RepositoryRecord> recentRepositories() {
-        return recentRepositories("").visible();
+        return recentRepositories(RecentRepos.DEFAULT_MAX_RECENT);
+    }
+
+    /**
+     * 同 {@link #recentRepositories()}，但使用设置中的最近仓库数上限（§3.4.2 的 {@code maxRecentRepos}）。
+     *
+     * @param maxRecent 未置顶记录的上限，1～30
+     */
+    public List<RepositoryRecord> recentRepositories(int maxRecent) {
+        return recentRepositories(maxRecent, "").visible();
     }
 
     /**
@@ -82,7 +91,17 @@ public final class RepositoryRegistry implements AutoCloseable {
      * @param filter 名称或路径的过滤文字，空串表示不过滤
      */
     public RecentRepos.Listing recentRepositories(String filter) {
-        return RecentRepos.visible(store.records(), RecentRepos.DEFAULT_MAX_RECENT, filter);
+        return recentRepositories(RecentRepos.DEFAULT_MAX_RECENT, filter);
+    }
+
+    /**
+     * 按设置中的上限与过滤词计算最近仓库列表。
+     *
+     * @param maxRecent 未置顶记录的上限，1～30
+     * @param filter    名称或路径的过滤文字，空串表示不过滤
+     */
+    public RecentRepos.Listing recentRepositories(int maxRecent, String filter) {
+        return RecentRepos.visible(store.records(), maxRecent, filter);
     }
 
     /** 两个路径是否指向同一个仓库：经子目录、符号链接或大小写差异都能识别。 */

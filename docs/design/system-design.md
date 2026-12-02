@@ -584,6 +584,8 @@ settings.json 保存全局设置，对应 AppSettings（表 9）和其中嵌套�
 | `lastBrowseDir` | 上次浏览的目录 | String | 否 | 长度 ≤ 1024；目录不存在时回退到用户主目录 |
 | `window` | 窗口状态 | WindowState | 是 | 嵌套对象，见表 10；缺失时使用默认值 |
 
+`dateTimePattern` 只接受以下预设值（设置页的下拉框与它们一一对应）：`yyyy-MM-dd HH:mm`（默认）、`yyyy-MM-dd HH:mm:ss`、`yyyy/MM/dd HH:mm`、`MM-dd HH:mm`、`yyyy年M月d日 HH:mm`。`theme` 的 `SYSTEM` 表示跟随操作系统；读不到系统偏好时按浅色处理。
+
 **表 10　WindowState 字段设计**
 
 | 字段名 | 含义 | 数据类型 | 是否必填 | 约束说明 |

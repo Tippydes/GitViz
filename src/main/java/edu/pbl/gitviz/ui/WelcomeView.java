@@ -43,6 +43,8 @@ public final class WelcomeView extends BorderPane {
     private final Tooltip gitTooltip = new Tooltip();
     private final VBox noticeBox = new VBox(8);
     private final RecentReposView recentRepos;
+    private final Runnable onOpenSettings;
+    private final Runnable onOpenGitSettings;
 
     /**
      * @param onOpen              打开仓库（三种方式共用）
@@ -51,14 +53,19 @@ public final class WelcomeView extends BorderPane {
      * @param dataDirectory       数据目录，显示在页面底部
      * @param onOpenDataDirectory 点击数据目录时执行（由调用方放到后台线程）
      * @param recentListing       按过滤词取最近仓库列表；规则由服务层计算
+     * @param onOpenSettings      打开 P8 的"常规"分组（"设置"按钮与 Ctrl+,）
+     * @param onOpenGitSettings   打开 P8 的"Git 环境"分组（状态胶囊点击，§2.2.1 ①）
      */
     public WelcomeView(Consumer<String> onOpen, Runnable onChooseFolder,
                        RecentRepoActions recentActions, Path dataDirectory,
-                       Runnable onOpenDataDirectory, Function<String, RecentRepos.Listing> recentListing) {
+                       Runnable onOpenDataDirectory, Function<String, RecentRepos.Listing> recentListing,
+                       Runnable onOpenSettings, Runnable onOpenGitSettings) {
         Objects.requireNonNull(onOpen, "onOpen");
         Objects.requireNonNull(onChooseFolder, "onChooseFolder");
         Objects.requireNonNull(dataDirectory, "dataDirectory");
         Objects.requireNonNull(onOpenDataDirectory, "onOpenDataDirectory");
+        this.onOpenSettings = Objects.requireNonNull(onOpenSettings, "onOpenSettings");
+        this.onOpenGitSettings = Objects.requireNonNull(onOpenGitSettings, "onOpenGitSettings");
         getStyleClass().add("welcome-view");
         this.recentRepos = new RecentReposView(Objects.requireNonNull(recentActions, "recentActions"), recentListing);
 
@@ -149,12 +156,12 @@ public final class WelcomeView extends BorderPane {
 
     /** 状态胶囊：检测中（灰）。 */
     public void setGitChecking() {
-        setPill("正在检测 Git…", "pill-checking", null);
+        setPill("正在检测 Git…", "pill-checking", null, false);
     }
 
     /** 状态胶囊：已就绪（绿，附版本号）。 */
     public void setGitReady(GitVersion version) {
-        setPill("Git " + version + " 已就绪", "pill-ready", "Git 可以正常使用。");
+        setPill("Git " + version + " 已就绪", "pill-ready", "Git 可以正常使用。", false);
     }
 
     /** 状态胶囊：未检测到 Git（红）。 */
@@ -163,7 +170,7 @@ public final class WelcomeView extends BorderPane {
                 "读取提交历史需要 Git。\n"
                         + "请从 https://git-scm.com/downloads 下载并安装 Git，"
                         + "安装时保持默认的“将 Git 加入 PATH”选项，然后重新打开本程序。\n"
-                        + "检测会随下一次打开仓库重新进行。");
+                        + "也可以点击这里，在设置中指定 git 的位置。", true);
     }
 
     /** 状态胶囊：版本过低（橙）。 */
@@ -171,7 +178,7 @@ public final class WelcomeView extends BorderPane {
         setPill("Git " + version + " 版本过低（需要 2.31）", "pill-too-old",
                 "当前 Git 版本是 " + version + "，程序需要 2.31 或更高版本。\n"
                         + "旧版本缺少读取合并提交所需的选项，读出的历史会不完整。\n"
-                        + "请从 https://git-scm.com/downloads 升级 Git。");
+                        + "请从 https://git-scm.com/downloads 升级 Git，或点击这里在设置中指定另一个 git。", true);
     }
 
     private Pane createHeader() {
@@ -188,7 +195,11 @@ public final class WelcomeView extends BorderPane {
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox header = new HBox(16, new VBox(6, title, subtitle), spacer, gitPill);
+        Button settingsButton = new Button("设置");
+        settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
+        settingsButton.setOnAction(event -> onOpenSettings.run());
+
+        HBox header = new HBox(16, new VBox(6, title, subtitle), spacer, settingsButton, gitPill);
         header.setAlignment(Pos.CENTER_LEFT);
         return header;
     }
@@ -308,12 +319,20 @@ public final class WelcomeView extends BorderPane {
         dropHint.setManaged(visible);
     }
 
-    private void setPill(String text, String stateStyleClass, String tooltip) {
+    private void setPill(String text, String stateStyleClass, String tooltip, boolean clickable) {
         gitPill.setText(text);
         gitPill.getStyleClass().removeAll("pill-checking", "pill-ready", "pill-missing", "pill-too-old");
         gitPill.getStyleClass().add(stateStyleClass);
         gitTooltip.setText(tooltip == null ? "" : tooltip);
         gitPill.setTooltip(tooltip == null ? null : gitTooltip);
+        // 红色 / 橙色胶囊可以点击，直接打开设置的"Git 环境"分组（§2.2.1 ①）
+        gitPill.getStyleClass().remove("pill-clickable");
+        if (clickable) {
+            gitPill.getStyleClass().add("pill-clickable");
+            gitPill.setOnMouseClicked(event -> onOpenGitSettings.run());
+        } else {
+            gitPill.setOnMouseClicked(null);
+        }
     }
 
     /** 底部：程序版本与数据目录位置（§2.2.1 ⑤）。 */
