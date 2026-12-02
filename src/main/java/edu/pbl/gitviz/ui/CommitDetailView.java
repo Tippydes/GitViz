@@ -11,7 +11,6 @@ import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FileChangeFormat;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.TimeDisplay;
-import edu.pbl.gitviz.service.git.GitException;
 import javafx.animation.PauseTransition;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
@@ -27,9 +26,6 @@ import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.SelectionMode;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
-import javafx.scene.control.Tooltip;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
@@ -215,11 +211,11 @@ public final class CommitDetailView extends VBox {
     }
 
     private HBox createNavBar() {
-        backButton.setTooltip(tooltip("返回提交列表（Esc）"));
+        backButton.setTooltip(UiSupport.tooltip("返回提交列表（Esc）"));
         backButton.setOnAction(e -> onBack.run());
 
         historyBreadcrumb.getStyleClass().add("breadcrumb-link");
-        historyBreadcrumb.setTooltip(tooltip("返回提交列表（Esc）"));
+        historyBreadcrumb.setTooltip(UiSupport.tooltip("返回提交列表（Esc）"));
         historyBreadcrumb.setOnAction(e -> onBack.run());
 
         Label separator = new Label("›");
@@ -228,14 +224,14 @@ public final class CommitDetailView extends VBox {
         breadcrumbHash.getStyleClass().addAll("mono", "muted");
         positionLabel.getStyleClass().add("muted");
 
-        returnToSnapshotButton.setTooltip(tooltip("回到进入父提交链接前正在查看的那条提交"));
+        returnToSnapshotButton.setTooltip(UiSupport.tooltip("回到进入父提交链接前正在查看的那条提交"));
         returnToSnapshotButton.setOnAction(e -> returnToSnapshot());
         setShown(returnToSnapshotButton, false);
 
-        previousButton.setTooltip(tooltip("上一条提交（Alt+↑）"));
+        previousButton.setTooltip(UiSupport.tooltip("上一条提交（Alt+↑）"));
         previousButton.setOnAction(e -> goPrevious());
 
-        nextButton.setTooltip(tooltip("下一条提交（Alt+↓）"));
+        nextButton.setTooltip(UiSupport.tooltip("下一条提交（Alt+↓）"));
         nextButton.setOnAction(e -> goNext());
 
         Pane spacer = new Pane();
@@ -277,7 +273,7 @@ public final class CommitDetailView extends VBox {
     private VBox createFilesPane() {
         fileCountLabel.getStyleClass().add("section-subtitle");
         fileFilterField.setPromptText("过滤文件...");
-        fileFilterField.setTooltip(tooltip("按文件名或路径关键词筛选（不区分大小写）"));
+        fileFilterField.setTooltip(UiSupport.tooltip("按文件名或路径关键词筛选（不区分大小写）"));
         fileFilterField.textProperty().addListener((obs, prev, curr) -> applyFileFilter());
         HBox.setHgrow(fileFilterField, Priority.ALWAYS);
 
@@ -286,7 +282,7 @@ public final class CommitDetailView extends VBox {
         topBar.getStyleClass().add("panel-header-bar");
 
         fileListView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
-        fileListView.setCellFactory(list -> new ChangedFileCell(CommitDetailView::tooltip));
+        fileListView.setCellFactory(list -> new ChangedFileCell(UiSupport::tooltip));
         fileListView.getStyleClass().add("changed-files-list");
         fileListView.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
             if (updatingFileList) {
@@ -334,7 +330,7 @@ public final class CommitDetailView extends VBox {
         encodingBanner.setAlignment(Pos.CENTER_LEFT);
         hideEncodingBanner();
 
-        diffListView.setCellFactory(list -> new DiffLineCell(CommitDetailView::tooltip));
+        diffListView.setCellFactory(list -> new DiffLineCell(UiSupport::tooltip));
         diffListView.getStyleClass().add("diff-lines-list");
 
         diffStatusBox.setAlignment(Pos.CENTER);
@@ -352,18 +348,18 @@ public final class CommitDetailView extends VBox {
     private HBox createDiffOptionsBar() {
         ignoreWhitespaceCheck.setSelected(DiffOptions.DEFAULTS.ignoreWhitespace());
         ignoreWhitespaceCheck.getStyleClass().add("diff-option");
-        ignoreWhitespaceCheck.setTooltip(tooltip("对应 git 的 -w：忽略空格和缩进的变化，只看实际内容改动"));
+        ignoreWhitespaceCheck.setTooltip(UiSupport.tooltip("对应 git 的 -w：忽略空格和缩进的变化，只看实际内容改动"));
         ignoreWhitespaceCheck.selectedProperty().addListener((obs, prev, curr) -> onDiffOptionsChanged());
 
         contextLinesLabel.getStyleClass().add("diff-option-label");
-        contextLinesLabel.setTooltip(tooltip("差异块上下各显示几行未改动的内容"));
+        contextLinesLabel.setTooltip(UiSupport.tooltip("差异块上下各显示几行未改动的内容"));
         for (int lines = DiffOptions.MIN_CONTEXT_LINES; lines <= DiffOptions.MAX_CONTEXT_LINES; lines++) {
             contextLinesBox.getItems().add(lines);
         }
         contextLinesBox.setValue(DiffOptions.DEFAULTS.contextLines());
         contextLinesBox.setVisibleRowCount(11);
         contextLinesBox.getStyleClass().add("diff-context-combo");
-        contextLinesBox.setTooltip(tooltip("上下文行数（0～10），只影响本次浏览"));
+        contextLinesBox.setTooltip(UiSupport.tooltip("上下文行数（0～10），只影响本次浏览"));
         contextLinesBox.valueProperty().addListener((obs, prev, curr) -> onDiffOptionsChanged());
 
         HBox bar = new HBox(6, ignoreWhitespaceCheck, contextLinesLabel, contextLinesBox);
@@ -408,20 +404,17 @@ public final class CommitDetailView extends VBox {
         }
 
         List<Node> items = new ArrayList<>();
-        String authorText = commit.authorEmail().isEmpty()
-                ? commit.authorName()
-                : commit.authorName() + " <" + commit.authorEmail() + ">";
-        items.add(new Label(authorText));
-        items.add(dot());
+        items.add(new Label(UiSupport.authorText(commit)));
+        items.add(UiSupport.dot());
 
         refreshTimeLabel();
         items.add(timeLabel);
-        items.add(dot());
+        items.add(UiSupport.dot());
 
         addParentItems(items, commit);
-        items.add(dot());
+        items.add(UiSupport.dot());
         addHashItems(items, commit);
-        items.add(dot());
+        items.add(UiSupport.dot());
         addStatsItems(items, commit);
 
         metaPane.getChildren().setAll(items);
@@ -429,13 +422,13 @@ public final class CommitDetailView extends VBox {
 
     private void addParentItems(List<Node> items, CommitRecord commit) {
         Label parentTitle = new Label("父提交");
-        parentTitle.setTooltip(tooltip(PARENT_COMMIT_HELP));
+        parentTitle.setTooltip(UiSupport.tooltip(PARENT_COMMIT_HELP));
         items.add(parentTitle);
 
         if (commit.isMerge()) {
             Label mergeBadge = new Label("合并提交");
             mergeBadge.getStyleClass().add("merge-badge");
-            mergeBadge.setTooltip(tooltip(MERGE_COMMIT_HELP));
+            mergeBadge.setTooltip(UiSupport.tooltip(MERGE_COMMIT_HELP));
             items.add(mergeBadge);
         }
 
@@ -454,17 +447,17 @@ public final class CommitDetailView extends VBox {
                 items.add(comma);
             }
             String parentHash = parents.get(i);
-            String shortParent = shortHash(parentHash);
+            String shortParent = UiSupport.shortHash(parentHash);
             if (session.findCommit(parentHash).isPresent()) {
                 Hyperlink link = new Hyperlink(shortParent);
                 link.getStyleClass().addAll("mono", "parent-link");
-                link.setTooltip(tooltip("点击查看父提交 " + shortParent));
+                link.setTooltip(UiSupport.tooltip("点击查看父提交 " + shortParent));
                 link.setOnAction(e -> jumpToCommit(parentHash));
                 items.add(link);
             } else {
                 Label missing = new Label(shortParent);
                 missing.getStyleClass().addAll("mono", "muted");
-                missing.setTooltip(tooltip(SHALLOW_PARENT_HELP));
+                missing.setTooltip(UiSupport.tooltip(SHALLOW_PARENT_HELP));
                 items.add(missing);
             }
         }
@@ -474,20 +467,14 @@ public final class CommitDetailView extends VBox {
         items.add(new Label("哈希"));
         Label hashLabel = new Label(commit.hash());
         hashLabel.getStyleClass().addAll("mono", "muted");
-        hashLabel.setTooltip(tooltip("完整提交哈希"));
+        hashLabel.setTooltip(UiSupport.tooltip("完整提交哈希"));
         items.add(hashLabel);
 
         Button copyHashButton = new Button("复制");
         copyHashButton.getStyleClass().add("copy-hash-button");
-        copyHashButton.setTooltip(tooltip("复制完整哈希到剪贴板"));
-        copyHashButton.setOnAction(e -> {
-            ClipboardContent content = new ClipboardContent();
-            content.putString(commit.hash());
-            Clipboard.getSystemClipboard().setContent(content);
-            copyHashButton.setText("已复制");
-            copyFeedbackTimer.setOnFinished(ev -> copyHashButton.setText("复制"));
-            copyFeedbackTimer.playFromStart();
-        });
+        copyHashButton.setTooltip(UiSupport.tooltip("复制完整哈希到剪贴板"));
+        copyHashButton.setOnAction(e ->
+                UiSupport.copyWithFeedback(commit.hash(), copyHashButton, copyFeedbackTimer));
         items.add(copyHashButton);
     }
 
@@ -504,7 +491,7 @@ public final class CommitDetailView extends VBox {
     private void renderChangedFiles(CommitRecord commit) {
         fileCountLabel.setText("变更文件 (" + commit.filesChanged() + ")");
         if (commit.isMerge()) {
-            String firstParentShort = shortHash(commit.parentHashes().get(0));
+            String firstParentShort = UiSupport.shortHash(commit.parentHashes().get(0));
             mergeDiffBannerLabel.setText("合并提交：以下显示相对第一父提交（" + firstParentShort + "）的差异");
             setShown(mergeDiffBanner, true);
         } else {
@@ -573,7 +560,7 @@ public final class CommitDetailView extends VBox {
         }
         String fullPath = FileChangeFormat.fullDisplay(change);
         diffPathLabel.setText(fullPath);
-        diffPathLabel.setTooltip(tooltip(fullPath));
+        diffPathLabel.setTooltip(UiSupport.tooltip(fullPath));
 
         if (change.binary()) {
             hideEncodingBanner();
@@ -596,7 +583,7 @@ public final class CommitDetailView extends VBox {
         diffLoadSlot.start(
                 token -> diffService.readFileDiff(repoRoot, targetHash, change, options, token),
                 this::renderFileDiff,
-                error -> showDiffStatusNodes(createInlineErrorNodes("未能读取文件差异：", DIFF_READ_FALLBACK_MESSAGE, error)));
+                error -> showDiffStatusNodes(UiSupport.inlineErrorNodes("未能读取文件差异：", DIFF_READ_FALLBACK_MESSAGE, error)));
     }
 
     private void renderFileDiff(FileDiff diff) {
@@ -623,7 +610,7 @@ public final class CommitDetailView extends VBox {
     private void showCollapsedDiff(int lineCount) {
         Hyperlink expand = new Hyperlink(DiffFold.collapsedNotice(lineCount));
         expand.getStyleClass().add("diff-fold-link");
-        expand.setTooltip(tooltip("展开后按逐行列表显示；大文件展开后滚动仍然流畅"));
+        expand.setTooltip(UiSupport.tooltip("展开后按逐行列表显示；大文件展开后滚动仍然流畅"));
         expand.setOnAction(e -> showDiffLines());
         showDiffStatusNodes(expand);
     }
@@ -730,20 +717,9 @@ public final class CommitDetailView extends VBox {
                 },
                 error -> {
                     bodyContainer.getChildren().setAll(
-                            createInlineErrorNodes("未能读取完整提交说明：", BODY_READ_FALLBACK_MESSAGE, error));
+                            UiSupport.inlineErrorNodes("未能读取完整提交说明：", BODY_READ_FALLBACK_MESSAGE, error));
                     setShown(bodyContainer, true);
                 });
-    }
-
-    private Node[] createInlineErrorNodes(String prefix, String fallbackMessage, Throwable error) {
-        String message = error instanceof GitException gitError
-                ? gitError.userMessage()
-                : fallbackMessage;
-        Label errorLabel = new Label(prefix + message);
-        errorLabel.getStyleClass().add("inline-error");
-        errorLabel.setWrapText(true);
-
-        return new Node[]{errorLabel, MessageDialog.technicalDetailsPane(MessageDialog.technicalDetailsText(error), 5, true)};
     }
 
     private void showBodyNode(Node node) {
@@ -766,21 +742,4 @@ public final class CommitDetailView extends VBox {
         node.setManaged(shown);
     }
 
-    private static Label dot() {
-        Label label = new Label("·");
-        label.getStyleClass().add("muted");
-        return label;
-    }
-
-    private static String shortHash(String hash) {
-        return hash.length() > 7 ? hash.substring(0, 7) : hash;
-    }
-
-    private static Tooltip tooltip(String text) {
-        Tooltip tip = new Tooltip(text);
-        tip.setShowDelay(Duration.millis(300));
-        tip.setWrapText(true);
-        tip.setMaxWidth(360);
-        return tip;
-    }
 }
