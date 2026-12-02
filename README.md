@@ -44,7 +44,7 @@ src/main/java/edu/pbl/gitviz/
 ├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、CacheStatus、TimeDisplay、RecentRepos、FilterState）
 │   ├── 筛选      CommitFilter 按条件逐条判断、Authors 汇总作者、DateRange 时间范围
 │   └── git/      只读调用 git：GitCommand 白名单、GitRunner 进程管理、GitLogParser、GitService
-├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore、CacheStore、CacheMeta）
+├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore、AnalysisCache、CacheMeta）
 └── ui/           界面层（MainWindow、WelcomeView = P1、WorkspaceView、HistoryView = P3、FilterBar 筛选栏）
 src/test/java/edu/pbl/gitviz/testutil/   临时目录里的测试仓库（TestRepo）与数据目录（TestDataDirectory）
 ```

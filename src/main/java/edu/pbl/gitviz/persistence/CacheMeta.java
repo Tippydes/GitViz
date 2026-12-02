@@ -1,15 +1,11 @@
 package edu.pbl.gitviz.persistence;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
+import edu.pbl.gitviz.model.CommitRecord;
 
 import java.time.OffsetDateTime;
-import java.time.format.DateTimeParseException;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * 缓存元信息 {@code cache/{repoId}/meta.json}（§3.4.6 表 14）。
@@ -17,6 +13,9 @@ import java.util.regex.Pattern;
  * <p>它回答两个问题：这份缓存还能不能用（{@code schemaVersion}、{@code repoId}、{@code headHash}），
  * 以及读取时用来核对两个 CSV 的完整性（{@code commitCount}、{@code fileChangeCount}）。
  * 因为它总是最后写入，所以它同时也是"缓存完整"的标记。
+ *
+ * <p>解析走 {@link JsonFieldReader} 的严格校验：{@code "1"} 不会被当成整数、数字不会被当成字符串、
+ * 顶层多余的尾随文本会被拒绝——缓存坏了就该重建，不能靠宽松解析"猜"出字段（§3.7 表 18）。
  *
  * @param schemaVersion   缓存格式版本；与程序不一致时直接全量重建
  * @param repoId          所属仓库，必须与所在目录名相同，防止目录被手工复制后张冠李戴
@@ -40,23 +39,20 @@ public record CacheMeta(int schemaVersion, String repoId, String headRef, String
         INCREMENTAL
     }
 
-    /** 提交哈希：40 位（SHA-1 仓库）或 64 位（SHA-256 仓库）小写十六进制。 */
-    private static final Pattern HASH = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
-
     /** gitVersion 的长度上限（§3.4.6）。 */
-    private static final int MAX_GIT_VERSION_LENGTH = 64;
+    static final int MAX_GIT_VERSION_LENGTH = 64;
     /** headRef 的长度上限（§3.4.6）。 */
-    private static final int MAX_HEAD_REF_LENGTH = 255;
+    static final int MAX_HEAD_REF_LENGTH = 255;
 
     public CacheMeta {
         if (schemaVersion <= 0) {
             throw new IllegalArgumentException("schemaVersion 必须为正: " + schemaVersion);
         }
-        requireUuid(repoId, "repoId");
+        requireCanonicalUuid(repoId);
         if (headRef != null && (headRef.isEmpty() || headRef.length() > MAX_HEAD_REF_LENGTH)) {
             throw new IllegalArgumentException("headRef 长度不合法: " + headRef);
         }
-        if (headHash == null || !HASH.matcher(headHash).matches()) {
+        if (!CommitRecord.isValidHash(headHash)) {
             throw new IllegalArgumentException("headHash 不是有效的提交哈希: " + headHash);
         }
         if (commitCount < 1) {
@@ -84,62 +80,48 @@ public record CacheMeta(int schemaVersion, String repoId, String headRef, String
      * @throws CacheCorruptedException 内容不是合法 JSON、缺少必填字段或取值越界
      */
     static CacheMeta parse(String json) throws CacheCorruptedException {
-        JsonObject root;
         try {
-            JsonElement parsed = JsonParser.parseString(json);
-            if (!parsed.isJsonObject()) {
-                throw new CacheCorruptedException("meta.json 的顶层不是 JSON 对象");
-            }
-            root = parsed.getAsJsonObject();
-        } catch (JsonSyntaxException e) {
-            throw new CacheCorruptedException("meta.json 不是合法的 JSON", e);
-        } catch (IllegalStateException e) {
-            throw new CacheCorruptedException("meta.json 不是合法的 JSON", e);
-        }
-        try {
+            JsonObject root = JsonFieldReader.parseStrictObject(json);
             return new CacheMeta(
-                    requireInt(root, "schemaVersion"),
-                    requireString(root, "repoId"),
-                    optionalString(root, "headRef"),
-                    requireString(root, "headHash"),
-                    requireInt(root, "commitCount"),
-                    requireInt(root, "fileChangeCount"),
-                    requireString(root, "gitVersion"),
-                    OffsetDateTime.parse(requireString(root, "builtAt")),
-                    BuildMode.valueOf(requireString(root, "buildMode")));
-        } catch (IllegalArgumentException | NullPointerException | DateTimeParseException e) {
+                    JsonFieldReader.requireInt(root, "schemaVersion", 1, Integer.MAX_VALUE),
+                    JsonFieldReader.requireUuid(root, "repoId"),
+                    JsonFieldReader.optionalString(root, "headRef", MAX_HEAD_REF_LENGTH),
+                    JsonFieldReader.requireString(root, "headHash", 1, 64),
+                    JsonFieldReader.requireInt(root, "commitCount", 1, Integer.MAX_VALUE),
+                    JsonFieldReader.requireInt(root, "fileChangeCount", 0, Integer.MAX_VALUE),
+                    JsonFieldReader.requireString(root, "gitVersion", 1, MAX_GIT_VERSION_LENGTH),
+                    JsonFieldReader.requireOffsetDateTime(root, "builtAt"),
+                    parseBuildMode(root));
+        } catch (IllegalStateException | IllegalArgumentException e) {
             throw new CacheCorruptedException("meta.json 的字段不合法：" + e.getMessage(), e);
         }
     }
 
-    private static String requireString(JsonObject root, String name) {
-        JsonElement element = root.get(name);
-        if (element == null || !element.isJsonPrimitive()) {
-            throw new IllegalArgumentException(name + " 缺失或不是字符串");
-        }
-        return element.getAsString();
-    }
-
-    private static String optionalString(JsonObject root, String name) {
-        JsonElement element = root.get(name);
-        return element == null || !element.isJsonPrimitive() ? null : element.getAsString();
-    }
-
-    private static int requireInt(JsonObject root, String name) {
-        JsonElement element = root.get(name);
-        if (element == null || !element.isJsonPrimitive()) {
-            throw new IllegalArgumentException(name + " 缺失或不是数字");
-        }
-        return element.getAsInt();
-    }
-
-    /** repoId 必须是 UUID：它同时是缓存目录名，随便一个字符串就能把读取引到数据目录之外。 */
-    private static void requireUuid(String value, String name) {
-        Objects.requireNonNull(value, name);
+    /** buildMode 不做回退：读不出构建方式说明文件不是本程序写的，整份缓存都不该信。 */
+    private static BuildMode parseBuildMode(JsonObject root) {
+        String raw = JsonFieldReader.requireString(root, "buildMode", 1, 16);
         try {
-            UUID.fromString(value);
+            return BuildMode.valueOf(raw);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(name + " 不是 UUID: " + value);
+            throw new IllegalArgumentException("未知的 buildMode: " + raw, e);
         }
+    }
+
+    /**
+     * repoId 必须是规范的 36 位小写 UUID：它同时是缓存目录名，随便一个字符串就能把读写引到
+     * 数据目录之外（{@code ".."}）。解析与构造共用这一份判断。
+     */
+    static String requireCanonicalUuid(String value) {
+        Objects.requireNonNull(value, "repoId");
+        boolean canonical;
+        try {
+            canonical = UUID.fromString(value).toString().equals(value);
+        } catch (IllegalArgumentException e) {
+            canonical = false;
+        }
+        if (!canonical) {
+            throw new IllegalArgumentException("repoId 不是规范的 36 位小写 UUID: " + value);
+        }
+        return value;
     }
 }

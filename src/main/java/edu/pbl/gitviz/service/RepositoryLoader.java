@@ -4,8 +4,8 @@ import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.persistence.AnalysisCache;
 import edu.pbl.gitviz.persistence.CacheCorruptedException;
-import edu.pbl.gitviz.persistence.CacheStore;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 取消通过 {@link CancellationToken} 传给每一条 git 命令与缓存写入，正在运行的子进程会被终止，
  * 写了一半的缓存文件会被删除。
  *
- * <p>直接依赖持久化层的 {@link RepositoryStore} 与 {@link CacheStore}（同属下层，符合 §1.3 单向依赖），
+ * <p>直接依赖持久化层的 {@link RepositoryStore} 与 {@link AnalysisCache}（同属下层，符合 §1.3 单向依赖），
  * 由 {@link RepositoryRegistry#newLoader} 组装；记录只由界面层在校验成功后提交
  * （{@link RepositoryRegistry#recordOpened}），所以失败或取消不会留下任何记录。本类在后台线程调用，不接触任何界面对象。
  */
@@ -59,9 +59,9 @@ public final class RepositoryLoader {
 
     private final GitService git;
     private final RepositoryStore store;
-    private final CacheStore cache;
+    private final AnalysisCache cache;
 
-    RepositoryLoader(GitService git, RepositoryStore store, CacheStore cache) {
+    RepositoryLoader(GitService git, RepositoryStore store, AnalysisCache cache) {
         this.git = Objects.requireNonNull(git, "git");
         this.store = Objects.requireNonNull(store, "store");
         this.cache = cache;
@@ -133,9 +133,10 @@ public final class RepositoryLoader {
             HeadInfo head = git.readHead(root, token);
 
             listener.onProgress(LoadProgress.starting(LoadStep.CACHE_CHECK));
-            CacheStore.Lookup lookup = inspectCache(root, head);
+            AnalysisCache.Lookup lookup = inspectCache(root, head);
             // 结论即时写进 P2 的步骤行：用户要知道这次为什么快或慢（§2.2.6(a)）
-            listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK, lookup.conclusion()));
+            listener.onProgress(LoadProgress.conclusion(LoadStep.CACHE_CHECK,
+                    CacheStatus.conclusionOf(lookup.kind())));
 
             List<CommitRecord> commits = null;
             List<String> warnings = List.of();
@@ -183,14 +184,20 @@ public final class RepositoryLoader {
      * 缓存判定（§2.3.2②）。缓存目录以 repoId 命名，而记录要等读完提交（提交数是记录的一部分）才算得出来；
      * 不过两者反过来是确定的：第一次打开时还没有记录，也就不可能有缓存目录，所以先按路径查记录，
      * 查不到就直接全量构建。
+     *
+     * <p>"未启用缓存"必须先判：关掉缓存后，一个从没打开过的仓库也应该得到"未启用缓存"的结论，
+     * 而不是"还没有缓存"——两者对用户的含义完全不同（一个让他去设置里看看，一个告诉他要等）。
      */
-    private CacheStore.Lookup inspectCache(Path root, HeadInfo head) {
+    private AnalysisCache.Lookup inspectCache(Path root, HeadInfo head) {
         if (cache == null) {
-            return CacheStore.Lookup.notAvailable();
+            return AnalysisCache.Lookup.notAvailable();
+        }
+        if (!cache.isEnabled()) {
+            return AnalysisCache.Lookup.disabled();
         }
         return store.findByPath(root)
                 .map(record -> cache.inspect(record.repoId(), head.hash()))
-                .orElseGet(CacheStore.Lookup::notAvailable);
+                .orElseGet(AnalysisCache.Lookup::notAvailable);
     }
 
     /**
@@ -199,7 +206,7 @@ public final class RepositoryLoader {
      * 也不写 repositories.json。
      */
     private CacheStatus updateCache(RepositoryRecord record, HeadInfo head, GitEnvironment environment,
-                                    List<CommitRecord> commits, CacheStore.Lookup lookup, boolean corrupt,
+                                    List<CommitRecord> commits, AnalysisCache.Lookup lookup, boolean corrupt,
                                     CancellationToken token) throws OpenFailure {
         if (cache == null || !cache.isEnabled()) {
             return CacheStatus.disabled();
@@ -209,8 +216,8 @@ public final class RepositoryLoader {
         if (lookup.isHit() && !corrupt) {
             return CacheStatus.hit(lookup.meta().builtAt());
         }
-        CacheStore.WriteOutcome outcome = cache.write(
-                new CacheStore.BuildRequest(record.repoId(), head.ref(), head.hash(),
+        AnalysisCache.WriteOutcome outcome = cache.write(
+                new AnalysisCache.BuildRequest(record.repoId(), head.ref(), head.hash(),
                         environment.version().toString(), commits),
                 token::isCancelled);
         return switch (outcome) {

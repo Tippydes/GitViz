@@ -10,8 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -136,5 +139,31 @@ class PersistenceExecutorTest {
         executor.submit(target, "后面的写入仍然要成功");
         assertTrue(executor.awaitIdle(TIMEOUT));
         assertEquals("后面的写入仍然要成功", Files.readString(target, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void closingWithAJobStillQueuedFailsItsFutureInsteadOfLeavingTheCallerWaiting() throws Exception {
+        executor = new PersistenceExecutor();
+        CountDownLatch running = new CountDownLatch(1);
+        // 一个"卡住"的任务：它占住写线程，让后面那个任务无论如何都还没开始
+        CompletableFuture<Void> blocking = executor.submitJob(() -> {
+            running.countDown();
+            try {
+                Thread.sleep(3_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(running.await(5, TimeUnit.SECONDS));
+        CompletableFuture<Void> queued = executor.submitJob(() -> { });
+
+        // 超时强停：排队中的任务永远不会被执行，等待它的调用方必须立刻拿到失败，而不是死等
+        executor.close(Duration.ofMillis(50));
+
+        // CompletableFuture 对"被取消"的 future 直接抛 CancellationException（不包 ExecutionException）
+        CancellationException error = assertThrows(CancellationException.class,
+                () -> queued.get(2, TimeUnit.SECONDS));
+        assertEquals("持久化线程已关闭，排队中的写入被丢弃", error.getMessage());
+        blocking.get(5, TimeUnit.SECONDS);
     }
 }

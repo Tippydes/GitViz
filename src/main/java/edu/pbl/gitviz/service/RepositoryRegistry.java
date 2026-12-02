@@ -1,7 +1,7 @@
 package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
-import edu.pbl.gitviz.persistence.CacheStore;
+import edu.pbl.gitviz.persistence.AnalysisCache;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.GitService;
 
@@ -27,10 +27,10 @@ public final class RepositoryRegistry implements AutoCloseable {
     private final PersistenceService persistence;
     private final boolean ownsPersistence;
     private final RepositoryStore store;
-    private final CacheStore cache;
+    private final AnalysisCache cache;
 
     private RepositoryRegistry(PersistenceService persistence, boolean ownsPersistence, RepositoryStore store,
-                               CacheStore cache) {
+                               AnalysisCache cache) {
         this.persistence = Objects.requireNonNull(persistence, "persistence");
         this.ownsPersistence = ownsPersistence;
         this.store = Objects.requireNonNull(store, "store");
@@ -56,7 +56,7 @@ public final class RepositoryRegistry implements AutoCloseable {
 
     private static RepositoryRegistry open(PersistenceService persistence, boolean ownsPersistence,
                                            RepositoryStore store) {
-        CacheStore cache = persistence.runtime().newCacheStore();
+        AnalysisCache cache = persistence.runtime().newAnalysisCache();
         RepositoryRegistry registry = new RepositoryRegistry(persistence, ownsPersistence, store, cache);
         registry.deleteOrphanedCaches();
         return registry;
@@ -86,11 +86,6 @@ public final class RepositoryRegistry implements AutoCloseable {
     /** 组装"打开仓库"流程；只有服务层同时知道存储、缓存与 git，界面层不必接触持久化层。 */
     public RepositoryLoader newLoader(GitService git) {
         return new RepositoryLoader(git, store, cache);
-    }
-
-    /** 分析缓存；只有服务层与持久化层内部使用（#19 的缓存开关与占用统计从这里接）。 */
-    CacheStore cache() {
-        return cache;
     }
 
     /** 全部记录（含已归档的）。测试与同包内的规则计算使用。 */

@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>全部在 {@code @TempDir} 里进行，不触碰真实的 {@code ~/.gitviz}。
  */
-class CacheStoreTest {
+class AnalysisCacheTest {
 
     private static final String HEAD = "3f2a9c1e8b04d6a73c5f19e2b8d40a6c7e1f3b95";
     private static final Clock CLOCK = Clock.fixed(OffsetDateTime.parse("2026-11-01T21:52:17+08:00").toInstant(),
@@ -45,7 +46,7 @@ class CacheStoreTest {
 
     private DataDirectory data;
     private PersistenceExecutor executor;
-    private CacheStore cache;
+    private AnalysisCache cache;
     private String repoId;
 
     @BeforeEach
@@ -53,7 +54,7 @@ class CacheStoreTest {
         data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();
         executor = new PersistenceExecutor();
-        cache = new CacheStore(data, CLOCK, executor);
+        cache = new AnalysisCache(data, CLOCK, executor);
         repoId = UUID.randomUUID().toString();
     }
 
@@ -70,15 +71,15 @@ class CacheStoreTest {
                 commit("e".repeat(40), "修复空仓库打开时报错的问题",
                         change("文档/说明.md", ChangeType.A, 4, 0)));
 
-        assertEquals(CacheStore.WriteOutcome.WRITTEN, cache.write(request(commits), () -> false));
+        assertEquals(AnalysisCache.WriteOutcome.WRITTEN, cache.write(request(commits), () -> false));
 
         Path dir = data.cacheDirectory(repoId);
-        assertTrue(Files.isRegularFile(dir.resolve(CacheStore.META_FILE)));
-        assertTrue(Files.isRegularFile(dir.resolve(CacheStore.COMMITS_FILE)));
-        assertTrue(Files.isRegularFile(dir.resolve(CacheStore.CHANGES_FILE)));
+        assertTrue(Files.isRegularFile(dir.resolve(AnalysisCache.META_FILE)));
+        assertTrue(Files.isRegularFile(dir.resolve(AnalysisCache.COMMITS_FILE)));
+        assertTrue(Files.isRegularFile(dir.resolve(AnalysisCache.CHANGES_FILE)));
 
-        CacheStore.Lookup lookup = cache.inspect(repoId, HEAD);
-        assertEquals(CacheStore.Lookup.Kind.HIT, lookup.kind());
+        AnalysisCache.Lookup lookup = cache.inspect(repoId, HEAD);
+        assertEquals(AnalysisCache.Lookup.Kind.HIT, lookup.kind());
         assertEquals(2, lookup.meta().commitCount());
         assertEquals(2, lookup.meta().fileChangeCount());
         assertEquals(CacheMeta.BuildMode.FULL, lookup.meta().buildMode(), "本 ticket 只做全量构建");
@@ -92,7 +93,7 @@ class CacheStoreTest {
         cache.write(request(List.of(commit("a".repeat(40), "初始化",
                 change("a.txt", ChangeType.A, 1, 0)))), () -> false);
 
-        for (String name : List.of(CacheStore.COMMITS_FILE, CacheStore.CHANGES_FILE)) {
+        for (String name : List.of(AnalysisCache.COMMITS_FILE, AnalysisCache.CHANGES_FILE)) {
             byte[] bytes = Files.readAllBytes(data.cacheDirectory(repoId).resolve(name));
             // UTF-8 BOM：Excel 靠它认出编码，否则中文是乱码（§3.4.1）
             assertEquals((byte) 0xEF, bytes[0], name + " 缺少 BOM");
@@ -125,7 +126,7 @@ class CacheStoreTest {
                 change("a.txt", ChangeType.M, 1, 1)));
         cache.write(request(commits), () -> false);
 
-        Path file = data.cacheDirectory(repoId).resolve(CacheStore.COMMITS_FILE);
+        Path file = data.cacheDirectory(repoId).resolve(AnalysisCache.COMMITS_FILE);
         String text = Files.readString(file, StandardCharsets.UTF_8);
         Files.writeString(file, text.substring(1), StandardCharsets.UTF_8);
 
@@ -162,7 +163,7 @@ class CacheStoreTest {
         // Emoji 占两个 char：按 1000 截断时不能把代理对切成半个字符，否则文件里就成了坏字节
         String subject = "a".repeat(999) + "🎉" + "b".repeat(10);
 
-        String truncated = CacheStore.truncate(subject, 1000);
+        String truncated = AnalysisCache.truncate(subject, 1000);
 
         assertEquals(999, truncated.length());
         assertEquals(subject.substring(0, 999), truncated);
@@ -171,9 +172,55 @@ class CacheStoreTest {
     @Test
     void aDeletedCommitRowMakesTheCacheUnusable() throws IOException {
         cache.write(request(twoCommits()), () -> false);
-        removeLastDataRow(data.cacheDirectory(repoId).resolve(CacheStore.COMMITS_FILE));
+        removeLastDataRow(data.cacheDirectory(repoId).resolve(AnalysisCache.COMMITS_FILE));
 
         assertThrows(CacheCorruptedException.class, () -> cache.read(repoId));
+    }
+
+    @Test
+    void aNonBooleanBinaryFlagIsRejected() throws IOException {
+        cache.write(request(twoCommits()), () -> false);
+        Path changes = data.cacheDirectory(repoId).resolve(AnalysisCache.CHANGES_FILE);
+        // Boolean.parseBoolean("yes") 会悄悄给出 false，界面就把文本文件标成"二进制"或反过来
+        replaceInFile(changes, ",false", ",yes");
+
+        CacheCorruptedException error = assertThrows(CacheCorruptedException.class, () -> cache.read(repoId));
+        assertTrue(error.getMessage().contains("binary"), error.getMessage());
+    }
+
+    @Test
+    void aChangeTypeThatIsNotASingleEnumLetterIsRejected() throws IOException {
+        cache.write(request(twoCommits()), () -> false);
+        Path changes = data.cacheDirectory(repoId).resolve(AnalysisCache.CHANGES_FILE);
+        // 缓存里写的是枚举名；git 的原始状态字段 R100 不该出现在这里（相似度分数不保存，§3.4.8）
+        replaceInFile(changes, ",M,", ",R100,");
+
+        CacheCorruptedException error = assertThrows(CacheCorruptedException.class, () -> cache.read(repoId));
+        assertTrue(error.getMessage().contains("change_type"), error.getMessage());
+    }
+
+    @Test
+    void aTamperedSummaryColumnIsRejected() throws IOException {
+        cache.write(request(twoCommits()), () -> false);
+        Path commits = data.cacheDirectory(repoId).resolve(AnalysisCache.COMMITS_FILE);
+        // 文件列表里只有 1 个文件，汇总列却说改了 9 个：界面上的"改了 N 个文件"会与列表矛盾
+        replaceInFile(commits, "第二条,1,2,1", "第二条,9,2,1");
+
+        CacheCorruptedException error = assertThrows(CacheCorruptedException.class, () -> cache.read(repoId));
+        assertTrue(error.getMessage().contains("files_changed"), error.getMessage());
+    }
+
+    @Test
+    void aDuplicatePathInTheSameCommitIsRejected() throws IOException {
+        cache.write(request(twoCommits()), () -> false);
+        Path changes = data.cacheDirectory(repoId).resolve(AnalysisCache.CHANGES_FILE);
+        String row = "f".repeat(40) + ",b.txt,,M,2,1,false\r\n";
+        Files.writeString(changes, Files.readString(changes, StandardCharsets.UTF_8) + row,
+                StandardCharsets.UTF_8);
+
+        // (commit_hash, path) 联合唯一（§3.4.8 表 16）：重复行说明文件被改坏了
+        CacheCorruptedException error = assertThrows(CacheCorruptedException.class, () -> cache.read(repoId));
+        assertTrue(error.getMessage().contains("重复的文件变更"), error.getMessage());
     }
 
     @Test
@@ -181,8 +228,8 @@ class CacheStoreTest {
         cache.write(request(twoCommits()), () -> false);
         Path dir = data.cacheDirectory(repoId);
         // 加一条指向不存在提交的变更行（§3.3.3 第 5 步）
-        Files.writeString(dir.resolve(CacheStore.CHANGES_FILE),
-                Files.readString(dir.resolve(CacheStore.CHANGES_FILE), StandardCharsets.UTF_8)
+        Files.writeString(dir.resolve(AnalysisCache.CHANGES_FILE),
+                Files.readString(dir.resolve(AnalysisCache.CHANGES_FILE), StandardCharsets.UTF_8)
                         + "9".repeat(40) + ",孤儿.txt,,A,1,0,false\r\n", StandardCharsets.UTF_8);
         // 行数要与 meta 一致（3 行），否则先被上面的行数校验挡下，测不到孤儿行这一条
         writeMeta(new CacheMeta(1, repoId, "refs/heads/main", HEAD, 2, 3, "2.45.1",
@@ -195,10 +242,10 @@ class CacheStoreTest {
     @Test
     void aMissingMetaFileMeansNoCacheAtAll() throws IOException {
         cache.write(request(twoCommits()), () -> false);
-        Files.delete(data.cacheDirectory(repoId).resolve(CacheStore.META_FILE));
+        Files.delete(data.cacheDirectory(repoId).resolve(AnalysisCache.META_FILE));
 
         // meta.json 是"缓存完整"的标记：没有它，剩下的 CSV 一律不认（§2.3.2②）
-        assertEquals(CacheStore.Lookup.Kind.MISSING, cache.inspect(repoId, HEAD).kind());
+        assertEquals(AnalysisCache.Lookup.Kind.MISSING, cache.inspect(repoId, HEAD).kind());
         assertThrows(CacheCorruptedException.class, () -> cache.read(repoId));
     }
 
@@ -208,7 +255,7 @@ class CacheStoreTest {
         writeMeta(new CacheMeta(2, repoId, "refs/heads/main", HEAD, 2, 1, "2.45.1",
                 OffsetDateTime.now(CLOCK), CacheMeta.BuildMode.FULL));
 
-        assertEquals(CacheStore.Lookup.Kind.VERSION_MISMATCH, cache.inspect(repoId, HEAD).kind());
+        assertEquals(AnalysisCache.Lookup.Kind.VERSION_MISMATCH, cache.inspect(repoId, HEAD).kind());
     }
 
     @Test
@@ -217,26 +264,25 @@ class CacheStoreTest {
         writeMeta(new CacheMeta(1, UUID.randomUUID().toString(), "refs/heads/main", HEAD, 2, 1, "2.45.1",
                 OffsetDateTime.now(CLOCK), CacheMeta.BuildMode.FULL));
 
-        assertEquals(CacheStore.Lookup.Kind.REPO_ID_MISMATCH, cache.inspect(repoId, HEAD).kind());
+        assertEquals(AnalysisCache.Lookup.Kind.REPO_ID_MISMATCH, cache.inspect(repoId, HEAD).kind());
     }
 
     @Test
     void aBrokenMetaFileIsReportedAsUnreadable() throws IOException {
         cache.write(request(twoCommits()), () -> false);
-        Files.writeString(data.cacheDirectory(repoId).resolve(CacheStore.META_FILE), "{ 这不是 JSON",
+        Files.writeString(data.cacheDirectory(repoId).resolve(AnalysisCache.META_FILE), "{ 这不是 JSON",
                 StandardCharsets.UTF_8);
 
-        assertEquals(CacheStore.Lookup.Kind.UNREADABLE, cache.inspect(repoId, HEAD).kind());
-        assertEquals("需全量构建（元信息无法读取）", cache.inspect(repoId, HEAD).conclusion());
+        assertEquals(AnalysisCache.Lookup.Kind.UNREADABLE, cache.inspect(repoId, HEAD).kind());
     }
 
     @Test
     void aNewHeadCountsAsAMissUntilIncrementalBuildsExist() {
         cache.write(request(twoCommits()), () -> false);
 
-        CacheStore.Lookup lookup = cache.inspect(repoId, "1".repeat(40));
+        AnalysisCache.Lookup lookup = cache.inspect(repoId, "1".repeat(40));
 
-        assertEquals(CacheStore.Lookup.Kind.HEAD_CHANGED, lookup.kind(), "#14 之前 HEAD 变了就全量重建");
+        assertEquals(AnalysisCache.Lookup.Kind.HEAD_CHANGED, lookup.kind(), "#14 之前 HEAD 变了就全量重建");
         assertFalse(lookup.isHit());
     }
 
@@ -249,20 +295,51 @@ class CacheStoreTest {
                         change("f" + i + ".txt", ChangeType.A, 1, 0)))
                 .toList();
 
-        CacheStore.WriteOutcome outcome = cache.write(request(commits), () -> {
+        AnalysisCache.WriteOutcome outcome = cache.write(request(commits), () -> {
             cancelled.set(true);
             return true;
         });
 
-        assertEquals(CacheStore.WriteOutcome.CANCELLED, outcome);
+        assertEquals(AnalysisCache.WriteOutcome.CANCELLED, outcome);
         Path dir = data.cacheDirectory(repoId);
-        assertFalse(Files.exists(dir.resolve(CacheStore.META_FILE)), "取消时不能留下 meta.json");
+        assertFalse(Files.exists(dir.resolve(AnalysisCache.META_FILE)), "取消时不能留下 meta.json");
         try (var files = Files.list(dir)) {
             assertEquals(List.of(), files.map(path -> path.getFileName().toString())
                     .filter(name -> name.endsWith(DataDirectory.TEMP_SUFFIX)).toList(), "残留的 .tmp 要删掉");
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @Test
+    void cancellingAfterBothCsvFilesWereWrittenStillLeavesNoMeta() {
+        // 一次提交、一条变更：前两次轮询发生在写 CSV 的过程中，第三次是"两个 CSV 都写完"的收尾检查。
+        // 恰好在收尾时点取消，也不能把 meta.json 落下去（AC：取消时不写 meta.json）
+        AtomicInteger polls = new AtomicInteger();
+
+        AnalysisCache.WriteOutcome outcome = cache.write(
+                request(List.of(commit("a".repeat(40), "只剩一步", change("a.txt", ChangeType.A, 1, 0)))),
+                () -> polls.incrementAndGet() > 2);
+
+        assertEquals(AnalysisCache.WriteOutcome.CANCELLED, outcome);
+        Path dir = data.cacheDirectory(repoId);
+        assertFalse(Files.exists(dir.resolve(AnalysisCache.META_FILE)), "取消时不能留下 meta.json");
+        try (var files = Files.list(dir)) {
+            assertEquals(List.of(), files.map(path -> path.getFileName().toString())
+                    .filter(name -> name.endsWith(DataDirectory.TEMP_SUFFIX)).toList(), "残留的 .tmp 要删掉");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void deletingAfterTheWriteThreadStoppedReportsFailureInsteadOfThrowing() {
+        cache.write(request(twoCommits()), () -> false);
+        executor.close(Duration.ofSeconds(1));
+
+        // 写线程已经停了：删除排不进队列，只能返回 false，不能抛异常也不能真的去删
+        assertFalse(cache.delete(repoId));
+        assertTrue(Files.exists(data.cacheDirectory(repoId)), "没删成就要留着，下次打开按 MISSING 重建");
     }
 
     @Test
@@ -281,7 +358,7 @@ class CacheStoreTest {
         cache.write(request(twoCommits()), () -> false);
         String orphan = UUID.randomUUID().toString();
         Files.createDirectories(data.cacheDirectory(orphan));
-        Files.writeString(data.cacheDirectory(orphan).resolve(CacheStore.META_FILE), "{}", StandardCharsets.UTF_8);
+        Files.writeString(data.cacheDirectory(orphan).resolve(AnalysisCache.META_FILE), "{}", StandardCharsets.UTF_8);
 
         int deleted = cache.deleteOrphanedCaches(Set.of(repoId));
 
@@ -297,24 +374,25 @@ class CacheStoreTest {
         assertTrue(cache.delete(repoId));
 
         assertFalse(Files.exists(data.cacheDirectory(repoId)));
-        assertEquals(CacheStore.Lookup.Kind.MISSING, cache.inspect(repoId, HEAD).kind());
+        assertEquals(AnalysisCache.Lookup.Kind.MISSING, cache.inspect(repoId, HEAD).kind());
     }
 
     @Test
     void aDisabledCacheIsNeitherReadNorWritten() {
         cache.setEnabled(false);
 
-        assertEquals(CacheStore.WriteOutcome.SKIPPED, cache.write(request(twoCommits()), () -> false));
-        assertEquals(CacheStore.Lookup.Kind.DISABLED, cache.inspect(repoId, HEAD).kind());
+        assertEquals(AnalysisCache.WriteOutcome.SKIPPED, cache.write(request(twoCommits()), () -> false));
+        assertEquals(AnalysisCache.Lookup.Kind.DISABLED, cache.inspect(repoId, HEAD).kind());
         assertFalse(Files.exists(data.cacheDirectory(repoId)), "关闭缓存时不建目录");
     }
 
     @Test
     void aReadOnlyRuntimeNeverWritesEvenThoughItCanStillRead() {
-        CacheStore readOnly = new CacheStore(data, CLOCK, null);
+        AnalysisCache readOnly = new AnalysisCache(data, CLOCK, null);
 
-        assertEquals(CacheStore.WriteOutcome.SKIPPED, readOnly.write(request(twoCommits()), () -> false));
-        assertEquals(CacheStore.Lookup.Kind.MISSING, readOnly.inspect(repoId, HEAD).kind());
+        assertEquals(AnalysisCache.WriteOutcome.SKIPPED, readOnly.write(request(twoCommits()), () -> false));
+        assertEquals(AnalysisCache.Lookup.Kind.MISSING, readOnly.inspect(repoId, HEAD).kind());
+        assertFalse(readOnly.delete(repoId), "只读模式不能删缓存");
     }
 
     @Test
@@ -324,8 +402,8 @@ class CacheStoreTest {
 
     // ---------------------------------------------------------------- 辅助
 
-    private CacheStore.BuildRequest request(List<CommitRecord> commits) {
-        return new CacheStore.BuildRequest(repoId, "refs/heads/main", HEAD, "2.45.1", commits);
+    private AnalysisCache.BuildRequest request(List<CommitRecord> commits) {
+        return new AnalysisCache.BuildRequest(repoId, "refs/heads/main", HEAD, "2.45.1", commits);
     }
 
     private static CommitRecord commit(String hash, String subject, FileChange... changes) {
@@ -362,7 +440,7 @@ class CacheStoreTest {
     }
 
     private void writeMeta(CacheMeta meta) throws IOException {
-        Files.writeString(data.cacheDirectory(repoId).resolve(CacheStore.META_FILE), meta.toJson(),
+        Files.writeString(data.cacheDirectory(repoId).resolve(AnalysisCache.META_FILE), meta.toJson(),
                 StandardCharsets.UTF_8);
     }
 
@@ -372,5 +450,12 @@ class CacheStoreTest {
         int end = text.lastIndexOf("\r\n");
         int previous = text.lastIndexOf("\r\n", end - 2);
         Files.writeString(csv, text.substring(0, previous + 2), StandardCharsets.UTF_8);
+    }
+
+    /** 在文件里替换一处文本，用来伪造"被手工改坏"的缓存。 */
+    private static void replaceInFile(Path file, String from, String to) throws IOException {
+        String text = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(text.contains(from), "测试要替换的内容不在文件里：" + from);
+        Files.writeString(file, text.replace(from, to), StandardCharsets.UTF_8);
     }
 }

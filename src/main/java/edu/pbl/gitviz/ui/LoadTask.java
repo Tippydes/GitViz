@@ -38,6 +38,8 @@ final class LoadTask extends Task<RepositorySession> {
             new ReadOnlyObjectWrapper<>(LoadProgress.starting(LoadStep.VALIDATE));
     /** 最新的一次进度：上百万条提交时不必每条都挤一次事件队列，见 {@link #publish}。 */
     private final AtomicReference<LoadProgress> latest = new AtomicReference<>();
+    /** 每一步最近一次带结论的文字：对话框 300 毫秒后才出现，结论不能只存在它自己的数组里。 */
+    private final StepDetails details = new StepDetails();
     /** 是否已经往应用线程排了一次更新。 */
     private final AtomicBoolean updateQueued = new AtomicBoolean();
 
@@ -64,13 +66,22 @@ final class LoadTask extends Task<RepositorySession> {
      * 收到一次进度（在后台线程）。每读一条提交都会回调一次，因此这里把"待显示的快照"合并：
      * 应用线程上已经有一次更新在排队时，新的快照只覆盖数值、不再排队——几万条提交的仓库不会把
      * 事件队列塞满，界面看到的仍是当时最新的进度。
+     *
+     * <p>合并只影响"当前进行到哪一步"，带结论的文字另外记进 {@link #details}：否则"检查缓存"的结论
+     * 会被紧接着的"读取提交"覆盖，延迟出现的 P2 就什么也看不到了。
      */
     private void publish(LoadProgress update) {
+        details.record(update);
         latest.set(update);
         if (!updateQueued.compareAndSet(false, true)) {
             return;
         }
         Platform.runLater(this::showLatest);
+    }
+
+    /** 某一步最近一次带结论的文字（如"检查缓存（缓存命中）"）；没有结论时为 null。 */
+    String detailOf(LoadStep step) {
+        return details.of(step);
     }
 
     /** 把最新快照更新到三路进度上；只在应用线程执行。 */

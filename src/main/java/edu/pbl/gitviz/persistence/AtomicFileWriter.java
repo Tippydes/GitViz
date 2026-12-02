@@ -169,7 +169,12 @@ public final class AtomicFileWriter {
         }
     }
 
-    private static void deleteQuietly(Path file) {
+    /**
+     * 删除一个临时文件，删不掉就算了（目标文件完好，残留的 {@code .tmp} 由下次启动清理）。
+     *
+     * <p>包级可见：分析缓存的写入收尾也要清理 {@code meta.json} 的临时文件，不该再抄一份。
+     */
+    static void deleteQuietly(Path file) {
         try {
             Files.deleteIfExists(file);
         } catch (IOException ignored) {

@@ -160,8 +160,11 @@ final class LoadingDialog {
                 // 记住完成时的文字：检查缓存的结论（命中 / 需要重建）要留在这行里，
                 // 否则这一步打勾之后文字又变回"检查缓存"，用户就看不到结论了（§2.2.6(a)）
                 concluded[index] = shown;
-            } else if (done && concluded[index] != null) {
-                text.setText(concluded[index]);
+            } else if (done) {
+                // 对话框 300 毫秒后才创建：这一步可能早就完成了，而 Task 的 message 已经换成了下一步。
+                // 结论从 LoadTask 按步骤留下的记录里取，不能只看本实例的 concluded
+                String kept = concluded[index] != null ? concluded[index] : task.detailOf(step);
+                text.setText(kept != null ? kept : LoadTask.label(step));
             } else {
                 text.setText(LoadTask.label(step));
             }

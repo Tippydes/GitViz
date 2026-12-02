@@ -2,8 +2,9 @@ package edu.pbl.gitviz.service;
 
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.FileChange;
-import edu.pbl.gitviz.persistence.CacheStore;
+import edu.pbl.gitviz.persistence.AnalysisCache;
 import edu.pbl.gitviz.persistence.DataDirectory;
+import edu.pbl.gitviz.persistence.RepositoryStore;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitService;
 import edu.pbl.gitviz.testutil.TestRepo;
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -105,7 +107,7 @@ class RepositoryCacheTest {
         RepositoryLoader loader = loader(repo.gitService());
         RepositorySession first = loader.load(repo.root());
         data.registry().recordOpened(first.record());
-        Path commitsCsv = cacheOf(first.record().repoId()).resolve(CacheStore.COMMITS_FILE);
+        Path commitsCsv = cacheOf(first.record().repoId()).resolve(AnalysisCache.COMMITS_FILE);
         List<String> lines = Files.readAllLines(commitsCsv, StandardCharsets.UTF_8);
         Files.write(commitsCsv, lines.subList(0, lines.size() - 1), StandardCharsets.UTF_8);
 
@@ -125,7 +127,7 @@ class RepositoryCacheTest {
         RepositoryLoader loader = loader(repo.gitService());
         RepositorySession first = loader.load(repo.root());
         data.registry().recordOpened(first.record());
-        Files.delete(cacheOf(first.record().repoId()).resolve(CacheStore.META_FILE));
+        Files.delete(cacheOf(first.record().repoId()).resolve(AnalysisCache.META_FILE));
 
         RepositorySession rebuilt = loader.load(repo.root());
 
@@ -167,7 +169,7 @@ class RepositoryCacheTest {
         assertFalse(Files.exists(data.repositoriesFile()));
         try (Stream<Path> files = Files.walk(data.dataRoot())) {
             assertEquals(List.of(), files.filter(path -> path.getFileName().toString()
-                    .equals(CacheStore.META_FILE)).toList(), "取消时不能留下 meta.json");
+                    .equals(AnalysisCache.META_FILE)).toList(), "取消时不能留下 meta.json");
         }
 
         RepositorySession next = loader.load(repo.root());
@@ -195,22 +197,59 @@ class RepositoryCacheTest {
         assertFalse(Files.exists(cache.resolve(session.record().repoId())));
     }
 
-    /** 缓存目录不属于本仓库（目录被手工复制）：不认，重建成自己的。 */
+    /** 缓存目录不属于本仓库（meta.json 里的 repoId 被改成别的）：不认，重建成自己的。 */
     @Test
     void aCacheCopiedFromAnotherRepositoryIsIgnored() throws Exception {
         TestRepo repo = repositoryWithMixedHistory(temp);
         RepositoryLoader loader = loader(repo.gitService());
         RepositorySession first = loader.load(repo.root());
         data.registry().recordOpened(first.record());
-        // 把缓存目录改名成另一个 UUID：目录名与 meta 里的 repoId 不一致
-        Path dir = cacheOf(first.record().repoId());
-        Path other = dir.resolveSibling(java.util.UUID.randomUUID().toString());
-        Files.move(dir, other);
+        // 目录名仍是本仓库的 repoId，但文件内容自称属于另一个仓库——目录被手工复制过就长这样
+        Path meta = cacheOf(first.record().repoId()).resolve(AnalysisCache.META_FILE);
+        String json = Files.readString(meta, StandardCharsets.UTF_8);
+        Files.writeString(meta, json.replace(first.record().repoId(), java.util.UUID.randomUUID().toString()),
+                StandardCharsets.UTF_8);
+        List<LoadProgress> events = new ArrayList<>();
 
-        RepositorySession second = loader.load(repo.root());
+        RepositorySession second = loader.load(repo.root(), new CancellationToken(), events::add);
 
         assertEquals(CacheStatus.Kind.FULL_BUILD, second.cacheStatus().kind());
+        assertEquals("需全量构建（缓存不属于该仓库）", events.stream()
+                        .filter(progress -> progress.step() == LoadStep.CACHE_CHECK)
+                        .reduce((earlier, later) -> later)
+                        .orElseThrow()
+                        .detail(),
+                "这一步要说明是 repoId 对不上，而不是笼统的「没有缓存」");
         assertEquals(first.commits(), second.commits());
+    }
+
+    /** 关掉缓存后，一个从未打开过的仓库也要得到"未启用缓存"，而不是"还没有缓存"。 */
+    @Test
+    void aDisabledCacheIsReportedAsDisabledEvenForARepositoryWithoutAnyRecord() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        PersistenceService persistence = PersistenceService.open(temp.resolve("disabled-data"),
+                java.time.Clock.systemDefaultZone());
+        try {
+            AnalysisCache disabled = persistence.runtime().newAnalysisCache();
+            disabled.setEnabled(false);
+            RepositoryLoader loader = new RepositoryLoader(repo.gitService(),
+                    RepositoryStore.load(persistence.runtime()), disabled);
+            List<LoadProgress> events = new ArrayList<>();
+
+            RepositorySession session = loader.load(repo.root(), new CancellationToken(), events::add);
+
+            // 原因是"用户关了缓存"，不是"这个仓库还没有缓存"——两者对用户的含义完全不同
+            assertEquals(CacheStatus.Kind.DISABLED, session.cacheStatus().kind());
+            assertEquals("未启用缓存", events.stream()
+                            .filter(progress -> progress.step() == LoadStep.CACHE_CHECK)
+                            .reduce((earlier, later) -> later)
+                            .orElseThrow()
+                            .detail());
+            assertFalse(Files.exists(new DataDirectory(persistence.dataDirectory())
+                    .cacheDirectory(session.record().repoId())), "关掉缓存时不建目录");
+        } finally {
+            persistence.close();
+        }
     }
 
     /**

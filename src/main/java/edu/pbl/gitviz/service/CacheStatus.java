@@ -1,5 +1,7 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.persistence.AnalysisCache;
+
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -81,6 +83,24 @@ public record CacheStatus(Kind kind, OffsetDateTime builtAt) {
             case REBUILT_CORRUPT -> "缓存损坏，已重新构建";
             case WRITE_FAILED -> "未能写入缓存";
             case SKIPPED -> "未写入缓存";
+        };
+    }
+
+    /**
+     * P2「检查缓存」一行括号里的结论（§2.2.6(a)）：用户要能看出这次为什么快或慢。
+     *
+     * <p>文案放在服务层而不是缓存里头：持久化层只回答"为什么不能用"，怎么对用户说属于这一层
+     * （{@code AnalysisCache.Lookup} 只给原因）。
+     */
+    public static String conclusionOf(AnalysisCache.Lookup.Kind kind) {
+        return switch (kind) {
+            case DISABLED -> "未启用缓存";
+            case MISSING -> "需全量构建（还没有缓存）";
+            case UNREADABLE -> "需全量构建（元信息无法读取）";
+            case VERSION_MISMATCH -> "需全量构建（缓存格式版本不同）";
+            case REPO_ID_MISMATCH -> "需全量构建（缓存不属于该仓库）";
+            case HEAD_CHANGED -> "HEAD 已变化，需全量构建";
+            case HIT -> "缓存命中";
         };
     }
 }
