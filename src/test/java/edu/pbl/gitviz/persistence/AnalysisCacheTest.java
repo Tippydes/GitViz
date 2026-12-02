@@ -274,6 +274,9 @@ class AnalysisCacheTest {
                 StandardCharsets.UTF_8);
 
         assertEquals(AnalysisCache.Lookup.Kind.UNREADABLE, cache.inspect(repoId, HEAD).kind());
+        // 坏 JSON 由 JsonParser 抛 JsonParseException，它不是 IllegalState/IllegalArgument 的子类：
+        // 漏捕就会从 read() 漏成未受检异常，而不是按"缓存损坏"丢弃重建（§3.7 表 18）
+        assertThrows(CacheCorruptedException.class, () -> cache.read(repoId));
     }
 
     @Test

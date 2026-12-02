@@ -163,8 +163,7 @@ final class LoadingDialog {
             } else if (done) {
                 // 对话框 300 毫秒后才创建：这一步可能早就完成了，而 Task 的 message 已经换成了下一步。
                 // 结论从 LoadTask 按步骤留下的记录里取，不能只看本实例的 concluded
-                String kept = concluded[index] != null ? concluded[index] : task.detailOf(step);
-                text.setText(kept != null ? kept : LoadTask.label(step));
+                text.setText(completedText(step, concluded[index], task.detailOf(step)));
             } else {
                 text.setText(LoadTask.label(step));
             }
@@ -173,6 +172,23 @@ final class LoadingDialog {
                 text.getStyleClass().add("loading-step-active");
             }
         }
+    }
+
+    /**
+     * 已完成的步骤该显示什么文字。
+     *
+     * <p>优先用 {@link LoadTask} 按步骤留下的最新结论：本实例的 {@code concluded} 只记着"那一步当时
+     * 显示过的字"，可能已经过时——命中缓存之后再发现 CSV 损坏，结论会从"缓存命中"变成
+     * "缓存损坏，重新读取"，用户看到的必须是后者（§2.2.6(a)、#13 AC）。
+     *
+     * <p>没有结论的步骤（如"读取提交"只有计数）退回本实例记住的最后一次文字，这样打勾之后仍保留
+     * 最终数字；两者都没有时显示步骤名。
+     */
+    static String completedText(LoadStep step, String concluded, String detail) {
+        if (detail != null) {
+            return detail;
+        }
+        return concluded != null ? concluded : LoadTask.label(step);
     }
 
     /** 用户点了"取消"、按了 Esc 或关掉窗口：先让调用方终止后台任务，再关闭。 */

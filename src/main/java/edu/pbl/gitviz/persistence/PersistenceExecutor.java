@@ -43,6 +43,8 @@ public final class PersistenceExecutor implements AutoCloseable {
 
     private boolean draining;
     private boolean closed;
+    /** 退出时已放弃排队的工作：写线程此后不会再从队列里取任何东西。 */
+    private boolean aborted;
 
     public PersistenceExecutor() {
         this(new AtomicFileWriter(), failure -> { });
@@ -164,37 +166,40 @@ public final class PersistenceExecutor implements AutoCloseable {
         long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
         if (remainingMillis <= 0) {
             // 已经用完预算：不再等，直接结束线程，写了一半的临时文件由下次启动清理
-            worker.shutdownNow();
-            failPendingJobs();
+            abortQueuedAndShutdown();
             return;
         }
         try {
             if (!worker.awaitTermination(remainingMillis, TimeUnit.MILLISECONDS)) {
-                worker.shutdownNow();
-                failPendingJobs();
+                abortQueuedAndShutdown();
             }
         } catch (InterruptedException e) {
-            worker.shutdownNow();
-            failPendingJobs();
+            abortQueuedAndShutdown();
             Thread.currentThread().interrupt();
         }
     }
 
     /**
-     * 强停写线程后，把还没执行的任务连同它们的 future 一起作废。
+     * 放弃还没开始的工作，然后强停写线程。
      *
-     * <p>没有这一步，等待 {@link #submitJob} 返回值的调用方（例如打开仓库的后台线程在等缓存写完）
-     * 会永远等下去——工作线程已经被关掉，再也没有人会去完成这些 future。
+     * <p>顺序是关键：先在锁内清空队列并置位 {@code aborted}，再 {@code shutdownNow()}。反过来的话，
+     * 正在执行的任务一旦响应中断返回，{@code drain()} 会抢在清理之前进 {@link #takeNext()} 把本该作废的
+     * 任务取走、在已经置了中断标志的写线程上继续跑完，随后作废时队列已空，等 future 的调用方就永远
+     * 等不到结果（§3.6 ⑧、T25）。{@code aborted} 也让 {@code drain()} 不再取到任何新工作。
      */
-    private void failPendingJobs() {
+    private void abortQueuedAndShutdown() {
         Deque<Job> leftover;
         synchronized (lock) {
+            aborted = true;
             leftover = new ArrayDeque<>(jobs);
             jobs.clear();
             pending.clear();
             draining = false;
             lock.notifyAll();
         }
+        worker.shutdownNow();
+        // 没有这一步，等待 submitJob 返回值的调用方（例如打开仓库的后台线程在等缓存写完）
+        // 会永远等下去——工作线程已经被关掉，再也没有人会去完成这些 future
         for (Job job : leftover) {
             job.completion().completeExceptionally(
                     new CancellationException("持久化线程已关闭，排队中的写入被丢弃"));
@@ -231,6 +236,12 @@ public final class PersistenceExecutor implements AutoCloseable {
      */
     private Work takeNext() {
         synchronized (lock) {
+            if (aborted) {
+                // 已经放弃队列：正在执行的任务收尾后直接退出，不再碰剩下的工作
+                draining = false;
+                lock.notifyAll();
+                return null;
+            }
             Iterator<Map.Entry<Path, String>> iterator = pending.entrySet().iterator();
             if (iterator.hasNext()) {
                 Map.Entry<Path, String> next = iterator.next();

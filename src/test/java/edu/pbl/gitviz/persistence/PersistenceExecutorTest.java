@@ -15,8 +15,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -145,6 +147,7 @@ class PersistenceExecutorTest {
     void closingWithAJobStillQueuedFailsItsFutureInsteadOfLeavingTheCallerWaiting() throws Exception {
         executor = new PersistenceExecutor();
         CountDownLatch running = new CountDownLatch(1);
+        AtomicBoolean queuedRan = new AtomicBoolean();
         // 一个"卡住"的任务：它占住写线程，让后面那个任务无论如何都还没开始
         CompletableFuture<Void> blocking = executor.submitJob(() -> {
             running.countDown();
@@ -155,7 +158,7 @@ class PersistenceExecutorTest {
             }
         });
         assertTrue(running.await(5, TimeUnit.SECONDS));
-        CompletableFuture<Void> queued = executor.submitJob(() -> { });
+        CompletableFuture<Void> queued = executor.submitJob(() -> queuedRan.set(true));
 
         // 超时强停：排队中的任务永远不会被执行，等待它的调用方必须立刻拿到失败，而不是死等
         executor.close(Duration.ofMillis(50));
@@ -165,5 +168,7 @@ class PersistenceExecutorTest {
                 () -> queued.get(2, TimeUnit.SECONDS));
         assertEquals("持久化线程已关闭，排队中的写入被丢弃", error.getMessage());
         blocking.get(5, TimeUnit.SECONDS);
+        // 队列要先于 shutdownNow 清空：否则中断后的写线程可能抢在作废之前把这一项取走并跑完
+        assertFalse(queuedRan.get(), "已经作废的排队任务不能再在写线程上跑起来");
     }
 }

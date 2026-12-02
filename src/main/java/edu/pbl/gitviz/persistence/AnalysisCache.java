@@ -268,31 +268,13 @@ public final class AnalysisCache {
         if (!enabled) {
             return WriteOutcome.SKIPPED;
         }
-        if (executor == null) {
-            // 只读模式：状态栏已经有持续的只读提示，这里不再重复报"未能写入缓存"
-            return WriteOutcome.SKIPPED;
-        }
-        AtomicReference<WriteOutcome> outcome = new AtomicReference<>(WriteOutcome.FAILED);
-        CompletableFuture<Void> done;
-        try {
-            done = executor.submitJob(() -> outcome.set(writeAll(request, cancelled)));
-        } catch (IllegalStateException closing) {
-            return WriteOutcome.SKIPPED;
-        }
-        try {
-            // 用 get() 而不是 join()：程序退出时写线程可能被强停，join() 既等不到完成也不响应中断，
-            // 会把打开仓库的后台线程一起挂住（§3.6 ⑧ 退出最坏只等 3 秒）
-            done.get();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return WriteOutcome.FAILED;
-        } catch (ExecutionException e) {
-            return WriteOutcome.FAILED;
-        } catch (CancellationException discarded) {
-            // 退出时被丢弃的排队任务：这就是"没有写"，不是失败，状态栏不必报警
-            return WriteOutcome.SKIPPED;
-        }
-        return outcome.get();
+        // 只读模式下 executor 为 null，runQueued 直接返回"没写"：状态栏已经有持续的只读提示，
+        // 这里不再重复报"未能写入缓存"
+        //
+        // 等待期间被中断（用户点取消会让工作线程中断，见 MainWindow.abortLoading）时：取消标志
+        // 已经置位就说明真实原因是"这次不写了"，不该报成"未能写入缓存"
+        return runQueued(() -> writeAll(request, cancelled), WriteOutcome.SKIPPED,
+                () -> cancelled.getAsBoolean() ? WriteOutcome.CANCELLED : WriteOutcome.FAILED);
     }
 
     /**
@@ -348,26 +330,43 @@ public final class AnalysisCache {
     }
 
     /**
-     * 把一次目录操作排到写线程并等它结束。只读模式（没有执行器）或执行器已关闭时返回 {@code fallback}。
+     * 把一次目录操作排到写线程并等它结束。
+     *
+     * @param skipped 执行器不可用、已经关闭，或排队任务随程序退出被丢弃时的返回值——这些都不是失败
      */
-    private <T> T runQueued(Supplier<T> action, T fallback) {
+    private <T> T runQueued(Supplier<T> action, T skipped) {
+        return runQueued(action, skipped, () -> skipped);
+    }
+
+    /**
+     * 把一次写盘/删除排到写线程并等它结束（§3.6）。
+     *
+     * @param skipped   执行器不可用、已经关闭，或排队任务随程序退出被丢弃时的返回值——这些都不是失败
+     * @param onFailure 等待被中断或任务自己抛异常时的返回值
+     */
+    private <T> T runQueued(Supplier<T> action, T skipped, Supplier<T> onFailure) {
         if (executor == null) {
-            return fallback;
+            return skipped;
         }
-        AtomicReference<T> result = new AtomicReference<>(fallback);
+        AtomicReference<T> result = new AtomicReference<>(skipped);
         CompletableFuture<Void> done;
         try {
             done = executor.submitJob(() -> result.set(action.get()));
         } catch (IllegalStateException closing) {
-            return fallback;
+            return skipped;
         }
         try {
+            // 用 get() 而不是 join()：程序退出时写线程可能被强停，join() 既等不到完成也不响应中断，
+            // 会把打开仓库的后台线程一起挂住（§3.6 ⑧ 退出最坏只等 3 秒）
             done.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return fallback;
-        } catch (ExecutionException | CancellationException e) {
-            return fallback;
+            return onFailure.get();
+        } catch (ExecutionException e) {
+            return onFailure.get();
+        } catch (CancellationException discarded) {
+            // 退出时被丢弃的排队任务：这就是"没有写/没有删"，不是失败，状态栏不必报警
+            return skipped;
         }
         return result.get();
     }

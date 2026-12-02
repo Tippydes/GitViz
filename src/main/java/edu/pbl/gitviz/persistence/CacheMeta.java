@@ -1,11 +1,11 @@
 package edu.pbl.gitviz.persistence;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import edu.pbl.gitviz.model.CommitRecord;
 
 import java.time.OffsetDateTime;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 缓存元信息 {@code cache/{repoId}/meta.json}（§3.4.6 表 14）。
@@ -92,7 +92,9 @@ public record CacheMeta(int schemaVersion, String repoId, String headRef, String
                     JsonFieldReader.requireString(root, "gitVersion", 1, MAX_GIT_VERSION_LENGTH),
                     JsonFieldReader.requireOffsetDateTime(root, "builtAt"),
                     parseBuildMode(root));
-        } catch (IllegalStateException | IllegalArgumentException e) {
+        } catch (JsonParseException | IllegalStateException | IllegalArgumentException e) {
+            // JsonParseException 是 JsonSyntaxException 的父类：坏 JSON 由 JsonParser 抛出，
+            // 它不是 IllegalState/IllegalArgument 的子类，漏捕就会从 read() 里漏成未受检异常
             throw new CacheCorruptedException("meta.json 的字段不合法：" + e.getMessage(), e);
         }
     }
@@ -109,17 +111,11 @@ public record CacheMeta(int schemaVersion, String repoId, String headRef, String
 
     /**
      * repoId 必须是规范的 36 位小写 UUID：它同时是缓存目录名，随便一个字符串就能把读写引到
-     * 数据目录之外（{@code ".."}）。解析与构造共用这一份判断。
+     * 数据目录之外（{@code ".."}）。判断本身复用 {@link JsonFieldReader}，解析与构造共用一份实现。
      */
     static String requireCanonicalUuid(String value) {
         Objects.requireNonNull(value, "repoId");
-        boolean canonical;
-        try {
-            canonical = UUID.fromString(value).toString().equals(value);
-        } catch (IllegalArgumentException e) {
-            canonical = false;
-        }
-        if (!canonical) {
+        if (!JsonFieldReader.isCanonicalLowerUuid(value)) {
             throw new IllegalArgumentException("repoId 不是规范的 36 位小写 UUID: " + value);
         }
         return value;
