@@ -53,6 +53,16 @@ public final class DataDirectory {
         return root.resolve("repositories.json");
     }
 
+    /** 应用设置 {@code settings.json}（§3.4.2）。 */
+    public Path settingsFile() {
+        return root.resolve("settings.json");
+    }
+
+    /** 书签与笔记文件 {@code bookmarks.json}（§3.4.5）。 */
+    public Path bookmarksFile() {
+        return root.resolve("bookmarks.json");
+    }
+
     /** 单实例锁文件 {@code app.lock}（§3.2 表 7）。 */
     public Path lockFile() {
         return root.resolve("app.lock");
@@ -61,6 +71,21 @@ public final class DataDirectory {
     /** 运行日志目录 {@code logs/}（§3.2 表 7）。 */
     public Path logsDirectory() {
         return root.resolve("logs");
+    }
+
+    /** 分析缓存的根目录 {@code cache/}，每个仓库一个以 repoId 命名的子目录（§3.2 表 7）。 */
+    public Path cacheDirectory() {
+        return root.resolve("cache");
+    }
+
+    /**
+     * 某个仓库的缓存目录 {@code cache/{repoId}/}。
+     *
+     * <p>用 repoId 而不是路径命名：仓库文件夹可以移动，UUID 不变，缓存能继续使用；
+     * 路径里的冒号、反斜杠不能出现在文件夹名中，长路径还会撞上 Windows 的 260 字符限制（§3.2）。
+     */
+    public Path cacheDirectory(String repoId) {
+        return cacheDirectory().resolve(repoId);
     }
 
     /** 首次启动时创建目录。 */

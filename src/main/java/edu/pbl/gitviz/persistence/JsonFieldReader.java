@@ -159,6 +159,16 @@ public final class JsonFieldReader {
 
     public static OffsetDateTime requireOffsetDateTime(JsonObject obj, String key) {
         String raw = requireString(obj, key, 1, 64);
+        return parseOffsetDateTime(key, raw);
+    }
+
+    /** 可选 ISO-8601 时间；键缺失或值为 null 时返回 null。 */
+    public static OffsetDateTime optionalOffsetDateTime(JsonObject obj, String key) {
+        String raw = optionalString(obj, key, 64);
+        return raw == null ? null : parseOffsetDateTime(key, raw);
+    }
+
+    private static OffsetDateTime parseOffsetDateTime(String key, String raw) {
         try {
             return OffsetDateTime.parse(raw);
         } catch (DateTimeParseException e) {
@@ -298,7 +308,8 @@ public final class JsonFieldReader {
         return el.getAsBoolean();
     }
 
-    private static boolean isCanonicalLowerUuid(String value) {
+    /** 是否为规范的 36 位小写 UUID（{@link #requireUuid} 与缓存元信息共用）。 */
+    static boolean isCanonicalLowerUuid(String value) {
         if (value.length() != 36) {
             return false;
         }

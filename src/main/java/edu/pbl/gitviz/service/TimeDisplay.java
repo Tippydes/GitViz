@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.TimeZoneMode;
@@ -49,6 +50,16 @@ public final class TimeDisplay {
     /** 默认：提交者时区，{@code yyyy-MM-dd HH:mm}。 */
     public static TimeDisplay defaults() {
         return new TimeDisplay(TimeZoneMode.COMMIT, DEFAULT_PATTERN, ZoneId.systemDefault());
+    }
+
+    /**
+     * 按设置中的时间格式与时区构造（§3.4.2 表 9 的 {@code dateTimePattern}、{@code timeZoneMode}）。
+     *
+     * @param localZone 本机时区；只在 {@link TimeZoneMode#LOCAL} 时使用
+     */
+    public static TimeDisplay of(AppSettings settings, ZoneId localZone) {
+        Objects.requireNonNull(settings, "settings");
+        return new TimeDisplay(settings.timeZoneMode(), settings.dateTimePattern(), localZone);
     }
 
     public TimeZoneMode mode() {

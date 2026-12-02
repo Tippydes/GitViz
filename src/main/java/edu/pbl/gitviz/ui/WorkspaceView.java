@@ -1,11 +1,13 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.ActiveTab;
+import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterState;
+import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.StatsService;
@@ -37,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -78,6 +81,7 @@ public final class WorkspaceView extends BorderPane {
     private final HistoryView historyView;
     private final StatsView statsView;
     private final CommitDetailView commitDetailView;
+    private final BookmarkService bookmarkService;
     /** P3 与 P4 共用同一份筛选条件（§2.3.3）。 */
     private final FilterState filterState = new FilterState();
 
@@ -89,6 +93,8 @@ public final class WorkspaceView extends BorderPane {
     private boolean showingDetail;
     private StatsService.Report currentStatsReport;
     private boolean statsDirty;
+    /** P7 是模态对话框，但主窗口场景级 Ctrl+D 仍会收到按键；用它阻止嵌套打开多个 P7。 */
+    private boolean bookmarkEditorOpen;
     /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
     private String currentRepoId;
     /** 程序化修改选项时不触发"切换仓库"。 */
@@ -96,17 +102,20 @@ public final class WorkspaceView extends BorderPane {
 
     public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay,
                          DiffService diffService,
+                         BookmarkService bookmarkService,
                          Executor backgroundExecutor,
                          Runnable onHome,
                          Runnable onRefresh,
                          Consumer<Path> onSwitchRepo,
-                         Runnable onOpenOther) {
+                         Runnable onOpenOther,
+                         Runnable onOpenSettings) {
         Objects.requireNonNull(timeDisplay, "timeDisplay");
+        this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
-                this::openCommitDetail, this::showStatusHint);
+                this::openCommitDetail, this::openBookmarkEditor, this::showStatusHint);
         statsView = new StatsView(historyView::resetFilters, this::editFiltersFromStats, this::drillDownToAuthor);
         historyView.visibleCountProperty().addListener((observable, previous, current) -> {
             if (activeTab == ActiveTab.HISTORY && !showingDetail) {
@@ -119,10 +128,11 @@ public final class WorkspaceView extends BorderPane {
         filterState.endDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         statusHintTimer.setOnFinished(event -> updateHistoryStatus());
         commitDetailView = new CommitDetailView(
-                diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
+                diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus,
+                this::openBookmarkEditor);
 
         contentHost.getChildren().addAll(historyView, statsView, commitDetailView);
-        setTop(createToolbar(onHome, onRefresh));
+        setTop(createToolbar(onHome, onRefresh, Objects.requireNonNull(onOpenSettings, "onOpenSettings")));
         setLeft(createNavigation());
         setCenter(contentHost);
         setBottom(createStatusBar());
@@ -156,6 +166,7 @@ public final class WorkspaceView extends BorderPane {
                 : new Tooltip(String.join("\n", session.warnings())));
         // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
         historyView.setSession(session, resetFilters);
+        historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(session.record().repoId()));
         setRecent(recent, session.record().repoId());
         if (activeTab == ActiveTab.STATS) {
             showStatsPanel();
@@ -213,6 +224,16 @@ public final class WorkspaceView extends BorderPane {
         updatingSelector = false;
     }
 
+    /** P3 列表与摘要的分隔比例；退出时写入 settings.json（§3.6 ⑧）。 */
+    public double historySplit() {
+        return historyView.historySplit();
+    }
+
+    /** 启动时恢复上次的分隔比例（0.3～0.8，超出范围的值已被持久化层回退）。 */
+    public void setHistorySplit(double split) {
+        historyView.setHistorySplit(split);
+    }
+
     /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
     public void clear() {
         statusHintTimer.stop();
@@ -221,6 +242,7 @@ public final class WorkspaceView extends BorderPane {
         activeTab = ActiveTab.HISTORY;
         commitDetailView.clear();
         historyView.clear();
+        historyView.setBookmarkedHashes(Set.of());
         statsView.clear();
         statsDirty = false;
         showHistoryPanel();
@@ -261,6 +283,42 @@ public final class WorkspaceView extends BorderPane {
     public void detailNext() {
         if (showingDetail) {
             commitDetailView.goNext();
+        }
+    }
+
+    /** Ctrl+D：P3 编辑当前选中提交，P5 编辑当前查看提交；其他页面忽略。 */
+    public void openBookmarkForCurrent() {
+        if (currentSession == null || activeTab != ActiveTab.HISTORY || bookmarkEditorOpen) {
+            return;
+        }
+        CommitRecord commit = showingDetail
+                ? commitDetailView.currentCommit().orElse(null)
+                : historyView.selectedCommit();
+        if (commit == null) {
+            showStatusHint("请先选择一条提交，再按 Ctrl+D");
+            return;
+        }
+        openBookmarkEditor(commit);
+    }
+
+    private void openBookmarkEditor(CommitRecord commit) {
+        if (currentSession == null || commit == null || bookmarkEditorOpen) {
+            return;
+        }
+        bookmarkEditorOpen = true;
+        try {
+            CommitBookmark draft = bookmarkService.draftFor(currentSession.record().repoId(), commit);
+            BookmarkDialog.show(getScene().getWindow(), bookmarkService, commit, draft)
+                    .ifPresent(result -> {
+                        Set<String> hashes = bookmarkService.bookmarkedHashes(currentSession.record().repoId());
+                        historyView.setBookmarkedHashes(hashes);
+                        showStatusHint(result.action() == BookmarkDialog.Action.SAVED
+                                ? "书签已保存" : "书签已删除");
+                    });
+        } catch (IllegalArgumentException e) {
+            MessageDialog.inform(getScene().getWindow(), "无法打开书签", e.getMessage());
+        } finally {
+            bookmarkEditorOpen = false;
         }
     }
 
@@ -357,7 +415,12 @@ public final class WorkspaceView extends BorderPane {
         filterState.onlyAuthor(email);
     }
 
-    /** 状态栏（P3）：提交总数、当前显示数、作者数（§2.2.2 ⑦）。 */
+    /**
+     * 状态栏（P3）：提交总数、当前显示数、作者数与缓存状态（§2.2.2 ⑦）。
+     *
+     * <p>缓存状态由服务层给成一句话（"已从本地缓存加载（构建于 …）"），这里只管拼接：
+     * 界面不需要知道"命中""重建""写失败"分别是哪种情况。
+     */
     private void updateHistoryStatus() {
         statusHintTimer.stop();
         if (activeTab != ActiveTab.HISTORY || showingDetail) {
@@ -365,8 +428,15 @@ public final class WorkspaceView extends BorderPane {
         }
         int total = currentSession == null ? 0 : currentSession.commitCount();
         int authors = currentSession == null ? 0 : currentSession.authorCount();
-        statusSummaryLabel.setText("提交 " + total + " · 显示 " + historyView.visibleCountProperty().get()
-                + " · 作者 " + authors);
+        StringBuilder summary = new StringBuilder()
+                .append("提交 ").append(total)
+                .append(" · 显示 ").append(historyView.visibleCountProperty().get())
+                .append(" · 作者 ").append(authors);
+        String cacheText = currentSession == null ? "" : currentSession.cacheStatus().describe();
+        if (!cacheText.isEmpty()) {
+            summary.append(" · ").append(cacheText);
+        }
+        statusSummaryLabel.setText(summary.toString());
         shortcutsLabel.setText(HISTORY_SHORTCUTS);
     }
 
@@ -442,7 +512,7 @@ public final class WorkspaceView extends BorderPane {
         repoSelector.getSelectionModel().select(index);
     }
 
-    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh) {
+    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh, Runnable onOpenSettings) {
         Button homeButton = new Button("⌂ 首页");
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
@@ -488,7 +558,11 @@ public final class WorkspaceView extends BorderPane {
         refreshButton.setTooltip(new Tooltip("重新读取提交历史（F5）"));
         refreshButton.setOnAction(event -> onRefresh.run());
 
-        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton);
+        Button settingsButton = new Button("设置");
+        settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
+        settingsButton.setOnAction(event -> onOpenSettings.run());
+
+        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton, settingsButton);
         toolbar.getStyleClass().add("workspace-toolbar");
         return toolbar;
     }
