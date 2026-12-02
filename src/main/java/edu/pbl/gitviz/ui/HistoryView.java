@@ -294,6 +294,16 @@ public final class HistoryView extends VBox {
         return selection.resolve(visibleCommits);
     }
 
+    /** 该提交是否在当前筛选结果中；P6 双击书签时用它决定要不要先清空筛选（T12）。 */
+    public boolean containsVisible(String hash) {
+        return visibleHashes.contains(hash);
+    }
+
+    /** 当前筛选结果的哈希快照，供 P6 双击书签进入 P5 时作为"上一条 / 下一条"的依据（T08、T12）。 */
+    public List<String> visibleHashes() {
+        return visibleCommits.stream().map(CommitRecord::hash).toList();
+    }
+
     /** 更新当前仓库有书签的提交集合，并立即重绘列表与时间线中的 ★。 */
     public void setBookmarkedHashes(Set<String> hashes) {
         bookmarkedHashes = Set.copyOf(hashes);
