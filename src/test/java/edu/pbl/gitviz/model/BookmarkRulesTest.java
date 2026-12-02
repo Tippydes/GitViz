@@ -51,4 +51,12 @@ class BookmarkRulesTest {
                 BookmarkRules.MAX_SUBJECT_SNAPSHOT_LENGTH));
         assertEquals(null, BookmarkRules.truncateSnapshot(null, 10));
     }
+
+    /** P6 标签栏与 P7 输入提示共用同一条去重/排序规则，两处不能算出不同结果。 */
+    @Test
+    void distinctSortedTagsKeepsTheFirstSpellingAndSortsIgnoringCase() {
+        assertEquals(List.of("Bug修复", "docs", "测试"),
+                BookmarkRules.distinctSortedTags(List.of("docs", "Bug修复", "BUG修复", "测试", " ")));
+        assertEquals(List.of(), BookmarkRules.distinctSortedTags(List.of()));
+    }
 }

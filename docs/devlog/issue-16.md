@@ -41,7 +41,8 @@
    - 失效卡片：灰色虚线边框 + "已失效"徽标，标题用快照显示，悬停徽标说明原因。
    - 底部"共 N 条书签（M 条失效）"按全部书签统计；标题旁另显示"显示 x / y 条"反映当前筛选。
 2. **交互**：双击有效书签进 P5（T12），双击失效书签弹出 P9 说明（T23）；Enter 打开 P7（T14）；
-   右键菜单提供"查看该提交"（仅有效）与"编辑…"。双击空白处不会误触发卡片动作。
+   右键菜单提供"查看该提交"（失效项灰掉不可点）与"编辑…"。双击空白处（含卡片下方的空单元格）
+   不会误触发卡片动作。
 3. **样式**：`gitviz.css` 新增 P6 段，卡片 / 虚线失效框 / 标签筛选 / 选中态全部引用根色板变量，
    没有引入硬编码颜色。
 
@@ -50,8 +51,9 @@
 - 列表用虚拟化的 `ListView` + 自定义 `ListCell`，卡片作为 graphic 撑满单元格；书签数量通常只有几十条，
   但这样与 P3 的列表保持同一套滚动与键盘行为。
 - 搜索不做 300 毫秒防抖：书签规模小，逐键过滤即时反馈更直接；P3 的防抖是为了避免反复筛选上万条提交。
-- 空状态区分"这个仓库还没有书签"与"筛选后没有结果"两种吗？当前只在没有任何书签时给出引导文案；
-  筛选无结果时列表自然为空，标签栏与搜索框仍然可见，用户能看出是自己筛掉了。
+- 空状态分两种：仓库一条书签都没有时给"去提交历史里加一条"的引导；有书签但当前条件筛不出结果时
+  显示"没有符合条件的书签 / 换个关键词，或点标签栏的'全部'"。两个占位节点在构造时各建一次，
+  切换关键词不重建（否则每敲一个字都要造一遍 Label）。
 
 ---
 
@@ -75,9 +77,10 @@
 
 - `WorkspaceTabTest` 改为验证 `BOOKMARKS` 原样恢复（原断言是 P6 接入前的回退行为）。
 - `BookmarksViewTest`（3 例）：笔记预览只取第一行、`\r\n`、截断与边界、空白笔记。
-- 新增 `BookmarkDanglingTest`：在 `@TempDir` 里造真实仓库，给 HEAD 加书签后用
-  `git commit --amend` 改写历史，重新打开仓库，断言书签变为失效、快照标题与作者不变、笔记与标签保留、
-  主键不变。
+- `BookmarkDanglingTest`（4 例）：在 `@TempDir` 里造真实仓库并改写历史——
+  `git commit --amend` 后书签失效、快照标题与作者不变、笔记与标签保留、主键不变；
+  `git reset --hard` 后同样失效且缓存按新 HEAD 全量重建、`bookmarks.json` 一个字节不变；
+  删除失效书签后该条从文件中消失；关闭缓存（直读 `git log`）时有效与失效的匹配同样正确。
 
 ---
 
@@ -95,3 +98,24 @@
   5. 选中书签按 Enter 打开 P7，改笔记保存，确认卡片与 P3 的 ★ 同步刷新；
   6. 在命令行 `git commit --amend` 改写某条已加书签的提交，回程序按 F5，确认卡片变灰虚线、标"已失效"；
      双击它，选"删除书签"，确认 `bookmarks.json` 中该条已移除。
+
+---
+
+## 复审修正（PR #45）
+
+| 意见 | 原因 | 修法 |
+| --- | --- | --- |
+| 硬性：P6 样式用 `derive()` 算悬停色 | 主干 #43 约定"悬停底色与强调淡底按主题各自定义"，`derive(-gv-surface, -4%)` 在深色下会让底色反而更黑 | `.bookmark-tag-filter:hover` 改用 `-gv-hover`，并给 `.bookmark-tag-filter` 补 `-fx-text-fill: -gv-text`（默认文字色在深色下不跟随） |
+| 硬性：P6 段 8 处字号仍写 `px` | #43 已把全站字号换成 `em`，让 P8 的界面字号（12～20）整体缩放；写死 `px` 的卡片与标签不会跟着变 | `11px → 0.786em`、`12px → 0.857em`、`13px → 0.929em`、`14px → 1em`（基准 14px，与原值等价） |
+| T12 清空筛选没停掉关键词防抖 | `openCommitFromBookmark` 直接调 `filterState.reset()`；关键词框里有未满 300 ms 的输入时，状态里本来就是空串，`reset()` 不触发变化、计时器不停，300 ms 后旧文字回写又把列表筛空 | 改调 `historyView.resetFilters()`，它先 `discardPendingKeyword()` 再重置状态 |
+| 双击列表空白处误触卡片 | `ListView` 的空白区域也是一格 `isEmpty()` 为 true 的 `ListCell`，只判断 `instanceof ListCell` 会把空白算成卡片 | `isOnCard` 改为 `cell.isEmpty()` 时返回 false |
+| 失效书签的"查看该提交"可点但无反应 | 右键菜单按单元格复用，没跟 `valid()` 走 | 菜单项 `disableProperty` 绑定到 `itemProperty()`，失效项灰掉 |
+| 筛选无结果却显示"这个仓库还没有书签" | `applyQuery` 每次都无条件挂"仓库没有书签"的占位 | 分两个常驻占位节点：`entries.isEmpty()` 用引导文案，否则用"没有符合条件的书签" |
+| 重复代码 | `allTags()` 与 `BookmarkService.existingTags()` 各写一遍去重排序；三处 ToggleGroup 防取消监听；空说明回退手写 | 新增 `BookmarkRules.distinctSortedTags`、`UiSupport.keepOneSelected`，标题回退复用 `UiSupport.commitSubjectText` |
+| 类注释未同步 | `WorkspaceView` 注释还停在 P3/P4 与 Ctrl+1/2 | 补 P6、Ctrl+3 与 P7/P9 的位置说明 |
+
+合并：`origin/main`（`6fcf900`，已含 #43）merge 进分支，冲突两处——`README.md` 的代码结构段两边都新增了类，
+`WorkspaceView` 构造器一边加 `bookmarksView`、一边加 `onOpenSettings`/`historySplit`，两边都保留。
+
+测试：`./mvnw -o test` → **484 例通过**（合入 main 后的基准 480 例，本轮的 `BookmarkDanglingTest` 3 例与
+`BookmarkRulesTest` 1 例是新增）。

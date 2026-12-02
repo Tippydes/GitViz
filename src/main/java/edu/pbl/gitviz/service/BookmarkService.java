@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -108,15 +107,11 @@ public final class BookmarkService {
 
     /** 当前仓库已有的标签，按不区分大小写去重后自然排序，供 P7 输入提示。 */
     public List<String> existingTags(String repoId) {
-        Map<String, String> byKey = new HashMap<>();
+        List<String> tags = new ArrayList<>();
         for (CommitBookmark bookmark : forRepository(repoId)) {
-            for (String tag : bookmark.tags()) {
-                byKey.putIfAbsent(tag.toLowerCase(Locale.ROOT), tag);
-            }
+            tags.addAll(bookmark.tags());
         }
-        return byKey.values().stream()
-                .sorted(String.CASE_INSENSITIVE_ORDER)
-                .toList();
+        return BookmarkRules.distinctSortedTags(tags);
     }
 
     /** 查找当前仓库中某次提交的书签。 */

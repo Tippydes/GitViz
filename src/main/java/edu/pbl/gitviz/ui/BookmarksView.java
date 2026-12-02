@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.BookmarkRules;
 import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.BookmarkEntry;
@@ -28,10 +29,8 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -61,6 +60,9 @@ public final class BookmarksView extends VBox {
     private final ComboBox<BookmarkQuery.Sort> sortBox = new ComboBox<>();
     private final ListView<BookmarkEntry> list = new ListView<>();
     private final Label footerLabel = new Label();
+    /** 两种空状态各建一次：每敲一个字都重建占位节点没有意义，也会让滚动位置与焦点闪一下。 */
+    private final Node noBookmarksPlaceholder = createNoBookmarksPlaceholder();
+    private final Node noMatchPlaceholder = createNoMatchPlaceholder();
 
     private List<BookmarkEntry> entries = List.of();
     private String selectedTag;
@@ -154,14 +156,25 @@ public final class BookmarksView extends VBox {
     private ListView<BookmarkEntry> createList() {
         list.getStyleClass().add("bookmark-list");
         list.setCellFactory(view -> new BookmarkCell());
-        list.setPlaceholder(emptyPlaceholder());
+        list.setPlaceholder(noBookmarksPlaceholder);
         return list;
     }
 
-    private Node emptyPlaceholder() {
-        Label title = new Label("这个仓库还没有书签");
+    /** 仓库一条书签都没有时的引导。 */
+    private Node createNoBookmarksPlaceholder() {
+        return placeholder("这个仓库还没有书签",
+                "在提交历史中选中一条提交，按 Ctrl+D 或右键“加入书签”，即可写下标签与笔记。");
+    }
+
+    /** 有书签、只是当前搜索/标签条件筛不出结果时的提示。 */
+    private Node createNoMatchPlaceholder() {
+        return placeholder("没有符合条件的书签", "换个关键词，或点标签栏的“全部”看所有书签。");
+    }
+
+    private Node placeholder(String titleText, String hintText) {
+        Label title = new Label(titleText);
         title.getStyleClass().add("empty-state-title");
-        Label hint = new Label("在提交历史中选中一条提交，按 Ctrl+D 或右键“加入书签”，即可写下标签与笔记。");
+        Label hint = new Label(hintText);
         hint.getStyleClass().add("muted");
         hint.setWrapText(true);
         hint.setMaxWidth(460);
@@ -194,14 +207,19 @@ public final class BookmarksView extends VBox {
         });
     }
 
-    /** 双击空白处不应触发卡片动作：确认点击落在某个卡片上。 */
+    /**
+     * 双击空白处不应触发卡片动作：确认点击落在某个真实卡片上。
+     *
+     * <p>{@code ListView} 的空白区域填充的是一格{@code isEmpty()} 为 true 的 {@code ListCell}，
+     * 只判断 {@code instanceof ListCell} 会把卡片下方的空白也算成卡片。
+     */
     private boolean isOnCard(MouseEvent event) {
         if (!(event.getTarget() instanceof Node target)) {
             return false;
         }
         for (Node node = target; node != null && node != list; node = node.getParent()) {
-            if (node instanceof ListCell<?>) {
-                return true;
+            if (node instanceof ListCell<?> cell) {
+                return !cell.isEmpty();
             }
         }
         return false;
@@ -232,11 +250,7 @@ public final class BookmarksView extends VBox {
                 tagBar.getChildren().add(button);
             }
             // 导航式单选：再次点击当前标签不会取消选中，否则列表会在"全部"与空结果之间跳
-            group.selectedToggleProperty().addListener((observable, previous, current) -> {
-                if (current == null && previous != null) {
-                    previous.setSelected(true);
-                }
-            });
+            UiSupport.keepOneSelected(group);
         } finally {
             rebuildingTags = false;
         }
@@ -256,15 +270,13 @@ public final class BookmarksView extends VBox {
         return button;
     }
 
-    /** 本仓库书签用到的全部标签，不区分大小写去重，保留首次出现的写法（与 P7 的提示一致）。 */
+    /** 本仓库书签用到的全部标签（与 P7 的输入提示同一条去重/排序规则）。 */
     private List<String> allTags() {
-        Map<String, String> byKey = new LinkedHashMap<>();
+        List<String> tags = new ArrayList<>();
         for (BookmarkEntry entry : entries) {
-            for (String tag : entry.bookmark().tags()) {
-                byKey.putIfAbsent(tag.toLowerCase(Locale.ROOT), tag);
-            }
+            tags.addAll(entry.bookmark().tags());
         }
-        return byKey.values().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        return BookmarkRules.distinctSortedTags(tags);
     }
 
     private void applyQuery() {
@@ -274,7 +286,9 @@ public final class BookmarksView extends VBox {
         summaryLabel.setText("显示 " + visible.size() + " / " + entries.size() + " 条");
         int dangling = (int) entries.stream().filter(entry -> !entry.valid()).count();
         footerLabel.setText("共 " + entries.size() + " 条书签（" + dangling + " 条失效）");
-        list.setPlaceholder(emptyPlaceholder());
+        // 仓库本来就没有书签，才提示"去提交历史里加一条"；只是筛不出结果时要说清是条件的问题，
+        // 否则底部写着"共 N 条书签"、中间却说"这个仓库还没有书签"（§2.2.5 ②）
+        list.setPlaceholder(entries.isEmpty() ? noBookmarksPlaceholder : noMatchPlaceholder);
     }
 
     private String selectedBookmarkId() {
@@ -328,6 +342,12 @@ public final class BookmarksView extends VBox {
                     onOpenCommit.accept(item.commit());
                 }
             });
+            // 失效书签没有可查看的提交：菜单项灰掉，而不是让人点一下发现没反应
+            viewCommit.disableProperty().bind(Bindings.createBooleanBinding(
+                    () -> {
+                        BookmarkEntry item = getItem();
+                        return item == null || !item.valid();
+                    }, itemProperty()));
             MenuItem edit = new MenuItem("编辑…");
             edit.setOnAction(event -> {
                 BookmarkEntry item = getItem();
@@ -362,7 +382,7 @@ public final class BookmarksView extends VBox {
 
             Label hash = new Label(UiSupport.shortHash(bookmark.commitHash()));
             hash.getStyleClass().add("bookmark-card-hash");
-            Label subject = new Label(entry.subject().isEmpty() ? "（无提交说明）" : entry.subject());
+            Label subject = new Label(UiSupport.commitSubjectText(entry.subject(), false));
             subject.getStyleClass().add("bookmark-card-title");
             subject.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(subject, Priority.ALWAYS);

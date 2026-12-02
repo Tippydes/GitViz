@@ -1350,20 +1350,21 @@
 
 .bookmarks-toolbar .text-field,
 .bookmarks-toolbar .combo-box {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
 }
 
 .bookmark-tag-filter {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
     -fx-border-radius: 12;
     -fx-background-radius: 12;
     -fx-padding: 2 10;
+    -fx-text-fill: -gv-text;
 }
 
 .bookmark-tag-filter:hover {
-    -fx-background-color: derive(-gv-surface, -4%);
+    -fx-background-color: -gv-hover;
 }
 
 /* 选中的标签用深色底，与左侧导航的选中项保持一致 */
@@ -1415,12 +1416,12 @@
 
 .bookmark-card-hash {
     -fx-font-family: "Monospaced";
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
 .bookmark-card-title {
-    -fx-font-size: 14px;
+    -fx-font-size: 1em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
@@ -1430,7 +1431,7 @@
 }
 
 .bookmark-dangling-badge {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.786em;
     -fx-text-fill: -gv-warning;
     -fx-background-color: -gv-warning-bg;
     -fx-border-color: -gv-warning-border;
@@ -1441,16 +1442,16 @@
 }
 
 .bookmark-card-note {
-    -fx-font-size: 13px;
+    -fx-font-size: 0.929em;
     -fx-text-fill: -gv-text;
 }
 
 .bookmark-card-meta {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
 .bookmarks-footer {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }

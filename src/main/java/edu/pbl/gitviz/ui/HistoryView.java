@@ -190,11 +190,7 @@ public final class HistoryView extends VBox {
         timelineToggle.getStyleClass().add("view-toggle");
         listToggle.setTooltip(UiSupport.tooltip("按时间倒序列出提交，信息密度更高"));
         timelineToggle.setTooltip(UiSupport.tooltip("按日期分组，用竖线与圆点看什么时候集中提交"));
-        group.selectedToggleProperty().addListener((obs, prev, curr) -> {
-            if (curr == null && prev != null) {
-                ((ToggleButton) prev).setSelected(true);
-            }
-        });
+        UiSupport.keepOneSelected(group);
         listToggle.setOnAction(event -> showListView());
         timelineToggle.setOnAction(event -> showTimelineView());
         HBox box = new HBox(4, listToggle, timelineToggle);
