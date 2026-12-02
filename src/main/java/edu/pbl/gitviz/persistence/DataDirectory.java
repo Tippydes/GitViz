@@ -53,6 +53,11 @@ public final class DataDirectory {
         return root.resolve("repositories.json");
     }
 
+    /** 书签与笔记文件 {@code bookmarks.json}（§3.4.5）。 */
+    public Path bookmarksFile() {
+        return root.resolve("bookmarks.json");
+    }
+
     /** 单实例锁文件 {@code app.lock}（§3.2 表 7）。 */
     public Path lockFile() {
         return root.resolve("app.lock");
