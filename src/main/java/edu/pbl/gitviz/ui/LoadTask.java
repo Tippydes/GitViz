@@ -148,11 +148,13 @@ final class LoadTask extends Task<RepositorySession> {
     }
 
     /**
-     * 进行中（或刚完成）的步骤那一行：读取提交时带上"已读 / 总数"，有结论的步骤（检查缓存）把结论
-     * 写在括号里——用户要能看出这次为什么快或慢（§2.2.6(a)）。
+     * 进行中（或刚完成）的步骤那一行：读取提交时带上"已读 / 总数"（增量更新时显示"读取新增提交 N / M"），
+     * 有结论的步骤（检查缓存）把结论写在括号里——用户要能看出这次为什么快或慢（§2.2.6(a)）。
      */
     static String describe(LoadProgress progress) {
-        String text = label(progress.step());
+        String text = progress.step() == LoadStep.READ_COMMITS && progress.incremental()
+                ? "读取新增提交"
+                : label(progress.step());
         if (progress.step() == LoadStep.READ_COMMITS && progress.hasTotal()) {
             text += " " + progress.done() + " / " + progress.total();
         }

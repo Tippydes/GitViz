@@ -1,16 +1,22 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.service.AppAlreadyRunningException;
+import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.PersistenceService;
 import edu.pbl.gitviz.service.RepositoryLoader;
 import edu.pbl.gitviz.service.RepositoryRegistry;
+import edu.pbl.gitviz.service.SettingsService;
 import edu.pbl.gitviz.service.TimeDisplay;
 import edu.pbl.gitviz.service.git.GitService;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.concurrent.Task;
 
+import java.time.ZoneId;
+import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,27 +25,39 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 界面层用到的服务与共享状态，程序启动时创建一份。
  *
- * <p>这里只持有服务层的对象：持久化层的类由 {@link PersistenceService} 与 {@link RepositoryRegistry}
- * 在内部使用，界面层不直接接触（§1.3 单向依赖）。
+ * <p>这里只持有服务层的对象：持久化层的类由 {@link PersistenceService}、{@link RepositoryRegistry}、
+ * {@link SettingsService} 与 {@link BookmarkService} 在内部使用，界面层不直接接触（§1.3 单向依赖）。
  */
 public final class AppContext {
 
-    private final GitService gitService;
     private final PersistenceService persistence;
     private final RepositoryRegistry registry;
-    private final RepositoryLoader repositoryLoader;
+    private final SettingsService settingsService;
+    private final BookmarkService bookmarkService;
     private final DiffService diffService;
-    private final ObjectProperty<TimeDisplay> timeDisplay = new SimpleObjectProperty<>(TimeDisplay.defaults());
+    private final ObjectProperty<AppSettings> settings;
+    private final ObjectProperty<TimeDisplay> timeDisplay;
     private final ExecutorService background;
 
+    /** 随设置中的 git 可执行文件变化而替换；差异读取经 Supplier 在后台线程跟随（#18），volatile 保证跨线程可见性。 */
+    private volatile GitService gitService;
+    private RepositoryLoader repositoryLoader;
+
     private AppContext(GitService gitService, PersistenceService persistence,
-                       RepositoryRegistry registry, RepositoryLoader repositoryLoader,
-                       DiffService diffService) {
-        this.gitService = gitService;
-        this.persistence = persistence;
-        this.registry = registry;
-        this.repositoryLoader = repositoryLoader;
-        this.diffService = diffService;
+                       RepositoryRegistry registry, SettingsService settingsService,
+                       BookmarkService bookmarkService) {
+        this.gitService = Objects.requireNonNull(gitService, "gitService");
+        this.persistence = Objects.requireNonNull(persistence, "persistence");
+        this.registry = Objects.requireNonNull(registry, "registry");
+        this.settingsService = Objects.requireNonNull(settingsService, "settingsService");
+        this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
+        this.repositoryLoader = registry.newLoader(gitService);
+        this.diffService = new DiffService(() -> this.gitService);
+
+        AppSettings initial = settingsService.settings();
+        this.settings = new SimpleObjectProperty<>(initial);
+        this.timeDisplay = new SimpleObjectProperty<>(TimeDisplay.of(initial, ZoneId.systemDefault()));
+
         AtomicInteger counter = new AtomicInteger();
         this.background = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "gitviz-background-" + counter.incrementAndGet());
@@ -50,15 +68,16 @@ public final class AppContext {
 
     /**
      * 启动共享持久化生命周期（含单实例锁、只读探测、日志初始化与数据恢复），
-     * 并加载仓库记录（§3.6 ①、T01）。
+     * 加载仓库记录与设置（§3.6 ①、T01）。
      */
     public static AppContext createDefault() throws AppAlreadyRunningException {
-        GitService gitService = new GitService();
         PersistenceService persistence = PersistenceService.openDefault();
         try {
+            SettingsService settingsService = SettingsService.open(persistence);
+            GitService gitService = newGitService(settingsService.settings());
             RepositoryRegistry registry = RepositoryRegistry.open(persistence);
-            return new AppContext(gitService, persistence, registry,
-                    registry.newLoader(gitService), new DiffService(gitService));
+            BookmarkService bookmarkService = BookmarkService.open(persistence, registry);
+            return new AppContext(gitService, persistence, registry, settingsService, bookmarkService);
         } catch (RuntimeException e) {
             persistence.close();
             throw e;
@@ -71,6 +90,56 @@ public final class AppContext {
 
     public RepositoryRegistry registry() {
         return registry;
+    }
+
+    public SettingsService settingsService() {
+        return settingsService;
+    }
+
+    /** 当前设置；界面用 {@link #settingsProperty()} 跟踪变化。 */
+    public AppSettings settings() {
+        return settings.get();
+    }
+
+    /**
+     * 设置变化（保存后）会更新这个属性：主题、字号、时间显示、最近仓库数都监听它。
+     * 只在 JavaFX 应用线程读写。
+     */
+    public ReadOnlyObjectProperty<AppSettings> settingsProperty() {
+        return settings;
+    }
+
+    /**
+     * 应用并保存新设置（T19、§3.6 ⑤）：写 settings.json，替换时间显示规则；
+     * git 可执行文件变化时重建 {@link GitService} 与 {@link RepositoryLoader}，后续读取立即使用新路径。
+     */
+    public void applySettings(AppSettings next) {
+        Objects.requireNonNull(next, "next");
+        AppSettings previous = settings.get();
+        AppSettings saved = settingsService.save(next);
+        if (!Objects.equals(previous.gitExecutable(), saved.gitExecutable())) {
+            this.gitService = newGitService(saved);
+            this.repositoryLoader = registry.newLoader(gitService);
+        }
+        timeDisplay.set(TimeDisplay.of(saved, ZoneId.systemDefault()));
+        settings.set(saved);
+    }
+
+    /**
+     * 只在退出时使用（§3.6 ⑧）：把窗口状态与上次浏览目录写盘，不触发界面刷新。
+     */
+    public void persistSettings(AppSettings next) {
+        Objects.requireNonNull(next, "next");
+        settingsService.save(next);
+    }
+
+    /** 按设置中的可执行文件创建 GitService；null 表示从 PATH 查找（实现在 service 层共用）。 */
+    private static GitService newGitService(AppSettings settings) {
+        return GitService.forExecutable(settings.gitExecutable());
+    }
+
+    public BookmarkService bookmarkService() {
+        return bookmarkService;
     }
 
     public RepositoryLoader repositoryLoader() {

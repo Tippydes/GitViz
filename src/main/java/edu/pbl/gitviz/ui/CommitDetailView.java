@@ -1,12 +1,9 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitRecord;
-import edu.pbl.gitviz.model.DiffLine;
 import edu.pbl.gitviz.model.DiffOptions;
 import edu.pbl.gitviz.model.FileChange;
-import edu.pbl.gitviz.model.FileDiff;
 import edu.pbl.gitviz.service.CommitNavigation;
-import edu.pbl.gitviz.service.DiffFold;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FileChangeFormat;
 import edu.pbl.gitviz.service.RepositorySession;
@@ -17,12 +14,9 @@ import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
-import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.SelectionMode;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
@@ -30,7 +24,6 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
@@ -43,7 +36,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
- * P5 提交详情与差异页（§2.2.4）：导航栏、提交信息头、变更文件列表及按需异步读取的统一差异区。
+ * P5 提交详情与差异页（§2.2.4）：导航栏、提交信息头、变更文件列表，差异区交给 {@link DiffPane}。
  */
 public final class CommitDetailView extends VBox {
 
@@ -58,9 +51,6 @@ public final class CommitDetailView extends VBox {
     private static final String SHALLOW_PARENT_HELP =
             "该父提交不在当前加载的历史中（可能是浅克隆仓库，本地未包含更早的提交）。";
 
-    private static final String DIFF_READ_FALLBACK_MESSAGE =
-            "读取文件差异时发生了意外错误。请点击其他文件或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
-
     private static final String BODY_READ_FALLBACK_MESSAGE =
             "读取提交说明时发生了意外错误。请切换其他提交或按 F5 刷新仓库；若仍无法解决，可展开下方技术详情协助排查。";
 
@@ -68,6 +58,7 @@ public final class CommitDetailView extends VBox {
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final Runnable onBack;
     private final Consumer<CommitRecord> onCommitShown;
+    private final Consumer<CommitRecord> onEditBookmark;
 
     // 导航栏控件
     private final Button backButton = new Button("‹ 返回列表");
@@ -77,6 +68,7 @@ public final class CommitDetailView extends VBox {
     private final Button returnToSnapshotButton = new Button("回到原快照提交");
     private final Button previousButton = new Button("▲ 上一条");
     private final Button nextButton = new Button("▼ 下一条");
+    private final Button editNoteButton = new Button("编辑笔记");
 
     // 提交信息头控件
     private final Label subjectLabel = new Label();
@@ -90,29 +82,8 @@ public final class CommitDetailView extends VBox {
     private final TextField fileFilterField = new TextField();
     private final ListView<FileChange> fileListView = new ListView<>();
 
-    // 差异区控件
-    private final Label diffPathLabel = new Label();
-    private final CheckBox ignoreWhitespaceCheck = new CheckBox("忽略空白");
-    private final Label contextLinesLabel = new Label("上下文");
-    private final ComboBox<Integer> contextLinesBox = new ComboBox<>();
-    private final HBox mergeDiffBanner = new HBox(6);
-    private final Label mergeDiffBannerLabel = new Label();
-    private final HBox encodingBanner = new HBox(6);
-    private final Label encodingBannerLabel = new Label();
-    private final StackPane diffContentStack = new StackPane();
-    private final ListView<DiffLine> diffListView = new ListView<>();
-    private final VBox diffStatusBox = new VBox(10);
-
     private final LoadSlot<String> bodyLoadSlot;
-    private final LoadSlot<FileDiff> diffLoadSlot;
-
-    /** 本次浏览的差异选项。离开 P5 时复位成默认值，不改写设置（§2.2.4 ⑤）。 */
-    private DiffOptions diffOptions = DiffOptions.DEFAULTS;
-    /** 大差异折叠阈值；#19 之后来自设置（§3.4.2）。 */
-    private int largeDiffThreshold = DiffFold.DEFAULT_THRESHOLD_LINES;
-    /** 正在把控件同步回默认值时，忽略控件监听器，避免误触发重新读取。 */
-    private boolean syncingDiffOptions;
-    private FileDiff currentDiff;
+    private final DiffPane diffPane;
 
     private RepositorySession session;
     private CommitNavigation navigation;
@@ -123,14 +94,16 @@ public final class CommitDetailView extends VBox {
                             Executor backgroundExecutor,
                             ObservableValue<TimeDisplay> timeDisplay,
                             Runnable onBack,
-                            Consumer<CommitRecord> onCommitShown) {
+                            Consumer<CommitRecord> onCommitShown,
+                            Consumer<CommitRecord> onEditBookmark) {
         this.diffService = Objects.requireNonNull(diffService, "diffService");
         Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onBack = Objects.requireNonNull(onBack, "onBack");
         this.onCommitShown = Objects.requireNonNull(onCommitShown, "onCommitShown");
+        this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.bodyLoadSlot = new LoadSlot<>(backgroundExecutor);
-        this.diffLoadSlot = new LoadSlot<>(backgroundExecutor);
+        this.diffPane = new DiffPane(diffService, backgroundExecutor, this::reloadSelectedDiff);
 
         getStyleClass().add("commit-detail-view");
 
@@ -154,7 +127,7 @@ public final class CommitDetailView extends VBox {
     /** 离开 P5 或切换仓库时取消后台读取并释放引用。 */
     public void clear() {
         bodyLoadSlot.cancel();
-        diffLoadSlot.cancel();
+        diffPane.clear();
         copyFeedbackTimer.stop();
         session = null;
         navigation = null;
@@ -166,19 +139,26 @@ public final class CommitDetailView extends VBox {
         fileFilterField.clear();
         fileListView.getItems().clear();
         updatingFileList = false;
-        diffPathLabel.setText("");
-        diffPathLabel.setTooltip(null);
-        hideMergeBanner();
-        hideEncodingBanner();
-        resetDiffOptions();
-        currentDiff = null;
-        diffListView.getItems().clear();
-        diffStatusBox.getChildren().clear();
+    }
+
+    /**
+     * #19 设置透传入口：把默认差异选项、折叠阈值与差异字号注入差异子面板。
+     * 只影响后续浏览，本 ticket 不接入设置页，也不写盘。
+     */
+    public void applyDiffSettings(DiffOptions options, int largeDiffThreshold, int diffFontSize) {
+        diffPane.setDefaultOptions(options);
+        diffPane.setLargeDiffThreshold(largeDiffThreshold);
+        diffPane.setDiffFontSize(diffFontSize);
     }
 
     /** 当前正在查看的提交哈希；未打开时为 null（供 T09 返回列表定位）。 */
     public String currentHash() {
         return currentCommit == null ? null : currentCommit.hash();
+    }
+
+    /** 当前正在查看的提交；未打开时为空。 */
+    public Optional<CommitRecord> currentCommit() {
+        return Optional.ofNullable(currentCommit);
     }
 
     public void goPrevious() {
@@ -226,7 +206,7 @@ public final class CommitDetailView extends VBox {
 
         returnToSnapshotButton.setTooltip(UiSupport.tooltip("回到进入父提交链接前正在查看的那条提交"));
         returnToSnapshotButton.setOnAction(e -> returnToSnapshot());
-        setShown(returnToSnapshotButton, false);
+        UiSupport.setShown(returnToSnapshotButton, false);
 
         previousButton.setTooltip(UiSupport.tooltip("上一条提交（Alt+↑）"));
         previousButton.setOnAction(e -> goPrevious());
@@ -234,11 +214,18 @@ public final class CommitDetailView extends VBox {
         nextButton.setTooltip(UiSupport.tooltip("下一条提交（Alt+↓）"));
         nextButton.setOnAction(e -> goNext());
 
+        editNoteButton.setTooltip(UiSupport.tooltip("添加或编辑这次提交的书签与笔记（Ctrl+D）"));
+        editNoteButton.setOnAction(event -> {
+            if (currentCommit != null) {
+                onEditBookmark.accept(currentCommit);
+            }
+        });
+
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         HBox nav = new HBox(8, backButton, historyBreadcrumb, separator, breadcrumbHash,
-                positionLabel, returnToSnapshotButton, spacer, previousButton, nextButton);
+                positionLabel, returnToSnapshotButton, spacer, editNoteButton, previousButton, nextButton);
         nav.setAlignment(Pos.CENTER_LEFT);
         nav.getStyleClass().add("commit-detail-nav");
         return nav;
@@ -261,7 +248,6 @@ public final class CommitDetailView extends VBox {
 
     private SplitPane createContentSplit() {
         VBox filesPane = createFilesPane();
-        VBox diffPane = createDiffPane();
 
         SplitPane splitPane = new SplitPane(filesPane, diffPane);
         splitPane.setDividerPositions(0.32);
@@ -291,7 +277,7 @@ public final class CommitDetailView extends VBox {
             if (curr != null) {
                 loadDiffFor(curr);
             } else {
-                diffLoadSlot.cancel();
+                diffPane.cancelLoad();
             }
         });
         VBox.setVgrow(fileListView, Priority.ALWAYS);
@@ -307,69 +293,9 @@ public final class CommitDetailView extends VBox {
         return pane;
     }
 
-    private VBox createDiffPane() {
-        diffPathLabel.getStyleClass().addAll("mono", "diff-path-label");
-        diffPathLabel.setMaxWidth(Double.MAX_VALUE);
-        // 选项栏占位时让路径先收缩、末端显示省略号，而不是把选项挤出可视区域
-        diffPathLabel.setMinWidth(0);
-        HBox.setHgrow(diffPathLabel, Priority.ALWAYS);
-
-        HBox pathBar = new HBox(8, diffPathLabel, createDiffOptionsBar());
-        pathBar.setAlignment(Pos.CENTER_LEFT);
-        pathBar.getStyleClass().add("panel-header-bar");
-
-        mergeDiffBannerLabel.setWrapText(true);
-        mergeDiffBanner.getChildren().add(mergeDiffBannerLabel);
-        mergeDiffBanner.getStyleClass().add("merge-diff-notice");
-        mergeDiffBanner.setAlignment(Pos.CENTER_LEFT);
-        hideMergeBanner();
-
-        encodingBannerLabel.setWrapText(true);
-        encodingBanner.getChildren().add(encodingBannerLabel);
-        encodingBanner.getStyleClass().add("diff-encoding-notice");
-        encodingBanner.setAlignment(Pos.CENTER_LEFT);
-        hideEncodingBanner();
-
-        diffListView.setCellFactory(list -> new DiffLineCell(UiSupport::tooltip));
-        diffListView.getStyleClass().add("diff-lines-list");
-
-        diffStatusBox.setAlignment(Pos.CENTER);
-        diffStatusBox.getStyleClass().add("diff-status-box");
-
-        diffContentStack.getChildren().addAll(diffListView, diffStatusBox);
-        VBox.setVgrow(diffContentStack, Priority.ALWAYS);
-
-        VBox pane = new VBox(8, pathBar, mergeDiffBanner, encodingBanner, diffContentStack);
-        pane.getStyleClass().add("detail-card-pane");
-        return pane;
-    }
-
-    /** 差异区右上角的差异选项（§2.2.4 ⑤、图 5）。 */
-    private HBox createDiffOptionsBar() {
-        ignoreWhitespaceCheck.setSelected(DiffOptions.DEFAULTS.ignoreWhitespace());
-        ignoreWhitespaceCheck.getStyleClass().add("diff-option");
-        ignoreWhitespaceCheck.setTooltip(UiSupport.tooltip("对应 git 的 -w：忽略空格和缩进的变化，只看实际内容改动"));
-        ignoreWhitespaceCheck.selectedProperty().addListener((obs, prev, curr) -> onDiffOptionsChanged());
-
-        contextLinesLabel.getStyleClass().add("diff-option-label");
-        contextLinesLabel.setTooltip(UiSupport.tooltip("差异块上下各显示几行未改动的内容"));
-        for (int lines = DiffOptions.MIN_CONTEXT_LINES; lines <= DiffOptions.MAX_CONTEXT_LINES; lines++) {
-            contextLinesBox.getItems().add(lines);
-        }
-        contextLinesBox.setValue(DiffOptions.DEFAULTS.contextLines());
-        contextLinesBox.setVisibleRowCount(11);
-        contextLinesBox.getStyleClass().add("diff-context-combo");
-        contextLinesBox.setTooltip(UiSupport.tooltip("上下文行数（0～10），只影响本次浏览"));
-        contextLinesBox.valueProperty().addListener((obs, prev, curr) -> onDiffOptionsChanged());
-
-        HBox bar = new HBox(6, ignoreWhitespaceCheck, contextLinesLabel, contextLinesBox);
-        bar.setAlignment(Pos.CENTER_RIGHT);
-        return bar;
-    }
-
     private void renderCurrentCommit() {
         bodyLoadSlot.cancel();
-        diffLoadSlot.cancel();
+        diffPane.cancelLoad();
         if (session == null || navigation == null) {
             return;
         }
@@ -390,7 +316,7 @@ public final class CommitDetailView extends VBox {
         positionLabel.setText("（" + navigation.positionText() + "）");
         previousButton.setDisable(!navigation.canPrevious());
         nextButton.setDisable(!navigation.canNext());
-        setShown(returnToSnapshotButton, navigation.canReturnToSnapshot());
+        UiSupport.setShown(returnToSnapshotButton, navigation.canReturnToSnapshot());
     }
 
     private void renderHeaderMetadata(CommitRecord commit) {
@@ -492,10 +418,9 @@ public final class CommitDetailView extends VBox {
         fileCountLabel.setText("变更文件 (" + commit.filesChanged() + ")");
         if (commit.isMerge()) {
             String firstParentShort = UiSupport.shortHash(commit.parentHashes().get(0));
-            mergeDiffBannerLabel.setText("合并提交：以下显示相对第一父提交（" + firstParentShort + "）的差异");
-            setShown(mergeDiffBanner, true);
+            diffPane.showMergeBanner(firstParentShort);
         } else {
-            hideMergeBanner();
+            diffPane.hideMergeBanner();
         }
 
         updatingFileList = true;
@@ -506,9 +431,7 @@ public final class CommitDetailView extends VBox {
 
         if (changes.isEmpty()) {
             fileListView.setPlaceholder(new Label("该提交没有变更文件"));
-            diffPathLabel.setText("（无变更文件）");
-            diffPathLabel.setTooltip(null);
-            resetDiffArea("该提交没有修改任何文件");
+            diffPane.resetDiffArea("（无变更文件）", "该提交没有修改任何文件");
         } else {
             fileListView.setPlaceholder(new Label("没有匹配的文件"));
             fileListView.getSelectionModel().select(0);
@@ -546,149 +469,23 @@ public final class CommitDetailView extends VBox {
     private void clearDiffSelection(String message) {
         fileListView.getSelectionModel().clearSelection();
         updatingFileList = false;
-        diffLoadSlot.cancel();
-        diffPathLabel.setText("");
-        diffPathLabel.setTooltip(null);
-        resetDiffArea(message);
+        diffPane.cancelLoad();
+        diffPane.resetDiffArea("", message);
     }
 
     private void loadDiffFor(FileChange change) {
-        diffLoadSlot.cancel();
-        currentDiff = null;
         if (session == null || currentCommit == null) {
             return;
         }
-        String fullPath = FileChangeFormat.fullDisplay(change);
-        diffPathLabel.setText(fullPath);
-        diffPathLabel.setTooltip(UiSupport.tooltip(fullPath));
-
-        if (change.binary()) {
-            hideEncodingBanner();
-            showDiffMessage("二进制文件，不显示文本差异");
-            return;
-        }
-
-        ProgressIndicator spinner = new ProgressIndicator();
-        spinner.setMaxSize(36, 36);
-        Label loadingLabel = new Label("正在读取文件差异…");
-        loadingLabel.getStyleClass().add("muted");
-        showDiffStatusNodes(spinner, loadingLabel);
-        // 新的一次读取开始后，上一条文件的编码提示不再适用
-        hideEncodingBanner();
-
-        // 在 JavaFX 应用线程先取出不可变的值，避免后台线程访问可变字段
-        Path repoRoot = session.repoRoot();
-        String targetHash = currentCommit.hash();
-        DiffOptions options = diffOptions;
-        diffLoadSlot.start(
-                token -> diffService.readFileDiff(repoRoot, targetHash, change, options, token),
-                this::renderFileDiff,
-                error -> showDiffStatusNodes(UiSupport.inlineErrorNodes("未能读取文件差异：", DIFF_READ_FALLBACK_MESSAGE, error)));
+        diffPane.loadDiffFor(session, currentCommit.hash(), change);
     }
 
-    private void renderFileDiff(FileDiff diff) {
-        currentDiff = diff;
-        if (diff.binary()) {
-            hideEncodingBanner();
-            showDiffMessage("二进制文件，不显示文本差异");
-            return;
-        }
-        setEncodingBanner(diff.nonUtf8());
-        if (diff.lines().isEmpty()) {
-            String notice = diff.emptyNotice() == null ? "没有文本内容差异" : diff.emptyNotice();
-            showDiffMessage(notice);
-            return;
-        }
-        if (DiffFold.shouldCollapse(diff.lines().size(), largeDiffThreshold)) {
-            showCollapsedDiff(diff.lines().size());
-            return;
-        }
-        showDiffLines();
-    }
-
-    /** 差异超过阈值时先只显示一行提示，点击后才把上万行交给列表渲染（§2.2.4 ④）。 */
-    private void showCollapsedDiff(int lineCount) {
-        Hyperlink expand = new Hyperlink(DiffFold.collapsedNotice(lineCount));
-        expand.getStyleClass().add("diff-fold-link");
-        expand.setTooltip(UiSupport.tooltip("展开后按逐行列表显示；大文件展开后滚动仍然流畅"));
-        expand.setOnAction(e -> showDiffLines());
-        showDiffStatusNodes(expand);
-    }
-
-    private void showDiffLines() {
-        if (currentDiff == null) {
-            return;
-        }
-        diffListView.getItems().setAll(currentDiff.lines());
-        diffListView.scrollTo(0);
-        setShown(diffListView, true);
-        setShown(diffStatusBox, false);
-    }
-
-    /** 选项改变后只对本次浏览生效：重新读取当前文件的差异，不改写设置。 */
-    private void onDiffOptionsChanged() {
-        if (syncingDiffOptions) {
-            return;
-        }
-        diffOptions = readOptionsFromControls();
+    /** 差异选项改动后由子面板回调：用列表当前选中项重读差异（§2.2.4 ⑤）。 */
+    private void reloadSelectedDiff() {
         FileChange selected = fileListView.getSelectionModel().getSelectedItem();
-        if (session == null || currentCommit == null || selected == null) {
-            return;
+        if (selected != null) {
+            loadDiffFor(selected);
         }
-        loadDiffFor(selected);
-    }
-
-    private DiffOptions readOptionsFromControls() {
-        Integer lines = contextLinesBox.getValue();
-        return new DiffOptions(ignoreWhitespaceCheck.isSelected(),
-                lines == null ? DiffOptions.DEFAULTS.contextLines() : lines);
-    }
-
-    /** 离开 P5 时把选项恢复成设置里的初始值（目前是默认值）。 */
-    private void resetDiffOptions() {
-        syncingDiffOptions = true;
-        try {
-            ignoreWhitespaceCheck.setSelected(DiffOptions.DEFAULTS.ignoreWhitespace());
-            contextLinesBox.setValue(DiffOptions.DEFAULTS.contextLines());
-        } finally {
-            syncingDiffOptions = false;
-        }
-        diffOptions = DiffOptions.DEFAULTS;
-    }
-
-    private void setEncodingBanner(boolean shown) {
-        encodingBannerLabel.setText("文件可能不是 UTF-8 编码，部分字符可能显示异常");
-        setShown(encodingBanner, shown);
-    }
-
-    private void hideEncodingBanner() {
-        encodingBannerLabel.setText("");
-        setShown(encodingBanner, false);
-    }
-
-    /**
-     * 清空差异区并给出占位说明。编码提示与 {@link #currentDiff} 必须一起失效：
-     * 否则上一条文件的"可能不是 UTF-8"会残留到下一条（尤其切到没有变更文件的提交、
-     * 或过滤条件把已选文件筛掉时，不会经过 {@link #loadDiffFor} 的重置）。
-     */
-    private void resetDiffArea(String text) {
-        hideEncodingBanner();
-        currentDiff = null;
-        showDiffMessage(text);
-    }
-
-    private void showDiffMessage(String text) {
-        Label label = new Label(text);
-        label.getStyleClass().add("muted");
-        label.setWrapText(true);
-        showDiffStatusNodes(label);
-    }
-
-    private void showDiffStatusNodes(Node... nodes) {
-        diffListView.getItems().clear();
-        setShown(diffListView, false);
-        diffStatusBox.getChildren().setAll(nodes);
-        setShown(diffStatusBox, true);
     }
 
     private void refreshTimeLabel() {
@@ -718,28 +515,18 @@ public final class CommitDetailView extends VBox {
                 error -> {
                     bodyContainer.getChildren().setAll(
                             UiSupport.inlineErrorNodes("未能读取完整提交说明：", BODY_READ_FALLBACK_MESSAGE, error));
-                    setShown(bodyContainer, true);
+                    UiSupport.setShown(bodyContainer, true);
                 });
     }
 
     private void showBodyNode(Node node) {
         bodyContainer.getChildren().setAll(node);
-        setShown(bodyContainer, true);
+        UiSupport.setShown(bodyContainer, true);
     }
 
     private void hideBody() {
         bodyContainer.getChildren().clear();
-        setShown(bodyContainer, false);
-    }
-
-    private void hideMergeBanner() {
-        mergeDiffBannerLabel.setText("");
-        setShown(mergeDiffBanner, false);
-    }
-
-    private static void setShown(Node node, boolean shown) {
-        node.setVisible(shown);
-        node.setManaged(shown);
+        UiSupport.setShown(bodyContainer, false);
     }
 
 }

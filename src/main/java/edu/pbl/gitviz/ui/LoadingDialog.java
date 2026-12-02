@@ -56,8 +56,8 @@ final class LoadingDialog {
         dialog.setResizable(false);
 
         DialogPane pane = dialog.getDialogPane();
-        pane.getStylesheets().add(Objects.requireNonNull(
-                LoadingDialog.class.getResource("gitviz.css"), "gitviz.css").toExternalForm());
+        // 主题与字号也要作用于 P2：它和主窗口共用 gitviz.css，但需要自己挂 dark 类与字号（§2.2.7 ①）
+        Appearance.style(pane);
         pane.getStyleClass().add("loading-dialog");
         pane.setContent(content(path));
         pane.setPrefWidth(480);

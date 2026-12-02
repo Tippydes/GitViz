@@ -7,6 +7,7 @@ import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
+import edu.pbl.gitviz.model.WindowState;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
@@ -24,7 +25,6 @@ import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableCell;
@@ -59,7 +59,8 @@ import java.util.function.Consumer;
  * 单击任一视图在摘要区预览提交，摘要区的正文按需读取并复用 P5 的内存缓存（§3.1 表 6）。
  *
  * <p>窗口变窄时摘要区从右侧改到列表下方，不出现水平滚动条（§2.1）；分隔条默认比例 0.65，
- * 比例持久化由 #18 负责。TableView / ListView 的虚拟化保证上万条提交也能流畅滚动。
+ * 实际比例由设置里的 {@code window.historySplit} 恢复，退出时写回（§3.6 ⑧）。
+ * TableView / ListView 的虚拟化保证上万条提交也能流畅滚动。
  */
 public final class HistoryView extends VBox {
 
@@ -87,6 +88,7 @@ public final class HistoryView extends VBox {
     private final ToggleButton timelineToggle = new ToggleButton("时间线");
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final BiConsumer<CommitRecord, List<String>> onOpenDetail;
+    private final Consumer<CommitRecord> onEditBookmark;
     private final ObjectBinding<FilterCriteria> criteria;
     private final ReadOnlyIntegerWrapper visibleCount = new ReadOnlyIntegerWrapper();
     private final ReadOnlyObjectWrapper<FilterResult> filterResult;
@@ -98,25 +100,31 @@ public final class HistoryView extends VBox {
     /** 正在整体切换会话：此时状态变动不需要逐项重新筛选，最后统一筛一次。 */
     private boolean applyingSession;
     private double savedScrollPosition;
+    /** 左右布局时的分隔比例；窄窗口切到上下布局时保留这个值，退出时写回 settings.json（#18）。 */
+    private double horizontalDivider = DEFAULT_DIVIDER;
     private boolean hasSavedScroll;
     private final ViewSelection selection = new ViewSelection();
     private Set<String> visibleHashes = Set.of();
+    private Set<String> bookmarkedHashes = Set.of();
     private boolean stackedLayout;
 
     public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState,
                        DiffService diffService, Executor backgroundExecutor,
                        BiConsumer<CommitRecord, List<String>> onOpenDetail,
+                       Consumer<CommitRecord> onEditBookmark,
                        Consumer<String> statusHint) {
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.filterState = Objects.requireNonNull(filterState, "filterState");
         this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
+        this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.filterResult = new ReadOnlyObjectWrapper<>(
                 new FilterResult(DateRange.ALL, FilterCriteria.all(), this.timeDisplay.getValue(), List.of()));
         this.filterBar = new FilterBar(filterState, LocalDate::now);
         this.criteria = filterState.criteriaBinding(LocalDate::now);
-        this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail);
+        this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail,
+                onEditBookmark, filterState::onlyAuthor);
         this.summaryView = new CommitSummaryView(diffService, backgroundExecutor, timeDisplay,
-                hash -> selectByHash(hash, true), this::openDetailByHash, statusHint);
+                hash -> selectByHash(hash, true), this::openDetailByHash, onEditBookmark, statusHint);
 
 
         getStyleClass().add("history-view");
@@ -145,6 +153,13 @@ public final class HistoryView extends VBox {
         contentSplit = new SplitPane(listHost, summaryScroll);
         contentSplit.setOrientation(Orientation.HORIZONTAL);
         contentSplit.setDividerPositions(DEFAULT_DIVIDER);
+        // 只记录左右布局下的比例：窗口变窄自动改为上下布局时，分隔条位置是另一套含义，
+        // 存进 settings.json 会在下次以宽窗口启动时得到一个奇怪的比例
+        contentSplit.getDividers().get(0).positionProperty().addListener((observable, previous, current) -> {
+            if (contentSplit.getOrientation() == Orientation.HORIZONTAL) {
+                horizontalDivider = current.doubleValue();
+            }
+        });
         SplitPane.setResizableWithParent(summaryScroll, false);
         contentSplit.getStyleClass().add("history-split");
         VBox.setVgrow(contentSplit, Priority.ALWAYS);
@@ -175,11 +190,7 @@ public final class HistoryView extends VBox {
         timelineToggle.getStyleClass().add("view-toggle");
         listToggle.setTooltip(UiSupport.tooltip("按时间倒序列出提交，信息密度更高"));
         timelineToggle.setTooltip(UiSupport.tooltip("按日期分组，用竖线与圆点看什么时候集中提交"));
-        group.selectedToggleProperty().addListener((obs, prev, curr) -> {
-            if (curr == null && prev != null) {
-                ((ToggleButton) prev).setSelected(true);
-            }
-        });
+        UiSupport.keepOneSelected(group);
         listToggle.setOnAction(event -> showListView());
         timelineToggle.setOnAction(event -> showTimelineView());
         HBox box = new HBox(4, listToggle, timelineToggle);
@@ -219,10 +230,8 @@ public final class HistoryView extends VBox {
             return;
         }
         stackedLayout = shouldStack;
-        double divider = contentSplit.getDividerPositions().length > 0
-                ? contentSplit.getDividerPositions()[0] : DEFAULT_DIVIDER;
         contentSplit.setOrientation(shouldStack ? Orientation.VERTICAL : Orientation.HORIZONTAL);
-        contentSplit.setDividerPositions(divider);
+        contentSplit.setDividerPositions(horizontalDivider);
     }
 
     /**
@@ -261,6 +270,23 @@ public final class HistoryView extends VBox {
         }
     }
 
+    /** P3 列表与摘要的分隔比例（左右布局）；窄窗口的上下布局不影响这个值。 */
+    public double historySplit() {
+        return horizontalDivider;
+    }
+
+    /**
+     * 恢复上次的分隔比例。超出 0.3～0.8 的值忽略：持久化层已经回退过，这里是第二道保护，
+     * 避免把手工改坏的值直接塞进 SplitPane。
+     */
+    public void setHistorySplit(double split) {
+        if (!Double.isFinite(split) || split < WindowState.MIN_SPLIT || split > WindowState.MAX_SPLIT) {
+            return;
+        }
+        horizontalDivider = split;
+        contentSplit.setDividerPositions(split);
+    }
+
     /** 离开工作区时释放对提交数据的引用。 */
     public void clear() {
         filterBar.discardPendingKeyword();
@@ -283,6 +309,28 @@ public final class HistoryView extends VBox {
     /** 最近一次筛选生效后的不可变结果快照，供工作区与 P4 统计页共享。 */
     public ReadOnlyObjectProperty<FilterResult> filterResultProperty() {
         return filterResult.getReadOnlyProperty();
+    }
+
+    /** 当前筛选结果中的选中提交；没有选择时为 null。 */
+    public CommitRecord selectedCommit() {
+        return selection.resolve(visibleCommits);
+    }
+
+    /** 该提交是否在当前筛选结果中；P6 双击书签时用它决定要不要先清空筛选（T12）。 */
+    public boolean containsVisible(String hash) {
+        return visibleHashes.contains(hash);
+    }
+
+    /** 当前筛选结果的哈希快照，供 P6 双击书签进入 P5 时作为"上一条 / 下一条"的依据（T08、T12）。 */
+    public List<String> visibleHashes() {
+        return visibleCommits.stream().map(CommitRecord::hash).toList();
+    }
+
+    /** 更新当前仓库有书签的提交集合，并立即重绘列表与时间线中的 ★。 */
+    public void setBookmarkedHashes(Set<String> hashes) {
+        bookmarkedHashes = Set.copyOf(hashes);
+        table.refresh();
+        timelineView.setBookmarkedHashes(bookmarkedHashes);
     }
 
     /** 恢复全部筛选条件（供 P4 空状态里的"重置筛选"调用）。 */
@@ -502,26 +550,11 @@ public final class HistoryView extends VBox {
         });
     }
 
-    /** 每行三个动作：双击/回车/右键"查看差异"进 P5；右键"复制完整哈希"；"只看该作者的提交"改作者条件（§2.2.2 ⑤）。 */
+    /** 每行四个动作：双击/回车/右键"查看差异"进 P5；"复制完整哈希"；"加入书签"；"只看该作者的提交"（§2.2.2 ⑤）。 */
     private TableRow<CommitRecord> createRow() {
         TableRow<CommitRecord> row = new TableRow<>();
-        MenuItem viewDiff = new MenuItem("查看差异");
-        viewDiff.setOnAction(event -> openDetail(row.getItem()));
-        MenuItem copyHash = new MenuItem("复制完整哈希");
-        copyHash.setOnAction(event -> {
-            CommitRecord commit = row.getItem();
-            if (commit != null) {
-                UiSupport.copyToClipboard(commit.hash());
-            }
-        });
-        MenuItem onlyAuthor = new MenuItem("只看该作者的提交");
-        onlyAuthor.setOnAction(event -> {
-            CommitRecord commit = row.getItem();
-            if (commit != null) {
-                filterState.onlyAuthor(commit.authorEmail());
-            }
-        });
-        ContextMenu menu = new ContextMenu(viewDiff, copyHash, onlyAuthor);
+        ContextMenu menu = UiSupport.commitContextMenu(
+                row::getItem, this::openDetail, onEditBookmark, filterState::onlyAuthor);
         row.contextMenuProperty().bind(
                 Bindings.when(row.emptyProperty()).then((ContextMenu) null).otherwise(menu));
         row.setOnMouseClicked(event -> {
@@ -532,8 +565,8 @@ public final class HistoryView extends VBox {
         return row;
     }
 
-    /** 提交说明可能为空串，显示为灰色的占位文字。 */
-    private static final class SubjectCell extends TableCell<CommitRecord, String> {
+    /** 提交说明可能为空串，显示为灰色的占位文字；已加书签时在文本前加 ★。 */
+    private final class SubjectCell extends TableCell<CommitRecord, String> {
         @Override
         protected void updateItem(String subject, boolean empty) {
             super.updateItem(subject, empty);
@@ -541,11 +574,16 @@ public final class HistoryView extends VBox {
             if (empty || subject == null) {
                 setText(null);
             } else if (subject.isEmpty()) {
-                setText("（无提交说明）");
+                setText(UiSupport.commitSubjectText("", isBookmarked()));
                 getStyleClass().add("muted");
             } else {
-                setText(subject);
+                setText(UiSupport.commitSubjectText(subject, isBookmarked()));
             }
+        }
+
+        private boolean isBookmarked() {
+            CommitRecord row = getTableRow() == null ? null : getTableRow().getItem();
+            return row != null && bookmarkedHashes.contains(row.hash());
         }
     }
 

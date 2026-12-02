@@ -25,7 +25,7 @@ import java.util.Objects;
  * @param fileChangeCount {@code file_changes.csv} 的数据行数，≥ 0
  * @param gitVersion      构建时的 Git 版本，仅用于排查问题，不参与判定
  * @param builtAt         构建时间，显示在 P3 状态栏中
- * @param buildMode       构建方式；本 ticket 只会写出 FULL，INCREMENTAL 由 #14 加入
+ * @param buildMode       构建方式：全量构建（FULL）或增量更新（INCREMENTAL）
  */
 public record CacheMeta(int schemaVersion, String repoId, String headRef, String headHash,
                         int commitCount, int fileChangeCount, String gitVersion,

@@ -1,8 +1,11 @@
 package edu.pbl.gitviz.service;
 
+import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.Theme;
 import edu.pbl.gitviz.model.TimeZoneMode;
+import edu.pbl.gitviz.model.WindowState;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -44,6 +47,18 @@ class TimeDisplayTest {
 
         assertEquals("2026-11-01 07:02", display.format(A81D04E));
         assertEquals("2026-11-01 07:02 (+00:00)", display.formatWithOffset(A81D04E));
+    }
+
+    @Test
+    void settingsProvideThePatternAndTheZoneMode() {
+        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, null, Theme.LIGHT, 14,
+                "MM-dd HH:mm", TimeZoneMode.LOCAL, 10, 13, 3, false, 5000, true, null, WindowState.defaults());
+
+        TimeDisplay display = TimeDisplay.of(settings, ZoneId.of("UTC"));
+
+        assertEquals(TimeZoneMode.LOCAL, display.mode());
+        assertEquals("11-01 07:02", display.format(A81D04E), "格式与时区都来自设置");
+        assertEquals(Optional.of(LocalDate.of(2026, 11, 1)), display.displayDate(A81D04E));
     }
 
     @Test
@@ -95,5 +110,16 @@ class TimeDisplayTest {
         assertEquals("2026-11-01 15:02", commitZone.format(A81D04E.authorTime()));
         assertEquals("2026-11-01 07:02", localZone.format(A81D04E.authorTime()));
         assertEquals(TimeDisplay.UNKNOWN, commitZone.format(Optional.empty()));
+    }
+
+    @Test
+    void formatsBookmarkSnapshotsWithTheSameRulesAndTreatsNullAsUnknown() {
+        OffsetDateTime snapshot = OffsetDateTime.parse("2026-11-01T15:02:37+08:00");
+        TimeDisplay commitZone = new TimeDisplay(TimeZoneMode.COMMIT, TimeDisplay.DEFAULT_PATTERN, ZoneId.of("UTC"));
+        TimeDisplay localZone = new TimeDisplay(TimeZoneMode.LOCAL, TimeDisplay.DEFAULT_PATTERN, ZoneId.of("UTC"));
+
+        assertEquals("2026-11-01 15:02", commitZone.formatSnapshot(snapshot), "提交者时区保留快照自己的偏移");
+        assertEquals("2026-11-01 07:02", localZone.formatSnapshot(snapshot), "本机时区按设置换算");
+        assertEquals(TimeDisplay.UNKNOWN, commitZone.formatSnapshot(null));
     }
 }

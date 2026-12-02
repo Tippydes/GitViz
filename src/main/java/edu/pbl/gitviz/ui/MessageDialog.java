@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
 import edu.pbl.gitviz.service.git.GitException;
@@ -51,12 +52,6 @@ final class MessageDialog {
     /** 复制类操作不放进按钮栏，见类注释。 */
     private static final List<ErrorAction> INLINE_ACTIONS = List.of(ErrorAction.COPY_COMMAND, ErrorAction.COPY_DETAILS);
 
-    /**
-     * 还没有接上处理代码的操作。数据里仍然保留它们（表 3 要求"未找到 Git"提供"打开设置"），
-     * 但暂时不显示按钮：点了没反应比没有按钮更糟。#18 做完设置后删掉这一行，并在 MainWindow 里处理返回值。
-     */
-    private static final List<ErrorAction> UNWIRED_ACTIONS = List.of(ErrorAction.OPEN_SETTINGS);
-
     private MessageDialog() {
     }
 
@@ -101,9 +96,8 @@ final class MessageDialog {
 
         Map<ButtonType, ErrorAction> actions = new LinkedHashMap<>();
         for (ErrorAction action : info.actions()) {
-            // 复制类操作在内容区里；"关闭"统一放在最后；尚未接上处理的不显示
-            if (INLINE_ACTIONS.contains(action) || UNWIRED_ACTIONS.contains(action)
-                    || action == ErrorAction.CLOSE) {
+            // 复制类操作在内容区里；"关闭"统一放在最后
+            if (INLINE_ACTIONS.contains(action) || action == ErrorAction.CLOSE) {
                 continue;
             }
             ButtonType type = new ButtonType(label(action), ButtonData.OTHER);
@@ -198,7 +192,60 @@ final class MessageDialog {
         return Optional.ofNullable(dialog.showAndWait().orElse(null));
     }
 
-    /** 只说明一件事的提示框（例如“这个文件夹已经是列表中的另一个仓库”），只有一个“知道了”。 */
+    /**
+     * 失效书签的处置（§2.2.5 ②、§2.3.1 T23）：说明为什么失效，让用户选择保留还是删除。
+     * 关闭窗口或按 Esc 视为保留；"删除书签"不是默认按钮，避免误按 Enter 丢掉笔记。
+     */
+    static DanglingChoice chooseForDanglingBookmark(Window owner, CommitBookmark bookmark, boolean canDelete) {
+        Dialog<DanglingChoice> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle("书签已失效");
+        dialog.setResizable(true);
+
+        DialogPane pane = configurePane(dialog, "?", "dialog-icon-question", "这条书签已失效", 600);
+        String explain = "书签指向的提交 " + UiSupport.shortHash(bookmark.commitHash())
+                + " 已不在当前历史中。常见原因是组员执行了 git rebase、git reset 或 git commit --amend "
+                + "改写了历史；也可能该提交在还没有拉取的分支上。\n\n"
+                + "标题、作者和提交时间来自创建书签时保存的快照，笔记和标签也完整保存在 bookmarks.json 中，"
+                + "不会因为历史改写而丢失。可以保留它（历史恢复后会自动重新匹配），也可以现在删除。";
+        VBox content = new VBox(10, wrappedLabel(explain, 560));
+        if (!canDelete) {
+            Label readOnly = wrappedLabel(
+                    "当前无法写入 bookmarks.json（数据目录只读或磁盘空间不足），因此暂时不能删除书签。",
+                    560);
+            readOnly.getStyleClass().add("dialog-warning");
+            readOnly.setWrapText(true);
+            content.getChildren().add(readOnly);
+        }
+        pane.setContent(content);
+
+        ButtonType keep = new ButtonType("保留", ButtonData.CANCEL_CLOSE);
+        ButtonType delete = new ButtonType("删除书签", ButtonData.OTHER);
+        pane.getButtonTypes().addAll(keep, delete);
+        Button keepButton = (Button) pane.lookupButton(keep);
+        Button deleteButton = (Button) pane.lookupButton(delete);
+        if (keepButton != null) {
+            keepButton.setDefaultButton(true);
+            keepButton.setCancelButton(true);
+        }
+        if (deleteButton != null) {
+            deleteButton.setDefaultButton(false);
+            deleteButton.setDisable(!canDelete);
+        }
+        dialog.setResultConverter(button -> button == delete ? DanglingChoice.DELETE : DanglingChoice.KEEP);
+        return dialog.showAndWait().orElse(DanglingChoice.KEEP);
+    }
+
+    /** 失效书签的两种处置（T23）；关闭窗口等同于保留。 */
+    enum DanglingChoice {
+        KEEP,
+        DELETE
+    }
+
+    /**
+     * 只说明一件事的提示框（例如“这个文件夹已经是列表中的另一个仓库”），只有一个“知道了”。
+     */
     static void inform(Window owner, String title, String message) {
         Dialog<Void> dialog = new Dialog<>();
         dialog.initOwner(owner);
@@ -216,7 +263,8 @@ final class MessageDialog {
     private static DialogPane configurePane(Dialog<?> dialog, String glyph, String iconStyle,
                                             String headerText, double prefWidth) {
         DialogPane pane = dialog.getDialogPane();
-        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
+        // 对话框是独立场景：把当前主题与字号也套上，深色模式下不会弹出一个白底提示（#18）
+        Appearance.style(pane);
         pane.getStyleClass().add("message-dialog");
         pane.setGraphic(icon(glyph, iconStyle));
         pane.setHeaderText(headerText);
@@ -250,12 +298,22 @@ final class MessageDialog {
 
         String details = info.technicalDetails();
         if (details != null) {
-            content.getChildren().add(technicalDetailsPane(details, 8, false));
+            // "复制详情"放在折叠面板外面：默认折叠时也能直接点，且复制后对话框不关闭（§2.2.6(b) 表 3）
+            content.getChildren().add(copyButton("复制详情", details));
+            content.getChildren().add(technicalDetailsPane(details, 8, false, false));
         }
         return content;
     }
 
     static TitledPane technicalDetailsPane(String details, int rowCount, boolean wrapText) {
+        return technicalDetailsPane(details, rowCount, wrapText, true);
+    }
+
+    /**
+     * @param withCopyButton 是否在面板内部再放一个"复制详情"；P9 把它放到面板外面，默认折叠时也能点
+     */
+    private static TitledPane technicalDetailsPane(String details, int rowCount, boolean wrapText,
+                                                   boolean withCopyButton) {
         TextArea area = new TextArea(details);
         area.setEditable(false);
         area.setWrapText(wrapText);
@@ -263,11 +321,13 @@ final class MessageDialog {
         area.getStyleClass().add("technical-details");
         VBox.setVgrow(area, Priority.ALWAYS);
 
-        Button copyDetails = copyButton("复制详情", details);
-        HBox footer = new HBox(copyDetails);
-        footer.setAlignment(Pos.CENTER_RIGHT);
-
-        VBox box = new VBox(8, area, footer);
+        VBox box = new VBox(8, area);
+        if (withCopyButton) {
+            Button copyDetails = copyButton("复制详情", details);
+            HBox footer = new HBox(copyDetails);
+            footer.setAlignment(Pos.CENTER_RIGHT);
+            box.getChildren().add(footer);
+        }
         TitledPane technical = new TitledPane("技术详情（可复制）", box);
         // 默认折叠：避免初学者先被英文输出吓到
         technical.setExpanded(false);

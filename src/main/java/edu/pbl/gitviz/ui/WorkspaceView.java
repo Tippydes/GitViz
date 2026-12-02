@@ -1,9 +1,12 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.ActiveTab;
+import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.BookmarkEntry;
+import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.PersistenceNoticeBoard;
@@ -29,6 +32,7 @@ import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
 import javafx.util.Duration;
 import javafx.util.StringConverter;
 
@@ -37,13 +41,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
  * 工作区外壳（§2.1"工作区布局"）：顶部工具栏、左侧导航、中间内容区、底部状态栏。
- * P3 提交历史、P4 贡献统计在内容区中通过左侧导航或 Ctrl+1/2 原地切换（T07）；
+ * P3 提交历史、P4 贡献统计、P6 书签笔记在内容区中通过左侧导航或 Ctrl+1/2/3 原地切换（T07）；
  * P5 提交详情与差异页作为 P3 的下级页面在内容区中替换 P3 显示（保留滚动位置与选中状态）。
+ * P7 书签编辑与 P9 失效书签说明是模态对话框，不占内容区（§2.2.5 ③④⑤、T23、T14）。
  */
 public final class WorkspaceView extends BorderPane {
 
@@ -53,9 +59,13 @@ public final class WorkspaceView extends BorderPane {
                     + "在这种状态下做的新提交不属于任何分支，切换走之后可能很难再找到。";
 
     private static final String HISTORY_SHORTCUTS =
-            "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计 · Ctrl+F 筛选";
-    private static final String STATS_SHORTCUTS = "F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计";
+            "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计 · Ctrl+3 书签笔记 · Ctrl+F 筛选";
+    private static final String STATS_SHORTCUTS =
+            "F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计 · Ctrl+3 书签笔记";
+    private static final String BOOKMARKS_SHORTCUTS =
+            "Ctrl+F 搜索 · Enter 编辑 · 双击查看提交 · Ctrl+1 提交历史 · Ctrl+2 贡献统计";
     private static final String DETAIL_SHORTCUTS = "Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表";
+    private static final String BOOKMARKS_STORAGE_HINT = "书签与笔记保存在本地 bookmarks.json，修改后立即保存";
 
     /** 下拉框最后一项：回到选择目录的流程（T21）。 */
     private static final RepoChoice OPEN_OTHER = new RepoChoice("打开其他…", null);
@@ -73,11 +83,14 @@ public final class WorkspaceView extends BorderPane {
     private final PauseTransition statusHintTimer = new PauseTransition(Duration.seconds(4));
     private final ToggleButton historyNav = new ToggleButton("提交历史");
     private final ToggleButton statsNav = new ToggleButton("贡献统计");
+    private final ToggleButton bookmarksNav = new ToggleButton("书签笔记");
     private final ComboBox<RepoChoice> repoSelector = new ComboBox<>();
     private final StackPane contentHost = new StackPane();
     private final HistoryView historyView;
     private final StatsView statsView;
+    private final BookmarksView bookmarksView;
     private final CommitDetailView commitDetailView;
+    private final BookmarkService bookmarkService;
     /** P3 与 P4 共用同一份筛选条件（§2.3.3）。 */
     private final FilterState filterState = new FilterState();
 
@@ -89,6 +102,10 @@ public final class WorkspaceView extends BorderPane {
     private boolean showingDetail;
     private StatsService.Report currentStatsReport;
     private boolean statsDirty;
+    /** P7 是模态对话框，但主窗口场景级 Ctrl+D 仍会收到按键；用它阻止嵌套打开多个 P7。 */
+    private boolean bookmarkEditorOpen;
+    /** T12：从 P6 进入 P5 且需要先清空筛选时，等详情页显示后再把这句话放到状态栏。 */
+    private String pendingDetailHint;
     /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
     private String currentRepoId;
     /** 程序化修改选项时不触发"切换仓库"。 */
@@ -96,17 +113,20 @@ public final class WorkspaceView extends BorderPane {
 
     public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay,
                          DiffService diffService,
+                         BookmarkService bookmarkService,
                          Executor backgroundExecutor,
                          Runnable onHome,
                          Runnable onRefresh,
                          Consumer<Path> onSwitchRepo,
-                         Runnable onOpenOther) {
+                         Runnable onOpenOther,
+                         Runnable onOpenSettings) {
         Objects.requireNonNull(timeDisplay, "timeDisplay");
+        this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
-                this::openCommitDetail, this::showStatusHint);
+                this::openCommitDetail, this::openBookmarkEditor, this::showStatusHint);
         statsView = new StatsView(historyView::resetFilters, this::editFiltersFromStats, this::drillDownToAuthor);
         historyView.visibleCountProperty().addListener((observable, previous, current) -> {
             if (activeTab == ActiveTab.HISTORY && !showingDetail) {
@@ -117,12 +137,15 @@ public final class WorkspaceView extends BorderPane {
         filterState.dateRangeProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         filterState.startDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
         filterState.endDateProperty().addListener((observable, previous, current) -> statsView.clearManualGranularity());
-        statusHintTimer.setOnFinished(event -> updateHistoryStatus());
+        statusHintTimer.setOnFinished(event -> refreshStatusBar());
         commitDetailView = new CommitDetailView(
-                diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus);
+                diffService, backgroundExecutor, timeDisplay, this::returnToHistory, this::updateDetailStatus,
+                this::openBookmarkEditor);
+        bookmarksView = new BookmarksView(timeDisplay, this::openCommitFromBookmark, this::editBookmarkEntry,
+                this::handleDanglingBookmark);
 
-        contentHost.getChildren().addAll(historyView, statsView, commitDetailView);
-        setTop(createToolbar(onHome, onRefresh));
+        contentHost.getChildren().addAll(historyView, statsView, commitDetailView, bookmarksView);
+        setTop(createToolbar(onHome, onRefresh, Objects.requireNonNull(onOpenSettings, "onOpenSettings")));
         setLeft(createNavigation());
         setCenter(contentHost);
         setBottom(createStatusBar());
@@ -156,9 +179,14 @@ public final class WorkspaceView extends BorderPane {
                 : new Tooltip(String.join("\n", session.warnings())));
         // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
         historyView.setSession(session, resetFilters);
+        historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(session.record().repoId()));
+        // 书签的有效 / 失效要用本次打开的提交表匹配，所以按会话重建，而不是复用上一次的结果
+        bookmarksView.setEntries(bookmarkService.entries(session.record().repoId(), session));
         setRecent(recent, session.record().repoId());
         if (activeTab == ActiveTab.STATS) {
             showStatsPanel();
+        } else if (activeTab == ActiveTab.BOOKMARKS) {
+            showBookmarksPanel();
         } else {
             showHistoryPanel();
         }
@@ -170,11 +198,11 @@ public final class WorkspaceView extends BorderPane {
     }
 
     /**
-     * 把记录中的 {@code lastActiveTab} 映射到当前版本已落地的子页：#16 接入书签页（P6）前，
-     * BOOKMARKS 先安全回退到 HISTORY（#12）；接入 P6 后直接保留 BOOKMARKS。
+     * 把记录中的 {@code lastActiveTab} 映射到当前版本已落地的子页。P3、P4、P6 都已接入，
+     * 只有空值（旧文件里没有该字段）回到 HISTORY。
      */
     static ActiveTab resolveSupportedTab(ActiveTab tab) {
-        return tab == ActiveTab.STATS ? ActiveTab.STATS : ActiveTab.HISTORY;
+        return tab == null ? ActiveTab.HISTORY : tab;
     }
 
     private void showHead(HeadInfo head) {
@@ -213,14 +241,27 @@ public final class WorkspaceView extends BorderPane {
         updatingSelector = false;
     }
 
+    /** P3 列表与摘要的分隔比例；退出时写入 settings.json（§3.6 ⑧）。 */
+    public double historySplit() {
+        return historyView.historySplit();
+    }
+
+    /** 启动时恢复上次的分隔比例（0.3～0.8，超出范围的值已被持久化层回退）。 */
+    public void setHistorySplit(double split) {
+        historyView.setHistorySplit(split);
+    }
+
     /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
     public void clear() {
         statusHintTimer.stop();
         currentSession = null;
         currentStatsReport = null;
         activeTab = ActiveTab.HISTORY;
+        pendingDetailHint = null;
         commitDetailView.clear();
         historyView.clear();
+        historyView.setBookmarkedHashes(Set.of());
+        bookmarksView.setEntries(List.of());
         statsView.clear();
         statsDirty = false;
         showHistoryPanel();
@@ -246,6 +287,17 @@ public final class WorkspaceView extends BorderPane {
         showStatsPanel();
     }
 
+    /** 切换到"书签笔记"子页（Ctrl+3），不重新读取仓库（T07）。 */
+    public void showBookmarks() {
+        if (currentSession == null) {
+            return;
+        }
+        if (showingDetail) {
+            commitDetailView.clear();
+        }
+        showBookmarksPanel();
+    }
+
     public void detailBack() {
         if (showingDetail) {
             returnToHistory();
@@ -261,6 +313,114 @@ public final class WorkspaceView extends BorderPane {
     public void detailNext() {
         if (showingDetail) {
             commitDetailView.goNext();
+        }
+    }
+
+    /** Ctrl+D：P3 编辑当前选中提交，P5 编辑当前查看提交；其他页面忽略。 */
+    public void openBookmarkForCurrent() {
+        if (currentSession == null || activeTab != ActiveTab.HISTORY || bookmarkEditorOpen) {
+            return;
+        }
+        CommitRecord commit = showingDetail
+                ? commitDetailView.currentCommit().orElse(null)
+                : historyView.selectedCommit();
+        if (commit == null) {
+            showStatusHint("请先选择一条提交，再按 Ctrl+D");
+            return;
+        }
+        openBookmarkEditor(commit);
+    }
+
+    private void openBookmarkEditor(CommitRecord commit) {
+        if (currentSession == null || commit == null || bookmarkEditorOpen) {
+            return;
+        }
+        CommitBookmark draft;
+        try {
+            draft = bookmarkService.draftFor(currentSession.record().repoId(), commit);
+        } catch (IllegalArgumentException e) {
+            MessageDialog.inform(getScene().getWindow(), "无法打开书签", e.getMessage());
+            return;
+        }
+        openBookmarkEditor(draft);
+    }
+
+    /** P6 的 Enter / 右键"编辑…"（T14）：书签已在手，直接编辑副本；失效书签也允许编辑笔记。 */
+    private void editBookmarkEntry(BookmarkEntry entry) {
+        if (entry == null) {
+            return;
+        }
+        openBookmarkEditor(entry.bookmark());
+    }
+
+    /** 打开 P7；保存或删除成功后同时刷新 P3 的 ★ 与 P6 的卡片（T15）。 */
+    private void openBookmarkEditor(CommitBookmark draft) {
+        if (currentSession == null || draft == null || bookmarkEditorOpen) {
+            return;
+        }
+        bookmarkEditorOpen = true;
+        try {
+            BookmarkDialog.show(getScene().getWindow(), bookmarkService, draft)
+                    .ifPresent(result -> {
+                        refreshBookmarks();
+                        showStatusHint(result.action() == BookmarkDialog.Action.SAVED
+                                ? "书签已保存" : "书签已删除");
+                    });
+        } finally {
+            bookmarkEditorOpen = false;
+        }
+    }
+
+    /** 书签变动后重读本仓库的书签：P3 的 ★ 与 P6 的卡片都基于同一份服务层数据。 */
+    private void refreshBookmarks() {
+        if (currentSession == null) {
+            return;
+        }
+        String repoId = currentSession.record().repoId();
+        historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(repoId));
+        bookmarksView.setEntries(bookmarkService.entries(repoId, currentSession));
+    }
+
+    /**
+     * T12：双击有效书签进入该提交的 P5。该提交不在当前筛选结果中时先清空筛选再定位，
+     * 并在状态栏提示（提示由 {@link #updateDetailStatus} 在详情页显示后放上去）。
+     */
+    private void openCommitFromBookmark(CommitRecord commit) {
+        if (currentSession == null || commit == null) {
+            return;
+        }
+        if (!historyView.containsVisible(commit.hash())) {
+            // 走 HistoryView 而不是直接 filterState.reset()：筛选栏里可能有一个还没到期的关键词输入，
+            // 只重置状态不会停掉那个 300 ms 计时器，它到期后会把刚清空的筛选重新筛上（T12）
+            historyView.resetFilters();
+            pendingDetailHint = "该提交原先不在筛选结果中，已清空筛选并定位到它";
+        }
+        openCommitDetail(commit, historyView.visibleHashes());
+    }
+
+    /** T23：双击失效书签，说明原因并让用户选择保留或删除。 */
+    private void handleDanglingBookmark(BookmarkEntry entry) {
+        if (currentSession == null || entry == null) {
+            return;
+        }
+        Window owner = getScene().getWindow();
+        MessageDialog.DanglingChoice choice = MessageDialog.chooseForDanglingBookmark(
+                owner, entry.bookmark(), bookmarkService.canPersist());
+        if (choice != MessageDialog.DanglingChoice.DELETE) {
+            return;
+        }
+        BookmarkService.DeleteResult deleted = bookmarkService.delete(
+                currentSession.record().repoId(), entry.bookmark().bookmarkId());
+        if (!deleted.removed()) {
+            MessageDialog.inform(owner, "无法删除书签",
+                    "没有找到这条书签（可能已被移除），请按 F5 刷新仓库后重试。");
+        } else if (!deleted.persisted()) {
+            MessageDialog.inform(owner, "无法删除书签",
+                    "当前无法写入 bookmarks.json，删除只在本次运行中生效。请检查数据目录权限或磁盘空间。");
+        }
+        refreshBookmarks();
+        if (deleted.removed()) {
+            showStatusHint("已删除失效书签");
         }
     }
 
@@ -296,6 +456,14 @@ public final class WorkspaceView extends BorderPane {
         }
         showPanel(statsNav, statsView);
         updateStatsStatus();
+    }
+
+    private void showBookmarksPanel() {
+        statusHintTimer.stop();
+        activeTab = ActiveTab.BOOKMARKS;
+        showingDetail = false;
+        showPanel(bookmarksNav, bookmarksView);
+        updateBookmarksStatus();
     }
 
     private void showDetailPanel() {
@@ -338,10 +506,12 @@ public final class WorkspaceView extends BorderPane {
         statsDirty = false;
     }
 
-    /** Ctrl+F：仅在 P3 时把光标移到筛选栏的关键词框（§2.3.5 表 5）。 */
+    /** Ctrl+F：把光标移到当前子页的搜索框——P3 是筛选关键词，P6 是书签搜索（§2.3.5 表 5）。 */
     public void focusKeyword() {
         if (activeTab == ActiveTab.HISTORY && !showingDetail) {
             historyView.focusKeyword();
+        } else if (activeTab == ActiveTab.BOOKMARKS) {
+            bookmarksView.focusSearch();
         }
     }
 
@@ -395,17 +565,53 @@ public final class WorkspaceView extends BorderPane {
         shortcutsLabel.setText(STATS_SHORTCUTS);
     }
 
-    /** 摘要区等位置的临时提示（如父提交不在筛选结果中），显示在状态栏。 */
-    private void showStatusHint(String hint) {
-        if (activeTab == ActiveTab.HISTORY && !showingDetail && hint != null && !hint.isBlank()) {
-            statusSummaryLabel.setText(hint);
-            statusHintTimer.stop();
-            statusHintTimer.playFromStart();
+    /** 状态栏（P6）：说明书签与笔记的保存方式，数量汇总在列表底部（§2.2.5 ②）。 */
+    private void updateBookmarksStatus() {
+        statusHintTimer.stop();
+        if (activeTab != ActiveTab.BOOKMARKS || showingDetail) {
+            return;
         }
+        statusSummaryLabel.setText(BOOKMARKS_STORAGE_HINT);
+        shortcutsLabel.setText(BOOKMARKS_SHORTCUTS);
+    }
+
+    /** 临时提示到期后，按当前所在的子页恢复状态栏，而不是一律回到 P3 的统计。 */
+    private void refreshStatusBar() {
+        if (currentSession == null) {
+            return;
+        }
+        if (showingDetail) {
+            updateDetailStatus(commitDetailView.currentCommit().orElse(null));
+            return;
+        }
+        switch (activeTab) {
+            case STATS -> updateStatsStatus();
+            case BOOKMARKS -> updateBookmarksStatus();
+            default -> updateHistoryStatus();
+        }
+    }
+
+    /** 摘要区等位置的临时提示（如父提交不在筛选结果中、已清空筛选定位到书签），显示在状态栏。 */
+    private void showStatusHint(String hint) {
+        if (currentSession == null || hint == null || hint.isBlank()) {
+            return;
+        }
+        statusSummaryLabel.setText(hint);
+        statusHintTimer.stop();
+        statusHintTimer.playFromStart();
     }
 
     private void updateDetailStatus(CommitRecord commit) {
         if (showingDetail && commit != null) {
+            String hint = pendingDetailHint;
+            pendingDetailHint = null;
+            if (hint != null) {
+                statusSummaryLabel.setText(hint);
+                shortcutsLabel.setText(DETAIL_SHORTCUTS);
+                statusHintTimer.stop();
+                statusHintTimer.playFromStart();
+                return;
+            }
             statusSummaryLabel.setText("提交 " + commit.shortHash()
                     + " · " + commit.filesChanged() + " 个文件 · 文本差异按需读取");
             shortcutsLabel.setText(DETAIL_SHORTCUTS);
@@ -454,7 +660,7 @@ public final class WorkspaceView extends BorderPane {
         repoSelector.getSelectionModel().select(index);
     }
 
-    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh) {
+    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh, Runnable onOpenSettings) {
         Button homeButton = new Button("⌂ 首页");
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
@@ -500,7 +706,11 @@ public final class WorkspaceView extends BorderPane {
         refreshButton.setTooltip(new Tooltip("重新读取提交历史（F5）"));
         refreshButton.setOnAction(event -> onRefresh.run());
 
-        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton);
+        Button settingsButton = new Button("设置");
+        settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
+        settingsButton.setOnAction(event -> onOpenSettings.run());
+
+        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton, settingsButton);
         toolbar.getStyleClass().add("workspace-toolbar");
         return toolbar;
     }
@@ -517,14 +727,15 @@ public final class WorkspaceView extends BorderPane {
         statsNav.setMaxWidth(Double.MAX_VALUE);
         statsNav.setOnAction(event -> showStats());
 
-        // 导航项始终有一个处于选中状态：再次点击当前项不会取消选中
-        group.selectedToggleProperty().addListener((observable, previous, current) -> {
-            if (current == null && previous != null) {
-                previous.setSelected(true);
-            }
-        });
+        bookmarksNav.setToggleGroup(group);
+        bookmarksNav.setTooltip(new Tooltip("书签笔记（Ctrl+3）"));
+        bookmarksNav.setMaxWidth(Double.MAX_VALUE);
+        bookmarksNav.setOnAction(event -> showBookmarks());
 
-        VBox navigation = new VBox(4, historyNav, statsNav);
+        // 导航项始终有一个处于选中状态：再次点击当前项不会取消选中
+        UiSupport.keepOneSelected(group);
+
+        VBox navigation = new VBox(4, historyNav, statsNav, bookmarksNav);
         navigation.getStyleClass().add("workspace-nav");
         return navigation;
     }

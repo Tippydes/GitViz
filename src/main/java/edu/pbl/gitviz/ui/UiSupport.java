@@ -5,14 +5,19 @@ import edu.pbl.gitviz.service.git.GitException;
 import javafx.animation.PauseTransition;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.util.Duration;
 
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * P3/P5 共用的小控件与文案辅助（§2.2.2 ⑥）：提示气泡、作者文字、短哈希、剪贴板与错误节点。
@@ -80,10 +85,75 @@ public final class UiSupport {
                 MessageDialog.technicalDetailsPane(MessageDialog.technicalDetailsText(error), 5, true)};
     }
 
+    /** 同时切换控件的可见性与布局占位，避免 P5 两处面板重复实现。 */
+    public static void setShown(Node node, boolean shown) {
+        node.setVisible(shown);
+        node.setManaged(shown);
+    }
+
     /** 统一配置 TableView 列宽范围，避免 P3/P4 表格重复设置 min/pref/max。 */
     public static void sizedColumn(TableColumn<?, ?> column, double min, double pref, double max) {
         column.setMinWidth(min);
         column.setPrefWidth(pref);
         column.setMaxWidth(max);
+    }
+
+    /** 列表与时间线共用的提交标题：空说明显示占位文字，已加书签时前加 ★。 */
+    static String commitSubjectText(String subject, boolean bookmarked) {
+        String base = subject == null || subject.isEmpty() ? "（无提交说明）" : subject;
+        return (bookmarked ? "★ " : "") + base;
+    }
+
+    /**
+     * 导航式单选：再次点击当前项不取消选中，否则列表会在"全部"与空结果之间跳一下。
+     *
+     * <p>P3 的列表/时间线、工作区左侧导航、P6 的标签栏都是这个交互，逻辑放在一处避免三份实现漂移。
+     */
+    static void keepOneSelected(ToggleGroup group) {
+        group.selectedToggleProperty().addListener((observable, previous, current) -> {
+            if (current == null && previous != null) {
+                previous.setSelected(true);
+            }
+        });
+    }
+
+    /** 列表行与时间线提交行共用的右键菜单（§2.2.2 ⑤）。 */
+    static ContextMenu commitContextMenu(Supplier<CommitRecord> commitSupplier,
+                                         Consumer<CommitRecord> onViewDiff,
+                                         Consumer<CommitRecord> onEditBookmark,
+                                         Consumer<String> onOnlyAuthor) {
+        Objects.requireNonNull(commitSupplier, "commitSupplier");
+        Objects.requireNonNull(onViewDiff, "onViewDiff");
+        Objects.requireNonNull(onEditBookmark, "onEditBookmark");
+        Objects.requireNonNull(onOnlyAuthor, "onOnlyAuthor");
+        MenuItem viewDiff = new MenuItem("查看差异");
+        viewDiff.setOnAction(event -> {
+            CommitRecord commit = commitSupplier.get();
+            if (commit != null) {
+                onViewDiff.accept(commit);
+            }
+        });
+        MenuItem copyHash = new MenuItem("复制完整哈希");
+        copyHash.setOnAction(event -> {
+            CommitRecord commit = commitSupplier.get();
+            if (commit != null) {
+                copyToClipboard(commit.hash());
+            }
+        });
+        MenuItem addBookmark = new MenuItem("加入书签");
+        addBookmark.setOnAction(event -> {
+            CommitRecord commit = commitSupplier.get();
+            if (commit != null) {
+                onEditBookmark.accept(commit);
+            }
+        });
+        MenuItem onlyAuthor = new MenuItem("只看该作者的提交");
+        onlyAuthor.setOnAction(event -> {
+            CommitRecord commit = commitSupplier.get();
+            if (commit != null) {
+                onOnlyAuthor.accept(commit.authorEmail());
+            }
+        });
+        return new ContextMenu(viewDiff, copyHash, addBookmark, onlyAuthor);
     }
 }

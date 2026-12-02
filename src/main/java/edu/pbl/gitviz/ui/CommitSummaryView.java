@@ -47,6 +47,7 @@ public final class CommitSummaryView extends VBox {
     private final ObservableValue<TimeDisplay> timeDisplay;
     private final Consumer<String> onParentSelected;
     private final Consumer<String> onOpenDetail;
+    private final Consumer<CommitRecord> onEditBookmark;
     private final Consumer<String> statusHint;
     private final LoadSlot<String> bodyLoadSlot;
     private final PauseTransition copyFeedbackTimer = new PauseTransition(Duration.seconds(1.5));
@@ -69,12 +70,14 @@ public final class CommitSummaryView extends VBox {
                              ObservableValue<TimeDisplay> timeDisplay,
                              Consumer<String> onParentSelected,
                              Consumer<String> onOpenDetail,
+                             Consumer<CommitRecord> onEditBookmark,
                              Consumer<String> statusHint) {
         this.diffService = Objects.requireNonNull(diffService, "diffService");
         Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.onParentSelected = Objects.requireNonNull(onParentSelected, "onParentSelected");
         this.onOpenDetail = Objects.requireNonNull(onOpenDetail, "onOpenDetail");
+        this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.statusHint = Objects.requireNonNull(statusHint, "statusHint");
         this.bodyLoadSlot = new LoadSlot<>(backgroundExecutor);
 
@@ -124,8 +127,12 @@ public final class CommitSummaryView extends VBox {
         });
 
         Button editNote = new Button("编辑笔记");
-        editNote.setDisable(true);
-        editNote.setTooltip(UiSupport.tooltip("为提交添加书签与笔记的功能将在后续版本提供"));
+        editNote.setTooltip(UiSupport.tooltip("为这次提交添加或编辑书签与笔记（Ctrl+D）"));
+        editNote.setOnAction(event -> {
+            if (current != null) {
+                onEditBookmark.accept(current);
+            }
+        });
         actionBar.getChildren().addAll(viewDiff, editNote);
         actionBar.setAlignment(Pos.CENTER_LEFT);
 
