@@ -372,6 +372,11 @@ public final class HistoryView extends VBox {
         filterBar.resetFilters();
     }
 
+    /** 丢弃尚未满 300 ms 防抖的关键词输入，防止打开 P10 期间定时回写造成快照与状态不一致。 */
+    public void discardPendingKeyword() {
+        filterBar.discardPendingKeyword();
+    }
+
     /** Ctrl+F：把光标移到筛选栏的关键词框（§2.2.2 ③）。 */
     public void focusKeyword() {
         filterBar.focusKeyword();

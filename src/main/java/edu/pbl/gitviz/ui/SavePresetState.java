@@ -1,7 +1,6 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.FilterPresetRules;
-import edu.pbl.gitviz.model.RangeType;
 import edu.pbl.gitviz.service.Authors;
 import edu.pbl.gitviz.service.DateRange;
 import edu.pbl.gitviz.service.FilterSnapshot;
@@ -170,12 +169,10 @@ final class SavePresetState {
             }
         }
 
-        String timeText = switch (snapshot.rangeType()) {
-            case ALL -> "全部";
-            case LAST_7_DAYS, LAST_30_DAYS, LAST_90_DAYS ->
-                    DateRange.fromRangeType(snapshot.rangeType()).label() + "（相对时间）";
-            case CUSTOM -> formatCustomRange(snapshot);
-        };
+        DateRange range = DateRange.fromRangeType(snapshot.rangeType());
+        String timeText = range == DateRange.CUSTOM
+                ? formatCustomRange(snapshot)
+                : range.label() + (range.isRelative() ? "（相对时间）" : "");
 
         String keywordText = snapshot.keyword() == null ? "（无）" : snapshot.keyword();
         String mergesText = snapshot.includeMerges() ? "包含" : "不包含";

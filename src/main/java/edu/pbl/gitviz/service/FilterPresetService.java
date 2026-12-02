@@ -233,9 +233,14 @@ public final class FilterPresetService {
         boolean repoPersisted = true;
         boolean isDefaultNow = toSave.presetId().equals(repository.defaultPresetId());
         if (request.setAsDefault()) {
-            registry.setDefaultPreset(request.repoId(), toSave.presetId());
-            repoPersisted = registry.canPersist();
-            isDefaultNow = true;
+            if (presetsPersisted) {
+                registry.setDefaultPreset(request.repoId(), toSave.presetId());
+                repoPersisted = registry.canPersist();
+                isDefaultNow = true;
+            } else {
+                // filter_presets.json 处于只读或高版本时，不向 repositories.json 写入未落盘方案的默认引用
+                repoPersisted = false;
+            }
         }
         return new SaveResult(toSave, overwritten, isDefaultNow, presetsPersisted && repoPersisted);
     }

@@ -2,6 +2,7 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.FilterPresetRules;
 import edu.pbl.gitviz.service.Authors;
+import edu.pbl.gitviz.service.DateRange;
 import edu.pbl.gitviz.service.FilterPresetService;
 import edu.pbl.gitviz.service.FilterSnapshot;
 import javafx.application.Platform;
@@ -118,6 +119,12 @@ final class SavePresetDialog {
             Label item = new Label(line);
             item.setWrapText(true);
             summaryBox.getChildren().add(item);
+        }
+        if (DateRange.fromRangeType(state.snapshot().rangeType()).isRelative()) {
+            Label relativeHint = new Label("提示：相对时间范围每次应用时都会以当天为基准重新计算。");
+            relativeHint.getStyleClass().add("muted");
+            relativeHint.setWrapText(true);
+            summaryBox.getChildren().add(relativeHint);
         }
 
         defaultBox.selectedProperty().addListener((obs, prev, curr) -> {

@@ -121,6 +121,10 @@
 4. **文档同步（Spec）**：
    - 更新 `docs/design/system-design.md`（§1.3 表 1 补 `FilterPresetService`/`SavePresetDialog` 并将 `PresetStore` 统一为 `FilterPresetStore`；§2.2.2 ③、§2.2.7(b)、§2.3.1 T03、§3.4.4 补充空仓库跳过默认方案、覆盖保留默认、删除当前方案重置筛选与缺失作者状态栏提示等已确认细节）；
    - 更新 `README.md` 功能概述与代码结构清单。
+5. **复审边界收口（第 2 轮 Standards / Spec）**：
+   - `WorkspaceView.openSavePresetDialog` 在抓取 `filterState.snapshot()` 前先调用 `historyView.discardPendingKeyword()`，防止 P10 打开期间 300 ms 关键词防抖到期覆盖状态；
+   - `SavePresetDialog` 对相对时间范围补充“提示：相对时间范围每次应用时都会以当天为基准重新计算。”；`SavePresetState.describeConditions` 复用 `DateRange.label()` / `isRelative()` 消除 `RangeType` 分支；
+   - `FilterPresetService.save` 在 `filter_presets.json` 不可写时不向 `repositories.json` 写入未落盘方案的 `defaultPresetId`。
 
 ### 全量验证与手工检查清单
 - 全量测试命令：`.\mvnw.cmd -o test` → **526 例全部通过**（`Tests run: 526, Failures: 0, Errors: 0, Skipped: 0`）。

@@ -420,6 +420,7 @@ public final class WorkspaceView extends BorderPane {
         savePresetOpen = true;
         try {
             String repoId = currentSession.record().repoId();
+            historyView.discardPendingKeyword();
             FilterSnapshot snapshot = filterState.snapshot();
             SavePresetDialog.show(getScene().getWindow(), filterPresetService, repoId,
                             snapshot, currentSession.authors())
