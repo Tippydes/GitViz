@@ -125,11 +125,12 @@ final class BookmarkDialog {
         problemLabel.setWrapText(true);
         problemLabel.setManaged(false);
         problemLabel.setVisible(false);
+        boolean readOnly = !service.canPersist();
         warningLabel.getStyleClass().add("dialog-warning");
         warningLabel.setWrapText(true);
-        warningLabel.setManaged(service.canPersist());
-        warningLabel.setVisible(!service.canPersist());
-        if (!service.canPersist()) {
+        warningLabel.setManaged(readOnly);
+        warningLabel.setVisible(readOnly);
+        if (readOnly) {
             warningLabel.setText(READ_ONLY_MESSAGE);
         }
 
@@ -200,6 +201,7 @@ final class BookmarkDialog {
         noteArea.setPrefRowCount(8);
         noteArea.setWrapText(true);
         noteArea.getStyleClass().add("bookmark-note");
+        noteCount.getStyleClass().add("bookmark-note-count");
         noteArea.setText(state.note());
         noteArea.textProperty().addListener((observable, previous, current) -> {
             state.setNote(current);
@@ -249,7 +251,6 @@ final class BookmarkDialog {
         }
         tagField.setDisable(tags.size() >= BookmarkRules.MAX_TAGS);
         noteCount.setText(state.noteLength() + " / " + BookmarkRules.MAX_NOTE_LENGTH);
-        noteCount.getStyleClass().add("bookmark-note-count");
         noteCount.getStyleClass().remove("over-limit");
         if (state.noteLength() > BookmarkRules.MAX_NOTE_LENGTH) {
             noteCount.getStyleClass().add("over-limit");
@@ -302,7 +303,7 @@ final class BookmarkDialog {
 
     private void attemptDelete() {
         Window owner = dialog.getDialogPane().getScene().getWindow();
-        boolean confirmed = MessageDialog.confirm(owner, "删除书签", 
+        boolean confirmed = MessageDialog.confirm(owner, "删除书签",
                 "将删除这次提交的书签、标签和全部笔记。此操作无法撤销。", "删除书签");
         if (!confirmed) {
             return;

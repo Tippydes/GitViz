@@ -143,3 +143,21 @@
 
 ### 验证
 - 重新启动应用，依次新建、保存、再次 Ctrl+D 编辑、取消，确认无 `ClassCastException` 且不会叠加对话框。
+
+---
+
+## 小任务 9：代码审查修正
+
+### 复审范围
+- Standards：`AGENTS.md` 的只读 Git、只写 `~/.gitviz`、JSON 无 BOM、原子写入、分层与线程约束。
+- Spec：逐条对照 issue #15 的验收标准（数据、P7 对话框、测试三组）。
+- 两轴子代理（Antigravity / CC Switch 代理）因 401 不可用，改为主代理手工完成两轴审查。
+
+### 发现与修复
+1. **误删其他仓库书签**：`BookmarkService.delete(repoId, bookmarkId)` 只要书签存在就调用 `store.delete`，即使 `bookmarkId` 属于另一个仓库也会删除。改为先按 `repoId` 过滤命中再删除；新增 `doesNotDeleteABookmarkThatBelongsToAnotherRepository` 回归测试。
+2. **只读警告占位反了**：`BookmarkDialog` 的 `warningLabel.setManaged(service.canPersist())` 与 `setVisible(!service.canPersist())` 逻辑相反，正常模式会留出不可见空白、只读模式下反而脱离布局。改为按 `readOnly` 同时设置 `managed` 与 `visible`。
+3. **字数样式类重复累积**：`updateEditorUi()` 每次调用都 `add("bookmark-note-count")`，逐键累积重复样式类。改为在 `configureNote()` 一次性添加，`updateEditorUi()` 只切换 `over-limit`。
+4. **尾随空格**：删除 `BookmarkDialog.java` 删除确认处的行尾空白，`git diff --check` 保持干净。
+
+### 保留项
+- 标签只拒绝半角逗号（设计写“不含逗号”，与现有测试一致），未额外扩展为全角逗号。

@@ -165,6 +165,24 @@ class BookmarkServiceTest {
         }
     }
 
+    @Test
+    void doesNotDeleteABookmarkThatBelongsToAnotherRepository() throws Exception {
+        try (PersistenceService persistence = PersistenceService.open(temp.resolve("data"), CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord first = registerRepository(registry, temp.resolve("仓库甲"));
+            RepositoryRecord second = registerRepository(registry, temp.resolve("仓库乙"));
+            BookmarkService service = BookmarkService.open(persistence, registry);
+            CommitRecord commit = commit("a".repeat(40), "作者", "a@example.com",
+                    "提交", "2026-11-01T10:00:00+08:00");
+            CommitBookmark saved = service.save(service.draftFor(first.repoId(), commit)).bookmark();
+
+            BookmarkService.DeleteResult deleted = service.delete(second.repoId(), saved.bookmarkId());
+
+            assertFalse(deleted.removed());
+            assertTrue(service.find(first.repoId(), commit.hash()).isPresent(), "不能误删其他仓库的书签");
+        }
+    }
+
     private static RepositoryRecord registerRepository(RepositoryRegistry registry, Path path) {
         RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), path,
                 "a".repeat(40), 1, OffsetDateTime.now(CLOCK));

@@ -155,7 +155,7 @@ public final class BookmarkService {
     }
 
     /** 把 P7 的笔记与标签写入编辑副本，并立即尝试持久化。 */
-    public SaveResult saveEdits(CommitBookmark draft, String note, java.util.List<String> tags) {
+    public SaveResult saveEdits(CommitBookmark draft, String note, List<String> tags) {
         Objects.requireNonNull(draft, "draft");
         return save(draft.edited(note, tags, OffsetDateTime.now(clock)));
     }
@@ -167,12 +167,14 @@ public final class BookmarkService {
         if (registry.findById(repoId).isEmpty()) {
             return new DeleteResult(false, store.canPersist());
         }
-        boolean removed = store.findByBookmarkId(bookmarkId)
-                .filter(bookmark -> bookmark.repoId().equals(repoId))
-                .isPresent();
+        Optional<CommitBookmark> target = store.findByBookmarkId(bookmarkId)
+                .filter(bookmark -> bookmark.repoId().equals(repoId));
+        if (target.isEmpty()) {
+            return new DeleteResult(false, store.canPersist());
+        }
         boolean persisted = store.delete(bookmarkId);
         refreshGroup(repoId);
-        return new DeleteResult(removed, persisted);
+        return new DeleteResult(true, persisted);
     }
 
     /** 当前运行是否允许写回 bookmarks.json。 */
