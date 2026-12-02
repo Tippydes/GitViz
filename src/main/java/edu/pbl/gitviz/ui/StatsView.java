@@ -801,12 +801,8 @@ public final class StatsView extends ScrollPane {
         HBox row = new HBox(10, nameLabel, track);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("stats-stacked-row");
-        if (bar.other()) {
-            row.getStyleClass().add("stats-stacked-row-other");
-        } else {
-            StatsChartFormat.drilldownEmail(bar)
-                    .ifPresent(email -> attachAuthorDrilldown(row, "stats-stacked-clickable", email));
-        }
+        StatsChartFormat.drilldownEmail(bar)
+                .ifPresent(email -> attachAuthorDrilldown(row, "stats-stacked-clickable", email));
         installChartTooltip(row, StatsChartFormat.formatStackedLinesTooltip(bar), 150);
         return row;
     }

@@ -416,7 +416,6 @@ class StatsServiceTest {
         assertEquals(60.0, aliceDetail.sharePercent(), 0.001);
         assertEquals(50, aliceDetail.additions());
         assertEquals(5, aliceDetail.deletions());
-        assertEquals(55, aliceDetail.totalChangedLines());
         assertEquals(authorTime("2026-11-02T18:30:00+08:00"), aliceDetail.latestCommitTime());
 
         StatsService.AuthorDetail liDetail = report.authorDetails().get(1);

@@ -117,10 +117,7 @@ final class StatsChartFormat {
 
     static String formatAuthorDetailTooltip(StatsService.AuthorDetail detail) {
         Objects.requireNonNull(detail, "detail");
-        if (detail.email().isEmpty()) {
-            return detail.displayName();
-        }
-        return detail.displayName() + " <" + detail.email() + ">";
+        return formatAuthorWithEmail(detail.displayName(), detail.email());
     }
 
     /**
@@ -157,11 +154,17 @@ final class StatsChartFormat {
     private static String formatBarAuthorPrefix(StatsService.AuthorBar bar) {
         if (!bar.label().equals(bar.displayName())) {
             if (bar.email() != null && !bar.email().isEmpty()) {
-                return bar.displayName() + " <" + bar.email() + ">";
+                return formatAuthorWithEmail(bar.displayName(), bar.email());
             }
             return bar.label();
         }
         return bar.displayName();
+    }
+
+    private static String formatAuthorWithEmail(String displayName, String email) {
+        return email != null && !email.isEmpty()
+                ? displayName + " <" + email + ">"
+                : displayName;
     }
 
     /** 点数较多时稀释 X 轴刻度文字间隔，避免类目轴标签互相挤压成省略号。 */

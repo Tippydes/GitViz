@@ -406,11 +406,6 @@ public final class StatsService {
                             double sharePercent, boolean other, int mergedAuthorCount,
                             long additions, long deletions) {
 
-        public AuthorBar(String label, String displayName, String email, int commitCount,
-                         double sharePercent, boolean other, int mergedAuthorCount) {
-            this(label, displayName, email, commitCount, sharePercent, other, mergedAuthorCount, 0L, 0L);
-        }
-
         public long totalChangedLines() {
             return additions + deletions;
         }
@@ -437,10 +432,6 @@ public final class StatsService {
             Objects.requireNonNull(displayName, "displayName");
             Objects.requireNonNull(email, "email");
             Objects.requireNonNull(latestCommitTime, "latestCommitTime");
-        }
-
-        public long totalChangedLines() {
-            return additions + deletions;
         }
     }
 

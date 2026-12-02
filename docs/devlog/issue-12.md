@@ -26,7 +26,7 @@
    - 新增 `toDisplayTime(Optional<AuthorTime>)` 与 `format(Optional<AuthorTime>)`，让 P4 作者明细表的“最近提交”列继续复用全应用唯一的时间显示入口（支持 `COMMIT` / `LOCAL` 时区切换、格式设置与未知时间回退 `"未知"`）。
 2. **作者增删行与作者明细聚合（[StatsService.java](../../src/main/java/edu/pbl/gitviz/service/StatsService.java)）**
    - 在 `summarize(...)` 的单遍 O(n) 遍历中同步累计每位作者的非合并、非二进制 `additions` 与 `deletions`：
-     - 扩展 `AuthorBar` 携带 `additions`、`deletions` 及 `totalChangedLines()`（保留原 7 参构造兼容），供 ⑤ 堆叠条形图直接与 ③ 共用前 10 名与“其他”分组数据；
+     - 扩展 `AuthorBar` 携带 `additions`、`deletions` 及 `totalChangedLines()`，供 ⑤ 堆叠条形图直接与 ③ 共用前 10 名与“其他”分组数据；
      - 新增 `AuthorDetail` 记录与 `Report.authorDetails()`：按提交数降序列出全部作者（含 `label`、`displayName`、`email`、`commitCount`、`sharePercent`、`additions`、`deletions`、`latestCommitTime`），跨全部作者执行重名消歧。
 
 ### 自动化测试（TDD）
@@ -112,8 +112,5 @@
   1. 在 [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java) 的 `renderAuthorTable()` 末尾补充 `authorTable.refresh()`，同时提取 `attachAuthorDrilldown`、`isPrimarySingleClick`、`installChartTooltip` 与 `SegmentWidths` / `computeSegmentWidths`（用单个 `ObjectBinding` 替代布尔选择与双份绑定）。
   2. 在 [UiSupport.java](../../src/main/java/edu/pbl/gitviz/ui/UiSupport.java) 提取 `sizedColumn(...)`，统一替换 [HistoryView.java](../../src/main/java/edu/pbl/gitviz/ui/HistoryView.java) 与 [StatsView.java](../../src/main/java/edu/pbl/gitviz/ui/StatsView.java) 的重复列宽配置。
   3. 在 [RepositorySession.java](../../src/main/java/edu/pbl/gitviz/service/RepositorySession.java) 新增 `withLastActiveTab(ActiveTab)` 并在 [MainWindow.java](../../src/main/java/edu/pbl/gitviz/ui/MainWindow.java) 的加载成功回调中于 `countsAsOpen && sameRepoId` 时保留当前 `workspaceView.activeTab()`；在 [RepositorySessionTest.java](../../src/test/java/edu/pbl/gitviz/service/RepositorySessionTest.java) 补充 1 例验证。
+- **PR #40 合并前细节收口（Review #6144527651）**：移除未使用的 `stats-stacked-row-other`、`AuthorDetail.totalChangedLines()` 与 `AuthorBar` 7 参兼容重载，抽离 `StatsChartFormat.formatAuthorWithEmail` 消除邮箱拼接重复，并清理文末多余空行。
 - **最终全量验证**：整改后运行 `.\mvnw.cmd test`（`-Dfile.encoding=GBK`，`-Xlint:all`），91 个主类与 53 个测试类零警告编译通过，**372 个测试全部通过（0 失败、0 错误、0 跳过）**。
-
-
-
-
