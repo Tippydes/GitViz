@@ -154,7 +154,8 @@ public final class FilterPresetStore {
     private static FilterPreset decodePreset(JsonObject obj, JsonDocumentLoader.DecodeContext ctx) {
         String presetId = JsonFieldReader.requireUuid(obj, "presetId");
         String repoId = JsonFieldReader.requireUuid(obj, "repoId");
-        String name = JsonFieldReader.requireString(obj, "name", 1, FilterPresetRules.MAX_NAME_LENGTH);
+        // 去首尾空白后的长度校验统一由 FilterPreset / FilterPresetRules 执行，避免带空白的 30 字名称被提前拒绝
+        String name = JsonFieldReader.requireString(obj, "name", 1, Integer.MAX_VALUE);
         List<String> authorEmails = requireAuthorEmails(obj, "authorEmails");
         boolean[] enumFallback = {false};
         RangeType rangeType = JsonFieldReader.requireEnumWithFallback(
@@ -165,7 +166,7 @@ public final class FilterPresetStore {
                 });
         LocalDate dateFrom = enumFallback[0] ? null : JsonFieldReader.optionalLocalDate(obj, "dateFrom");
         LocalDate dateTo = enumFallback[0] ? null : JsonFieldReader.optionalLocalDate(obj, "dateTo");
-        String keyword = JsonFieldReader.optionalString(obj, "keyword", FilterPresetRules.MAX_KEYWORD_LENGTH);
+        String keyword = JsonFieldReader.optionalString(obj, "keyword", Integer.MAX_VALUE);
         boolean includeMerges = JsonFieldReader.requireBoolean(obj, "includeMerges");
         OffsetDateTime createdAt = JsonFieldReader.requireOffsetDateTime(obj, "createdAt");
         OffsetDateTime updatedAt = JsonFieldReader.requireOffsetDateTime(obj, "updatedAt");

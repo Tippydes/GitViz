@@ -86,6 +86,7 @@ class FilterPresetStoreTest {
         Path file = new DataDirectory(dataRoot).filterPresetsFile();
         String repoId = UUID.randomUUID().toString();
         String validId = UUID.randomUUID().toString();
+        String paddedBoundaryId = UUID.randomUUID().toString();
         String futureEnumId = UUID.randomUUID().toString();
         String json = """
                 {
@@ -146,6 +147,19 @@ class FilterPresetStoreTest {
                     {
                       "presetId": "%s",
                       "repoId": "%s",
+                      "name": "  %s  ",
+                      "authorEmails": [],
+                      "rangeType": "ALL",
+                      "dateFrom": null,
+                      "dateTo": null,
+                      "keyword": "  %s  ",
+                      "includeMerges": false,
+                      "createdAt": "2026-10-20T20:11:05+08:00",
+                      "updatedAt": "2026-10-20T20:11:05+08:00"
+                    },
+                    {
+                      "presetId": "%s",
+                      "repoId": "%s",
                       "name": "未知枚举回退",
                       "authorEmails": [],
                       "rangeType": "LAST_365_DAYS",
@@ -163,14 +177,17 @@ class FilterPresetStoreTest {
                 UUID.randomUUID(), repoId,
                 validId, repoId,
                 UUID.randomUUID(), repoId,
+                paddedBoundaryId, repoId, "字".repeat(30), "关".repeat(100),
                 futureEnumId, repoId);
         Files.writeString(file, json, StandardCharsets.UTF_8);
 
         try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
             FilterPresetStore store = FilterPresetStore.load(runtime);
-            assertEquals(2, store.presets().size(), "无效与同名记录应跳过，未知枚举回退为 ALL");
+            assertEquals(3, store.presets().size(), "无效与同名记录应跳过，去空白后恰好满额与未知枚举应保留");
             assertEquals("合法方案", store.findById(validId).orElseThrow().name());
             assertEquals(List.of("zhang@example.com"), store.findById(validId).orElseThrow().authorEmails());
+            assertEquals("字".repeat(30), store.findById(paddedBoundaryId).orElseThrow().name());
+            assertEquals("关".repeat(100), store.findById(paddedBoundaryId).orElseThrow().keyword());
             assertEquals(RangeType.ALL, store.findById(futureEnumId).orElseThrow().rangeType());
             assertNull(store.findById(futureEnumId).orElseThrow().dateFrom());
             assertEquals(1, findCorruptCopies(dataRoot).size());

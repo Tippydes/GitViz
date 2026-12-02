@@ -62,17 +62,7 @@ public final class FilterPresetRules {
         if (authorEmails == null) {
             return "作者列表不能为空";
         }
-        Set<String> normalized = new LinkedHashSet<>();
-        for (String email : authorEmails) {
-            if (email == null) {
-                return "作者邮箱不能为 null";
-            }
-            normalized.add(email.toLowerCase(Locale.ROOT));
-        }
-        if (normalized.size() > MAX_AUTHOR_EMAILS) {
-            return "最多保存 " + MAX_AUTHOR_EMAILS + " 位作者，当前已选 " + normalized.size() + " 位";
-        }
-        return null;
+        return collectNormalizedEmails(authorEmails, new LinkedHashSet<>());
     }
 
     /**
@@ -81,17 +71,24 @@ public final class FilterPresetRules {
     public static List<String> normalizeAuthorEmails(List<String> rawEmails) {
         Objects.requireNonNull(rawEmails, "authorEmails");
         Set<String> deduped = new LinkedHashSet<>();
-        for (String email : rawEmails) {
-            if (email == null) {
-                throw new IllegalArgumentException("authorEmails 中的每一项都不能为 null");
-            }
-            deduped.add(email.toLowerCase(Locale.ROOT));
-        }
-        if (deduped.size() > MAX_AUTHOR_EMAILS) {
-            throw new IllegalArgumentException(
-                    "最多保存 " + MAX_AUTHOR_EMAILS + " 位作者，当前 " + deduped.size() + " 位");
+        String problem = collectNormalizedEmails(rawEmails, deduped);
+        if (problem != null) {
+            throw new IllegalArgumentException(problem);
         }
         return List.copyOf(new ArrayList<>(deduped));
+    }
+
+    private static String collectNormalizedEmails(List<String> rawEmails, Set<String> out) {
+        for (String email : rawEmails) {
+            if (email == null) {
+                return "作者邮箱不能为 null";
+            }
+            out.add(email.toLowerCase(Locale.ROOT));
+        }
+        if (out.size() > MAX_AUTHOR_EMAILS) {
+            return "最多保存 " + MAX_AUTHOR_EMAILS + " 位作者，当前已选 " + out.size() + " 位";
+        }
+        return null;
     }
 
     /**
@@ -136,18 +133,15 @@ public final class FilterPresetRules {
 
     /** 规范化关键词：空白视为不限（null），其余去掉首尾空白并校验 ≤ 100 字。 */
     public static String normalizeKeyword(String keyword) {
+        String problem = keywordProblem(keyword);
+        if (problem != null) {
+            throw new IllegalArgumentException(problem);
+        }
         if (keyword == null) {
             return null;
         }
         String stripped = keyword.strip();
-        if (stripped.isEmpty()) {
-            return null;
-        }
-        if (stripped.length() > MAX_KEYWORD_LENGTH) {
-            throw new IllegalArgumentException(
-                    "关键词最多 " + MAX_KEYWORD_LENGTH + " 字，当前 " + stripped.length() + " 字");
-        }
-        return stripped;
+        return stripped.isEmpty() ? null : stripped;
     }
 
     /** 校验 36 位小写带连字符 UUID。 */

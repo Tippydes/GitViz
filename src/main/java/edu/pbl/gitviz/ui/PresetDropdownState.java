@@ -18,10 +18,6 @@ final class PresetDropdownState {
         return activePreset;
     }
 
-    String defaultPresetId() {
-        return defaultPresetId;
-    }
-
     boolean isModified() {
         return modified;
     }

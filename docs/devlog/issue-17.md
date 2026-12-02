@@ -106,3 +106,27 @@
 ### 测试
 - `PresetDropdownStateTest`（3 例）：`(未选择)` / 默认 `★` / `（已修改）` / 再次选中消除 / 重置状态流转、`syncPresets` 仅在激活方案被删时清空、缺失作者邮箱状态栏提示拼接。
 - 单测命令：`.\mvnw.cmd -o "-Dtest=PresetDropdownStateTest,SavePresetStateTest,HistoryViewTest" test`，8 例通过。
+
+---
+
+## 小任务 6：双轴代码审查整改、文档同步与全量回归
+
+### 双轴审查与整改
+1. **300 ms 关键词防抖残留（Spec）**：在 `FilterBar.applySelectedPreset` 开头调用 `discardPendingKeyword()`，防止关键词本为 `""` 且用户输入尚未满 300 ms 时选择方案，300 ms 后计时器到期覆写方案条件并误标“（已修改）”。
+2. **加载时去空白前提前拦截名称/关键词长度（Standards & Spec）**：`FilterPresetStore.decodePreset` 放开 JSON 字符串读入长度上限，统一由 `FilterPreset` / `FilterPresetRules` 在去首尾空白后执行 1～30 字与 ≤ 100 字校验；`FilterPresetStoreTest` 补充首尾带空白的 30 字名称与 100 字关键词加载回归用例。
+3. **代码重复与冗余清理（Standards）**：
+   - `FilterPresetRules` 抽出 `collectNormalizedEmails` 供 `authorEmailsProblem` 与 `normalizeAuthorEmails` 共用；`normalizeKeyword` 复用 `keywordProblem`；
+   - `FilterBar.resetFilters()` 改为直接复用 `clearPresetSelection()`；
+   - 移除无调用方的 `SavePresetState.name()`、`SavePresetState.isAtLimit()` 与 `PresetDropdownState.defaultPresetId()`。
+4. **文档同步（Spec）**：
+   - 更新 `docs/design/system-design.md`（§1.3 表 1 补 `FilterPresetService`/`SavePresetDialog` 并将 `PresetStore` 统一为 `FilterPresetStore`；§2.2.2 ③、§2.2.7(b)、§2.3.1 T03、§3.4.4 补充空仓库跳过默认方案、覆盖保留默认、删除当前方案重置筛选与缺失作者状态栏提示等已确认细节）；
+   - 更新 `README.md` 功能概述与代码结构清单。
+
+### 全量验证与手工检查清单
+- 全量测试命令：`.\mvnw.cmd -o test` → **526 例全部通过**（`Tests run: 526, Failures: 0, Errors: 0, Skipped: 0`）。
+- 合并前建议按以下步骤在 GUI 中走查（`.\mvnw.cmd javafx:run`）：
+  1. 打开一个非空仓库，确认条件为“全部”时 P3“保存方案…”禁用，下拉框显示 `(未选择)`。
+  2. 选作者、选“近 30 天”，点“保存方案…”打开 P10，确认“将保存以下条件”标注“（相对时间）”且名称留空；保存后下拉框选中新方案。
+  3. 手动修改任一条件（或右键“只看该作者的提交”），确认下拉框显示 `方案名（已修改）`；再次在下拉框选中该方案，确认恢复该方案条件并消除“（已修改）”。
+  4. 新建同名方案时确认下方提示“已存在同名方案”与“覆盖已有方案”勾选框，勾选后按钮变为“覆盖保存”；设为默认方案后关闭或回首页重开仓库，确认自动应用且下拉框以 `★` 标出；打开空仓库时确认不自动应用。
+  5. 点下拉框某项右侧 `×`，确认弹出 P9 确认框且不会顺带切换筛选；删除当前激活方案后确认回到 `(未选择)` 且筛选条件重置为“全部”；检查 `~/.gitviz/filter_presets.json` 为无 BOM UTF-8 且 `defaultPresetId` 同步置为 `null`。

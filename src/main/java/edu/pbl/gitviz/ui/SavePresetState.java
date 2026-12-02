@@ -41,10 +41,6 @@ final class SavePresetState {
         return snapshot;
     }
 
-    String name() {
-        return name;
-    }
-
     String strippedName() {
         return name.strip();
     }
@@ -72,10 +68,6 @@ final class SavePresetState {
 
     void setAsDefault(boolean setAsDefault) {
         this.setAsDefault = setAsDefault;
-    }
-
-    boolean isAtLimit() {
-        return atLimit;
     }
 
     /** 当前输入（去首尾空白后）是否与本仓库已有方案重名。 */

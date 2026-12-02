@@ -366,6 +366,9 @@ public final class FilterBar extends VBox {
         if (preset == null) {
             return;
         }
+        // 必须先丢弃挂起的 300ms 关键词防抖：若原状态关键词本就是 ""，state.keyword 不会触发变化监听，
+        // 不停掉的话 300ms 后旧输入会写进状态并把新应用的方案标成"（已修改）"
+        discardPendingKeyword();
         applyingPreset = true;
         try {
             presetState.selectPreset(preset);
@@ -416,19 +419,11 @@ public final class FilterBar extends VBox {
         discardPendingKeyword();
         applyingPreset = true;
         try {
-            syncingPresets = true;
-            try {
-                presetState.clearSelection();
-                presetBox.getSelectionModel().clearSelection();
-                presetBox.setValue(null);
-            } finally {
-                syncingPresets = false;
-            }
+            clearPresetSelection();
             state.reset();
         } finally {
             applyingPreset = false;
         }
-        refreshPresetButtonCellText();
     }
 
     /** 重新换算只读日期（跨天后按 F5 刷新时调用，§2.2.2 ③）。 */
