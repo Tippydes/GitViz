@@ -87,6 +87,9 @@ final class BookmarkDialog {
         dialog.initModality(Modality.APPLICATION_MODAL);
         dialog.setTitle(editing ? "编辑书签" : "添加书签");
         dialog.setResizable(true);
+        // 保存/删除/取消都在事件过滤器里校验并手动设置 Result 后关闭。若保留 JavaFX
+        // 默认转换器，按钮关闭时会把 ButtonType 塞进 Dialog<Result>，运行时发生 ClassCastException。
+        dialog.setResultConverter(buttonType -> null);
         configureContent();
     }
 

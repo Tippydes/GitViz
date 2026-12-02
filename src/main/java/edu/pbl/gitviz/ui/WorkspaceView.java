@@ -92,6 +92,8 @@ public final class WorkspaceView extends BorderPane {
     private boolean showingDetail;
     private StatsService.Report currentStatsReport;
     private boolean statsDirty;
+    /** P7 是模态对话框，但主窗口场景级 Ctrl+D 仍会收到按键；用它阻止嵌套打开多个 P7。 */
+    private boolean bookmarkEditorOpen;
     /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
     private String currentRepoId;
     /** 程序化修改选项时不触发"切换仓库"。 */
@@ -260,7 +262,7 @@ public final class WorkspaceView extends BorderPane {
 
     /** Ctrl+D：P3 编辑当前选中提交，P5 编辑当前查看提交；其他页面忽略。 */
     public void openBookmarkForCurrent() {
-        if (currentSession == null || activeTab != ActiveTab.HISTORY) {
+        if (currentSession == null || activeTab != ActiveTab.HISTORY || bookmarkEditorOpen) {
             return;
         }
         CommitRecord commit = showingDetail
@@ -274,9 +276,10 @@ public final class WorkspaceView extends BorderPane {
     }
 
     private void openBookmarkEditor(CommitRecord commit) {
-        if (currentSession == null || commit == null) {
+        if (currentSession == null || commit == null || bookmarkEditorOpen) {
             return;
         }
+        bookmarkEditorOpen = true;
         try {
             CommitBookmark draft = bookmarkService.draftFor(currentSession.record().repoId(), commit);
             BookmarkDialog.show(getScene().getWindow(), bookmarkService, currentSession.record(), commit, draft)
@@ -288,6 +291,8 @@ public final class WorkspaceView extends BorderPane {
                     });
         } catch (IllegalArgumentException e) {
             MessageDialog.inform(getScene().getWindow(), "无法打开书签", e.getMessage());
+        } finally {
+            bookmarkEditorOpen = false;
         }
     }
 

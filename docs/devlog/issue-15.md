@@ -128,3 +128,18 @@
 4. 再次按 Ctrl+D，确认标题变为“编辑书签”，笔记预填且出现“删除书签”按钮。
 5. 检查临时 `~/.gitviz/bookmarks.json`：中文无乱码，换行保存为 `\n`，字段齐全且时间带 `+08:00`。
 6. 删除书签的 P9 确认未在自动化走查中实际点下，以避免执行 GUI 删除；服务层删除与磁盘空列表由自动化测试覆盖。
+
+---
+
+## 小任务 8：手工走查发现的 P1 修复
+
+### 问题
+1. `Dialog<Result>` 未设置 `resultConverter`。JavaFX 在按钮关闭时会把 `ButtonType` 作为结果返回，`showAndWait().filter(...)` 对其执行类型过滤时抛出 `ClassCastException`。
+2. 模态 P7 打开期间，主场景的 Ctrl+D 快捷键仍可能再次触发入口，导致嵌套打开多个书签对话框。
+
+### 修复
+- 显式设置 `dialog.setResultConverter(buttonType -> null)`；保存、删除、取消仍由事件过滤器校验后手动 `setResult` 并关闭。
+- `WorkspaceView` 增加 `bookmarkEditorOpen` 防重入标记；P7 打开期间忽略摘要按钮、右键和 Ctrl+D 的重复请求。
+
+### 验证
+- 重新启动应用，依次新建、保存、再次 Ctrl+D 编辑、取消，确认无 `ClassCastException` 且不会叠加对话框。
