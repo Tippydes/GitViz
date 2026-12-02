@@ -47,13 +47,6 @@ class TimelineViewTest {
         assertTrue(css.contains(".bookmark-dialog .dialog-title"), "P7 书签对话框应有标题样式规则");
     }
 
-    @Test
-    void bookmarkedTimelineCommitsArePrefixedWithAStar() {
-        assertEquals("★ 修复空仓库", TimelineView.subjectText("修复空仓库", true));
-        assertEquals("★ （无提交说明）", TimelineView.subjectText("", true));
-        assertEquals("（无提交说明）", TimelineView.subjectText("", false));
-    }
-
     private static CommitRecord commit(int index, int parentCount) {
         OffsetDateTime time = OffsetDateTime.parse("2026-11-01T10:00:00+08:00");
         AuthorTime authorTime = new AuthorTime(time.toEpochSecond(), time.getOffset().getTotalSeconds() / 60);

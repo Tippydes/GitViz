@@ -193,7 +193,13 @@
 ### 3. 测试与手工检查
 - 新增回归测试：
   - `BookmarkServiceTest.saveEditsClampsUpdatedAtWhenClockMovesBackwards`
-  - `BookmarkEditorStateTest.pendingTagHelperHandlesBlankValidAndInvalidInputs`
-  - `TimelineViewTest.bookmarkedTimelineCommitsArePrefixedWithAStar` 及 `gitviz.css` 规则断言（`.timeline-subject.muted`、`.bookmark-dialog .dialog-title`）
-- 验证命令：`.\mvnw.cmd test`（`-Dfile.encoding=GBK`，`-Xlint:all`），97 个主类与 59 个测试类零警告编译通过，**Tests run: 401, Failures: 0, Errors: 0, Skipped: 0**；`git diff --check` 无空白异常。
+  - `BookmarkEditorStateTest.pendingTagHelperHandlesBlankValidAndInvalidInputs`、`unchangedEditDoesNotRewriteButNewEmptyBookmarkStillSaves`
+  - `BookmarkRulesTest` 增加首尾换行标签（`"bug\n"`、`"\rbug"`）拒绝断言
+  - `HistoryViewTest` / `TimelineViewTest` 直接验证 `UiSupport.commitSubjectText` 的 `★` 前缀、空说明及 `gitviz.css` 规则（`.timeline-subject.muted`、`.bookmark-dialog .dialog-title`）
+- 复审细节收口（Review #6146022150）：
+  - `BookmarkRules.normalizeTags` 先检查换行再 `strip()`，拒绝首尾带换行的标签；
+  - `BookmarkDialog.attemptSave` 补齐 `shouldPersistOnSave(editing, state)`：编辑且未改动时跳过写盘与 `updatedAt` 刷新（新建空笔记书签仍正常保存）；
+  - `BookmarkStore` 导入 `BookmarkRules`（移除全限定名）并用私有 `RepoCommitKey` 替代 `\0` 拼接键；
+  - `addPendingTag` 下沉到 `BookmarkEditorState`，移除 `HistoryView` / `TimelineView` 的 `subjectText` 透传方法，直接复用 `UiSupport.commitSubjectText`；
+  - 同步合入最新 `origin/main`（`ead8b86`，PR #38 / `#13`）。
 - 界面手工走查补充建议（`.\mvnw.cmd javafx:run`）：核对 P7 对话框样式与右下角字数显示、2001 字红字禁用保存、未按 Enter 直接点保存、时间线视图 ★ 与右键“加入书签”。

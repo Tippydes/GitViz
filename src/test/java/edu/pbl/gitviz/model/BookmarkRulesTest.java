@@ -28,6 +28,10 @@ class BookmarkRulesTest {
                 () -> BookmarkRules.normalizeTags(List.of("bug,修复")));
         assertThrows(IllegalArgumentException.class,
                 () -> BookmarkRules.normalizeTags(List.of("bug\n修复")));
+        assertThrows(IllegalArgumentException.class,
+                () -> BookmarkRules.normalizeTags(List.of("bug\n")));
+        assertThrows(IllegalArgumentException.class,
+                () -> BookmarkRules.normalizeTags(List.of("\rbug")));
     }
 
     @Test

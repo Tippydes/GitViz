@@ -542,10 +542,10 @@ public final class HistoryView extends VBox {
             if (empty || subject == null) {
                 setText(null);
             } else if (subject.isEmpty()) {
-                setText(subjectText("（无提交说明）", isBookmarked()));
+                setText(UiSupport.commitSubjectText("", isBookmarked()));
                 getStyleClass().add("muted");
             } else {
-                setText(subjectText(subject, isBookmarked()));
+                setText(UiSupport.commitSubjectText(subject, isBookmarked()));
             }
         }
 
@@ -553,11 +553,6 @@ public final class HistoryView extends VBox {
             CommitRecord row = getTableRow() == null ? null : getTableRow().getItem();
             return row != null && bookmarkedHashes.contains(row.hash());
         }
-    }
-
-    /** 包级可见，供不启动 JavaFX toolkit 的单元格文字测试。 */
-    static String subjectText(String subject, boolean bookmarked) {
-        return UiSupport.commitSubjectText(subject, bookmarked);
     }
 
     private final class TimeCell extends TableCell<CommitRecord, CommitRecord> {

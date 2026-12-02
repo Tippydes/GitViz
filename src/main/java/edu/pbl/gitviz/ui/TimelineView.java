@@ -205,11 +205,6 @@ public final class TimelineView extends VBox {
         return commit.isMerge() ? List.of("timeline-dot", "merge") : List.of("timeline-dot");
     }
 
-    /** 包级可见，供不启动 JavaFX toolkit 的时间线 ★ 文案测试。 */
-    static String subjectText(String subject, boolean bookmarked) {
-        return UiSupport.commitSubjectText(subject, bookmarked);
-    }
-
     /** 一行时间线：日期标题或提交节点。 */
     private final class TimelineCell extends ListCell<TimelineGroups.Row> {
 
@@ -280,7 +275,7 @@ public final class TimelineView extends VBox {
             if (commit.subject().isEmpty()) {
                 subjectLabel.getStyleClass().add("muted");
             }
-            subjectLabel.setText(subjectText(commit.subject(), bookmarked));
+            subjectLabel.setText(UiSupport.commitSubjectText(commit.subject(), bookmarked));
             authorLabel.setText(commit.authorName());
             statsLabel.setText("+" + commit.additions() + " −" + commit.deletions());
 

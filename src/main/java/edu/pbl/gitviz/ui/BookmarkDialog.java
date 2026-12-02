@@ -306,17 +306,14 @@ final class BookmarkDialog {
         suggestions.setManaged(shown);
     }
 
-    /** 保存前收口标签输入框里尚未按 Enter 的文字：空白忽略，合法直接加入，不合法返回原因。 */
-    static String commitPendingTag(BookmarkEditorState state, String rawTag) {
-        if (rawTag == null || rawTag.isBlank()) {
-            return null;
-        }
-        return state.addTag(rawTag);
+    /** 新建模式下即使空笔记也要保存以起标记作用；编辑模式下未改动时跳过无意义的重写与时间刷新。 */
+    static boolean shouldPersistOnSave(boolean editing, BookmarkEditorState state) {
+        return !editing || state.isDirty();
     }
 
     private void attemptSave() {
         String pending = tagField.getText();
-        String pendingProblem = commitPendingTag(state, pending);
+        String pendingProblem = state.addPendingTag(pending);
         if (pendingProblem != null) {
             showProblem(pendingProblem);
             tagField.requestFocus();
@@ -330,6 +327,12 @@ final class BookmarkDialog {
         String saveProblem = state.saveProblem();
         if (saveProblem != null) {
             showProblem(saveProblem);
+            return;
+        }
+        if (!shouldPersistOnSave(editing, state)) {
+            closingNormally = true;
+            dialog.setResult(null);
+            dialog.close();
             return;
         }
         if (!ensureWritable(READ_ONLY_SAVE_MESSAGE)) {

@@ -57,6 +57,14 @@ final class BookmarkEditorState {
         }
     }
 
+    /** 保存前收口输入框里尚未按 Enter 的文字：空白忽略，合法直接加入，不合法返回原因。 */
+    String addPendingTag(String rawTag) {
+        if (rawTag == null || rawTag.isBlank()) {
+            return null;
+        }
+        return addTag(rawTag);
+    }
+
     void removeTag(int index) {
         tags.remove(index);
     }

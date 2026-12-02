@@ -70,14 +70,25 @@ class BookmarkEditorStateTest {
     void pendingTagHelperHandlesBlankValidAndInvalidInputs() {
         BookmarkEditorState state = new BookmarkEditorState(bookmark());
 
-        assertNull(BookmarkDialog.commitPendingTag(state, "   "));
+        assertNull(state.addPendingTag("   "));
         assertTrue(state.tags().isEmpty());
 
-        assertNull(BookmarkDialog.commitPendingTag(state, "  Bug修复  "));
+        assertNull(state.addPendingTag("  Bug修复  "));
         assertEquals(List.of("Bug修复"), state.tags());
 
-        assertEquals("标签不能包含逗号", BookmarkDialog.commitPendingTag(state, "bug,修复"));
+        assertEquals("标签不能包含逗号", state.addPendingTag("bug,修复"));
         assertEquals(List.of("Bug修复"), state.tags());
+    }
+
+    @Test
+    void unchangedEditDoesNotRewriteButNewEmptyBookmarkStillSaves() {
+        BookmarkEditorState state = new BookmarkEditorState(bookmark());
+
+        assertTrue(BookmarkDialog.shouldPersistOnSave(false, state));
+        assertFalse(BookmarkDialog.shouldPersistOnSave(true, state));
+
+        state.setNote("补充说明");
+        assertTrue(BookmarkDialog.shouldPersistOnSave(true, state));
     }
 
     private static CommitBookmark bookmark() {

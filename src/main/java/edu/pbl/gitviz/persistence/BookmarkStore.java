@@ -3,6 +3,7 @@ package edu.pbl.gitviz.persistence;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import edu.pbl.gitviz.model.BookmarkRules;
 import edu.pbl.gitviz.model.CommitBookmark;
 
 import java.nio.file.Path;
@@ -44,7 +45,10 @@ public final class BookmarkStore {
 
     private final List<CommitBookmark> bookmarks = new ArrayList<>();
     private final Map<String, CommitBookmark> byBookmarkId = new HashMap<>();
-    private final Map<String, CommitBookmark> byRepoAndCommit = new HashMap<>();
+    private final Map<RepoCommitKey, CommitBookmark> byRepoAndCommit = new HashMap<>();
+
+    private record RepoCommitKey(String repoId, String commitHash) {
+    }
 
     private BookmarkStore(Consumer<String> writeSink, int schemaVersion, boolean persistent) {
         this.writeSink = Objects.requireNonNull(writeSink, "writeSink");
@@ -109,7 +113,7 @@ public final class BookmarkStore {
         JsonArray array = bookmarksEl.getAsJsonArray();
         List<CommitBookmark> loaded = new ArrayList<>(array.size());
         Set<String> seenIds = new HashSet<>();
-        Set<String> seenRepoCommits = new HashSet<>();
+        Set<RepoCommitKey> seenRepoCommits = new HashSet<>();
 
         for (int i = 0; i < array.size(); i++) {
             JsonElement item = array.get(i);
@@ -122,7 +126,7 @@ public final class BookmarkStore {
                 if (!seenIds.add(bookmark.bookmarkId())) {
                     throw new IllegalArgumentException("重复 bookmarkId：" + bookmark.bookmarkId());
                 }
-                String repoCommitKey = repoCommitKey(bookmark.repoId(), bookmark.commitHash());
+                RepoCommitKey repoCommitKey = new RepoCommitKey(bookmark.repoId(), bookmark.commitHash());
                 if (!seenRepoCommits.add(repoCommitKey)) {
                     seenIds.remove(bookmark.bookmarkId());
                     throw new IllegalArgumentException("同一仓库的同一提交存在多条书签");
@@ -140,12 +144,12 @@ public final class BookmarkStore {
         String repoId = JsonFieldReader.requireUuid(obj, "repoId");
         String commitHash = JsonFieldReader.requireString(obj, "commitHash", 40, 64);
         String subjectSnapshot = JsonFieldReader.optionalString(
-                obj, "subjectSnapshot", edu.pbl.gitviz.model.BookmarkRules.MAX_SUBJECT_SNAPSHOT_LENGTH);
+                obj, "subjectSnapshot", BookmarkRules.MAX_SUBJECT_SNAPSHOT_LENGTH);
         String authorSnapshot = JsonFieldReader.requireString(
-                obj, "authorSnapshot", 0, edu.pbl.gitviz.model.BookmarkRules.MAX_AUTHOR_SNAPSHOT_LENGTH);
+                obj, "authorSnapshot", 0, BookmarkRules.MAX_AUTHOR_SNAPSHOT_LENGTH);
         OffsetDateTime commitTimeSnapshot = JsonFieldReader.optionalOffsetDateTime(obj, "commitTimeSnapshot");
         String note = JsonFieldReader.optionalString(
-                obj, "note", edu.pbl.gitviz.model.BookmarkRules.MAX_NOTE_LENGTH);
+                obj, "note", BookmarkRules.MAX_NOTE_LENGTH);
         List<String> tags = requireTags(obj, "tags");
         OffsetDateTime createdAt = JsonFieldReader.requireOffsetDateTime(obj, "createdAt");
         OffsetDateTime updatedAt = JsonFieldReader.requireOffsetDateTime(obj, "updatedAt");
@@ -177,7 +181,7 @@ public final class BookmarkStore {
 
     /** 按联合唯一键查找。 */
     public synchronized Optional<CommitBookmark> find(String repoId, String commitHash) {
-        return Optional.ofNullable(byRepoAndCommit.get(repoCommitKey(repoId, commitHash)));
+        return Optional.ofNullable(byRepoAndCommit.get(new RepoCommitKey(repoId, commitHash)));
     }
 
     /** 按主键查找。 */
@@ -200,7 +204,7 @@ public final class BookmarkStore {
         Objects.requireNonNull(bookmark, "bookmark");
         CommitBookmark sameId = byBookmarkId.get(bookmark.bookmarkId());
         CommitBookmark sameRepoCommit = byRepoAndCommit.get(
-                repoCommitKey(bookmark.repoId(), bookmark.commitHash()));
+                new RepoCommitKey(bookmark.repoId(), bookmark.commitHash()));
         if (sameId != null && (!sameId.repoId().equals(bookmark.repoId())
                 || !sameId.commitHash().equals(bookmark.commitHash()))) {
             throw new IllegalArgumentException("已有书签不能改挂到另一仓库或提交");
@@ -217,10 +221,10 @@ public final class BookmarkStore {
             } else {
                 bookmarks.add(bookmark);
             }
-            byRepoAndCommit.remove(repoCommitKey(sameId.repoId(), sameId.commitHash()));
+            byRepoAndCommit.remove(new RepoCommitKey(sameId.repoId(), sameId.commitHash()));
         }
         byBookmarkId.put(bookmark.bookmarkId(), bookmark);
-        byRepoAndCommit.put(repoCommitKey(bookmark.repoId(), bookmark.commitHash()), bookmark);
+        byRepoAndCommit.put(new RepoCommitKey(bookmark.repoId(), bookmark.commitHash()), bookmark);
         save();
         return persistent;
     }
@@ -234,7 +238,7 @@ public final class BookmarkStore {
         CommitBookmark removed = byBookmarkId.remove(bookmarkId);
         if (removed != null) {
             bookmarks.remove(removed);
-            byRepoAndCommit.remove(repoCommitKey(removed.repoId(), removed.commitHash()));
+            byRepoAndCommit.remove(new RepoCommitKey(removed.repoId(), removed.commitHash()));
             save();
         }
         return persistent;
@@ -248,16 +252,12 @@ public final class BookmarkStore {
     private void add(CommitBookmark bookmark) {
         bookmarks.add(bookmark);
         byBookmarkId.put(bookmark.bookmarkId(), bookmark);
-        byRepoAndCommit.put(repoCommitKey(bookmark.repoId(), bookmark.commitHash()), bookmark);
+        byRepoAndCommit.put(new RepoCommitKey(bookmark.repoId(), bookmark.commitHash()), bookmark);
     }
 
     private void save() {
         if (persistent) {
             writeSink.accept(serialize(schemaVersion, bookmarks));
         }
-    }
-
-    private static String repoCommitKey(String repoId, String commitHash) {
-        return repoId + '\0' + commitHash;
     }
 }

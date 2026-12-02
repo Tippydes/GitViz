@@ -36,6 +36,9 @@ public final class BookmarkRules {
         List<String> normalized = new ArrayList<>(rawTags.size());
         Set<String> seen = new HashSet<>();
         for (String raw : rawTags) {
+            if (raw != null && (raw.contains("\n") || raw.contains("\r"))) {
+                throw new IllegalArgumentException("标签不能包含换行");
+            }
             String tag = raw == null ? "" : raw.strip();
             String problem = tagProblem(tag);
             if (problem != null) {
