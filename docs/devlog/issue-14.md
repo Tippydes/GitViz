@@ -68,9 +68,26 @@
 
 ---
 
-## 小任务 4：设计文档同步、全量测试与 Code Review
+## 小任务 4：设计文档同步、全量测试与 Code Review 收口
 
 ### 完成内容
 1. **[system-design.md](../design/system-design.md)**
    - §2.2.6(a)：对齐 P2「检查缓存」结论文案（`HEAD 已前进，增量更新`、`历史已改写，需全量构建`）及缓存损坏改写说明。
    - §2.3.2② 与 §3.4.6 表 14：移除 `#13` 阶段“当前只写 FULL、由 #14 接入”的过渡说明，记录增量构建、旧提交不存在（退出码 128）降级全量与旧缓存损坏回退全量的真实行为。
+2. **Code Review 收口（Standards + Spec 双轴审查）**
+   - **Standards**：合并 [RepositoryLoader.java](../../src/main/java/edu/pbl/gitviz/service/RepositoryLoader.java) `updateCache` 中重复的 `AnalysisCache.WriteOutcome` `switch`（消除 Repeated Switches 代码异味）；收紧 [CacheStatus.java](../../src/main/java/edu/pbl/gitviz/service/CacheStatus.java) 构造约束，非 `INCREMENTAL` 状态强制要求 `incrementalCount == 0` 以与注释契约一致。
+   - **Spec**：逐条核对 Issue #14 的 7 条验收标准与设计文档 §2.2.6(a)、§2.3.2②、§3.4.6～§3.4.8、§3.7 表 18、§3.8，无缺失项、无范围蔓延（“被改写提交的书签标为已失效”按要求留给 `#16`）。
+
+### 全量测试
+- 运行 `.\mvnw.cmd test`（含 `-Xlint:all` 与 `-Dfile.encoding=GBK`）：**Tests run: 462, Failures: 0, Errors: 0, Skipped: 0**，零编译警告。
+
+### 验收标准对照
+| 验收标准 | 实现与验证 |
+| --- | --- |
+| HEAD 与 `meta.headHash` 不同时用 `git merge-base --is-ancestor` 判定 | `GitService.isAncestor`（白名单命令）+ `RepositoryLoader.read`；`GitServiceTest` 5 例 + `RepositoryCacheTest` 覆盖 |
+| 增量仅读 `旧head..HEAD`；P2 显示「读取新增提交 N / M」与「检查缓存」结论 | `RepositoryLoader.readCommitsFromGit` + `LoadProgress` + `LoadTask.describe` + `CacheStatus.conclusionForHeadChanged`；`RepositoryCacheTest` / `LoadTaskTest` / `LoadingDialogTextTest` 覆盖 |
+| 两个 CSV 先写新行到 `.tmp` 再逐行复制旧数据行，原子替换，先删 meta 后写 meta，`buildMode = INCREMENTAL` | `AnalysisCache.writeIncremental`；`AnalysisCacheTest` 4 例覆盖 |
+| 状态栏「已增量更新 N 条」 | `CacheStatus.incremental(n)` + `WorkspaceView.updateHistoryStatus()`；`RepositoryCacheTest` 断言验证 |
+| 新增含合并提交后增量更新，与全量构建排序后逐行相同 | `RepositoryCacheTest.incrementalUpdateWithNewAndMergeCommitsMatchesFullBuildRowByRow` |
+| `git commit --amend` 与 `git reset` 改写历史转全量构建 | `RepositoryCacheTest.rewritingHistoryWithAmendTriggersFullBuild` / `rewritingHistoryWithResetTriggersFullBuild` |
+| 切换另一条分支（非祖先）转全量构建 | `RepositoryCacheTest.switchingToAnotherDivergedBranchTriggersFullBuild` |

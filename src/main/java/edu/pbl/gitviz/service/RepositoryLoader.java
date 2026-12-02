@@ -292,24 +292,19 @@ public final class RepositoryLoader {
         if (lookup.isHit() && !corrupt) {
             return CacheStatus.hit(lookup.meta().builtAt());
         }
-        if (newCommits != null) {
-            AnalysisCache.WriteOutcome outcome = cache.writeIncremental(
-                    new AnalysisCache.IncrementalRequest(record.repoId(), head.ref(), head.hash(),
-                            environment.version().toString(), newCommits, lookup.meta()),
-                    token::isCancelled);
-            return switch (outcome) {
-                case WRITTEN -> CacheStatus.incremental(newCommits.size());
-                case CANCELLED -> throw cancelled(record.repoPath());
-                case FAILED -> CacheStatus.writeFailed();
-                case SKIPPED -> CacheStatus.skipped();
-            };
-        }
-        AnalysisCache.WriteOutcome outcome = cache.write(
-                new AnalysisCache.BuildRequest(record.repoId(), head.ref(), head.hash(),
-                        environment.version().toString(), commits),
-                token::isCancelled);
+        AnalysisCache.WriteOutcome outcome = newCommits != null
+                ? cache.writeIncremental(
+                        new AnalysisCache.IncrementalRequest(record.repoId(), head.ref(), head.hash(),
+                                environment.version().toString(), newCommits, lookup.meta()),
+                        token::isCancelled)
+                : cache.write(
+                        new AnalysisCache.BuildRequest(record.repoId(), head.ref(), head.hash(),
+                                environment.version().toString(), commits),
+                        token::isCancelled);
         return switch (outcome) {
-            case WRITTEN -> corrupt ? CacheStatus.rebuilt() : CacheStatus.built();
+            case WRITTEN -> newCommits != null
+                    ? CacheStatus.incremental(newCommits.size())
+                    : (corrupt ? CacheStatus.rebuilt() : CacheStatus.built());
             case CANCELLED -> throw cancelled(record.repoPath());
             case FAILED -> CacheStatus.writeFailed();
             case SKIPPED -> CacheStatus.skipped();

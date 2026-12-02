@@ -48,8 +48,8 @@ public record CacheStatus(Kind kind, OffsetDateTime builtAt, int incrementalCoun
         if (kind == Kind.INCREMENTAL && incrementalCount < 1) {
             throw new IllegalArgumentException("增量更新的提交数必须 ≥ 1: " + incrementalCount);
         }
-        if (kind != Kind.INCREMENTAL && incrementalCount < 0) {
-            throw new IllegalArgumentException("incrementalCount 不能为负: " + incrementalCount);
+        if (kind != Kind.INCREMENTAL && incrementalCount != 0) {
+            throw new IllegalArgumentException("非增量状态不应携带 incrementalCount: " + incrementalCount);
         }
     }
 
