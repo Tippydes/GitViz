@@ -38,6 +38,8 @@ final class LoadTask extends Task<RepositorySession> {
             new ReadOnlyObjectWrapper<>(LoadProgress.starting(LoadStep.VALIDATE));
     /** 最新的一次进度：上百万条提交时不必每条都挤一次事件队列，见 {@link #publish}。 */
     private final AtomicReference<LoadProgress> latest = new AtomicReference<>();
+    /** 每一步最近一次带结论的文字：对话框 300 毫秒后才出现，结论不能只存在它自己的数组里。 */
+    private final StepDetails details = new StepDetails();
     /** 是否已经往应用线程排了一次更新。 */
     private final AtomicBoolean updateQueued = new AtomicBoolean();
 
@@ -64,13 +66,22 @@ final class LoadTask extends Task<RepositorySession> {
      * 收到一次进度（在后台线程）。每读一条提交都会回调一次，因此这里把"待显示的快照"合并：
      * 应用线程上已经有一次更新在排队时，新的快照只覆盖数值、不再排队——几万条提交的仓库不会把
      * 事件队列塞满，界面看到的仍是当时最新的进度。
+     *
+     * <p>合并只影响"当前进行到哪一步"，带结论的文字另外记进 {@link #details}：否则"检查缓存"的结论
+     * 会被紧接着的"读取提交"覆盖，延迟出现的 P2 就什么也看不到了。
      */
     private void publish(LoadProgress update) {
+        details.record(update);
         latest.set(update);
         if (!updateQueued.compareAndSet(false, true)) {
             return;
         }
         Platform.runLater(this::showLatest);
+    }
+
+    /** 某一步最近一次带结论的文字（如"检查缓存（缓存命中）"）；没有结论时为 null。 */
+    String detailOf(LoadStep step) {
+        return details.of(step);
     }
 
     /** 把最新快照更新到三路进度上；只在应用线程执行。 */
@@ -89,15 +100,21 @@ final class LoadTask extends Task<RepositorySession> {
         return switch (step) {
             case VALIDATE -> "校验路径与 Git 环境";
             case LOCATE_ROOT -> "确认 Git 仓库并定位根目录";
+            case CACHE_CHECK -> "检查缓存";
             case READ_COMMITS -> "读取提交";
+            case WRITE_CACHE -> "写入缓存与仓库记录";
         };
     }
 
-    /** 进行中步骤的文字：读取提交时带上"已读 / 总数"（§2.2.6(a)）。 */
+    /**
+     * 进行中（或刚完成）的步骤那一行：读取提交时带上"已读 / 总数"，有结论的步骤（检查缓存）把结论
+     * 写在括号里——用户要能看出这次为什么快或慢（§2.2.6(a)）。
+     */
     static String describe(LoadProgress progress) {
-        if (progress.step() != LoadStep.READ_COMMITS || !progress.hasTotal()) {
-            return label(progress.step());
+        String text = label(progress.step());
+        if (progress.step() == LoadStep.READ_COMMITS && progress.hasTotal()) {
+            text += " " + progress.done() + " / " + progress.total();
         }
-        return label(progress.step()) + " " + progress.done() + " / " + progress.total();
+        return progress.detail().isEmpty() ? text : text + "（" + progress.detail() + "）";
     }
 }

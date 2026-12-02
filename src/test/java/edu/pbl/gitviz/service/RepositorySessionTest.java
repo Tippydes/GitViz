@@ -38,7 +38,8 @@ class RepositorySessionTest {
         RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO,
                 commits.get(commits.size() - 1).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
         RepositorySession session = new RepositorySession(REPO,
-                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record);
+                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record,
+                CacheStatus.hit(OffsetDateTime.parse("2026-11-30T09:00:00+08:00")));
 
         assertEquals(2, session.authorCount(), "邮箱大小写不同仍是同一位作者");
         assertEquals("li@example.com", session.authors().get(0).email(), "提交多的排在前面");
@@ -65,7 +66,8 @@ class RepositorySessionTest {
         RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO,
                 commits.get(0).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
         RepositorySession session = new RepositorySession(REPO,
-                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record);
+                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record,
+                CacheStatus.hit(OffsetDateTime.parse("2026-11-30T09:00:00+08:00")));
 
         // §2.3.3：会话不可变。调用方拿到 authors() 也改不动内部状态
         assertThrows(UnsupportedOperationException.class, () -> session.authors().clear());
@@ -80,7 +82,8 @@ class RepositorySessionTest {
         RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO,
                 commits.get(0).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
         RepositorySession session = new RepositorySession(REPO,
-                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of("w"), record);
+                new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of("w"), record,
+                CacheStatus.hit(OffsetDateTime.parse("2026-11-30T09:00:00+08:00")));
 
         RepositorySession updated = session.withLastActiveTab(ActiveTab.STATS);
 
@@ -90,5 +93,6 @@ class RepositorySessionTest {
         assertEquals(session.authors(), updated.authors());
         assertEquals(session.warnings(), updated.warnings());
         assertEquals(session.head(), updated.head());
+        assertEquals(session.cacheStatus(), updated.cacheStatus());
     }
 }
