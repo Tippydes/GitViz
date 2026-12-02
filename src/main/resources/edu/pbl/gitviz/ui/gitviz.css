@@ -1455,3 +1455,35 @@
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
+
+/* ---------- P10 保存筛选方案对话框与 P3 筛选方案下拉项（§2.2.2 ③、§2.2.7(b)） ---------- */
+
+.preset-dialog .dialog-title {
+    -fx-font-size: 1.286em;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-text;
+}
+
+.preset-summary-box {
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12;
+}
+
+.preset-summary-box .label {
+    -fx-font-size: 0.929em;
+    -fx-text-fill: -gv-text;
+}
+
+.preset-duplicate-hint {
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-warning;
+    -fx-font-weight: bold;
+}
+
+.preset-default-hint {
+    -fx-padding: 0 0 0 24;
+    -fx-font-size: 0.857em;
+}

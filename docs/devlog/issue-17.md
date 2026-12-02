@@ -71,3 +71,16 @@
 - `FilterPresetServiceTest`（6 例）：`LAST_30_DAYS` 在不同注入“今天”下得出不同起止日期；应用时忽略不存在作者并返回缺失邮箱；第 21 个方案被拒且上限处同名覆盖保持 20 个并保留默认状态；删除默认方案后 `defaultPresetId` 置 `null`；悬空与跨仓库 `defaultPresetId` 启动时修复并在下次写 `repositories.json` 时落盘；孤儿方案不显示不删除。
 - `FilterStateTest` 新增 `snapshotCapturesCustomDatesAndRejectsMissingEndInValidation`。
 - 单测命令：`.\mvnw.cmd -o "-Dtest=FilterPresetServiceTest,FilterStateTest,RepositoryRegistryTest" test`，31 例通过。
+
+---
+
+## 小任务 4：P10 保存筛选方案对话框
+
+### 完成内容
+1. **`SavePresetState`**：P10 纯状态与实时校验，支持名称 1～30 字与重复名检测（改名后自动复位覆盖勾选）、20 个上限拦截新增但放行覆盖、自定义缺日期/关键词超限/作者超限校验、`describeConditions`（相对时间标注“（相对时间）”）、只读/不可写提示。
+2. **`SavePresetDialog`**：模态对话框，按原型图展示名称输入、重名时显示“已存在同名方案 + 覆盖已有方案”勾选框（勾选后保存按钮变为“覆盖保存”）、“将保存以下条件”摘要框、“设为该仓库的默认方案”选项、只读/错误提示。
+3. **样式（`gitviz.css`）**：新增 `.preset-dialog`、`.preset-summary-box`、`.preset-duplicate-hint`、`.preset-default-hint`，全部使用 `.root` 色板变量与 `em` 字号。
+
+### 测试
+- `SavePresetStateTest`（4 例）：重名覆盖与改名复位、20 个上限拦截新增与放行覆盖、自定义缺日期与只读模式拦截、相对时间标注摘要生成。
+- 单测命令：`.\mvnw.cmd -o "-Dtest=SavePresetStateTest" test`，4 例通过。
