@@ -7,6 +7,7 @@ import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterCriteria;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
+import edu.pbl.gitviz.model.WindowState;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
@@ -58,7 +59,8 @@ import java.util.function.Consumer;
  * 单击任一视图在摘要区预览提交，摘要区的正文按需读取并复用 P5 的内存缓存（§3.1 表 6）。
  *
  * <p>窗口变窄时摘要区从右侧改到列表下方，不出现水平滚动条（§2.1）；分隔条默认比例 0.65，
- * 比例持久化由 #18 负责。TableView / ListView 的虚拟化保证上万条提交也能流畅滚动。
+ * 实际比例由设置里的 {@code window.historySplit} 恢复，退出时写回（§3.6 ⑧）。
+ * TableView / ListView 的虚拟化保证上万条提交也能流畅滚动。
  */
 public final class HistoryView extends VBox {
 
@@ -98,6 +100,8 @@ public final class HistoryView extends VBox {
     /** 正在整体切换会话：此时状态变动不需要逐项重新筛选，最后统一筛一次。 */
     private boolean applyingSession;
     private double savedScrollPosition;
+    /** 左右布局时的分隔比例；窄窗口切到上下布局时保留这个值，退出时写回 settings.json（#18）。 */
+    private double horizontalDivider = DEFAULT_DIVIDER;
     private boolean hasSavedScroll;
     private final ViewSelection selection = new ViewSelection();
     private Set<String> visibleHashes = Set.of();
@@ -149,6 +153,13 @@ public final class HistoryView extends VBox {
         contentSplit = new SplitPane(listHost, summaryScroll);
         contentSplit.setOrientation(Orientation.HORIZONTAL);
         contentSplit.setDividerPositions(DEFAULT_DIVIDER);
+        // 只记录左右布局下的比例：窗口变窄自动改为上下布局时，分隔条位置是另一套含义，
+        // 存进 settings.json 会在下次以宽窗口启动时得到一个奇怪的比例
+        contentSplit.getDividers().get(0).positionProperty().addListener((observable, previous, current) -> {
+            if (contentSplit.getOrientation() == Orientation.HORIZONTAL) {
+                horizontalDivider = current.doubleValue();
+            }
+        });
         SplitPane.setResizableWithParent(summaryScroll, false);
         contentSplit.getStyleClass().add("history-split");
         VBox.setVgrow(contentSplit, Priority.ALWAYS);
@@ -223,10 +234,8 @@ public final class HistoryView extends VBox {
             return;
         }
         stackedLayout = shouldStack;
-        double divider = contentSplit.getDividerPositions().length > 0
-                ? contentSplit.getDividerPositions()[0] : DEFAULT_DIVIDER;
         contentSplit.setOrientation(shouldStack ? Orientation.VERTICAL : Orientation.HORIZONTAL);
-        contentSplit.setDividerPositions(divider);
+        contentSplit.setDividerPositions(horizontalDivider);
     }
 
     /**
@@ -263,6 +272,23 @@ public final class HistoryView extends VBox {
             // TableView 换 items 不会复位滚动条：新打开的仓库要从第一条看起
             table.scrollTo(0);
         }
+    }
+
+    /** P3 列表与摘要的分隔比例（左右布局）；窄窗口的上下布局不影响这个值。 */
+    public double historySplit() {
+        return horizontalDivider;
+    }
+
+    /**
+     * 恢复上次的分隔比例。超出 0.3～0.8 的值忽略：持久化层已经回退过，这里是第二道保护，
+     * 避免把手工改坏的值直接塞进 SplitPane。
+     */
+    public void setHistorySplit(double split) {
+        if (!Double.isFinite(split) || split < WindowState.MIN_SPLIT || split > WindowState.MAX_SPLIT) {
+            return;
+        }
+        horizontalDivider = split;
+        contentSplit.setDividerPositions(split);
     }
 
     /** 离开工作区时释放对提交数据的引用。 */

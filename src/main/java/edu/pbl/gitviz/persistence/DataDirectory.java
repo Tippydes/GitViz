@@ -53,6 +53,11 @@ public final class DataDirectory {
         return root.resolve("repositories.json");
     }
 
+    /** 应用设置 {@code settings.json}（§3.4.2）。 */
+    public Path settingsFile() {
+        return root.resolve("settings.json");
+    }
+
     /** 书签与笔记文件 {@code bookmarks.json}（§3.4.5）。 */
     public Path bookmarksFile() {
         return root.resolve("bookmarks.json");

@@ -586,15 +586,17 @@ settings.json 保存全局设置，对应 AppSettings（表 9）和其中嵌套�
 | `lastBrowseDir` | 上次浏览的目录 | String | 否 | 长度 ≤ 1024；目录不存在时回退到用户主目录 |
 | `window` | 窗口状态 | WindowState | 是 | 嵌套对象，见表 10；缺失时使用默认值 |
 
+`dateTimePattern` 只接受以下预设值（设置页的下拉框与它们一一对应）：`yyyy-MM-dd HH:mm`（默认）、`yyyy-MM-dd HH:mm:ss`、`yyyy/MM/dd HH:mm`、`MM-dd HH:mm`、`yyyy年M月d日 HH:mm`。`theme` 的 `SYSTEM` 表示跟随操作系统；读不到系统偏好时按浅色处理。
+
 **表 10　WindowState 字段设计**
 
 | 字段名 | 含义 | 数据类型 | 是否必填 | 约束说明 |
 | --- | --- | --- | --- | --- |
 | `x`、`y` | 窗口左上角坐标 | Double | 否 | null 表示居中；加载时若窗口不在任何屏幕范围内（如外接显示器已拔除），也按居中处理 |
-| `width` | 窗口宽度 | int | 是 | ≥ 960，默认 1280 |
-| `height` | 窗口高度 | int | 是 | ≥ 640，默认 800 |
+| `width` | 窗口宽度 | int | 是 | 960～20000，默认 1280；上限防止手工改坏的文件让窗口大到点不到关闭按钮 |
+| `height` | 窗口高度 | int | 是 | 640～20000，默认 800 |
 | `maximized` | 是否最大化 | boolean | 是 | 默认 false |
-| `historySplit` | P3 列表与摘要的分隔比例 | double | 是 | 0.3～0.8，默认 0.65 |
+| `historySplit` | P3 列表与摘要的分隔比例 | double | 是 | 0.3～0.8，默认 0.65；界面上的分隔条能拖出这个范围，退出写盘前先钳位 |
 
 示例文件：
 

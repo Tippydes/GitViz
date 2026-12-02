@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * 提交说明正文与文件差异的按需读取服务（§1.3 表 1、§2.2.4 ② ④）。
@@ -25,7 +26,8 @@ public final class DiffService {
     public static final int DEFAULT_BODY_CACHE_CAPACITY = 100;
     public static final int DEFAULT_DIFF_CACHE_CAPACITY = 20;
 
-    private final GitService git;
+    /** 用 Supplier 而不是固定实例：设置页改了 git 可执行文件后，新的调用立即生效（#18）。 */
+    private final Supplier<GitService> git;
     private final Map<BodyKey, String> bodyCache;
     private final Map<DiffKey, FileDiff> diffCache;
 
@@ -37,8 +39,20 @@ public final class DiffService {
         this(git, bodyCacheCapacity, DEFAULT_DIFF_CACHE_CAPACITY);
     }
 
+    /**
+     * 每次调用时才取当前可用的 GitService：设置页更换 git 可执行文件后不需要重建界面与缓存。
+     */
+    public DiffService(Supplier<GitService> git) {
+        this(git, DEFAULT_BODY_CACHE_CAPACITY, DEFAULT_DIFF_CACHE_CAPACITY);
+    }
+
     public DiffService(GitService git, int bodyCacheCapacity, int diffCacheCapacity) {
-        this.git = Objects.requireNonNull(git, "git");
+        this(() -> git, bodyCacheCapacity, diffCacheCapacity);
+    }
+
+    public DiffService(Supplier<GitService> git, int bodyCacheCapacity, int diffCacheCapacity) {
+        Objects.requireNonNull(git, "git");
+        this.git = () -> Objects.requireNonNull(git.get(), "git.get()");
         this.bodyCache = lruCache(requirePositive(bodyCacheCapacity, "正文缓存容量"));
         this.diffCache = lruCache(requirePositive(diffCacheCapacity, "差异缓存容量"));
     }
@@ -59,7 +73,7 @@ public final class DiffService {
             }
         }
 
-        String body = git.readCommitBody(key.repoRoot(), commitHash, token);
+        String body = git.get().readCommitBody(key.repoRoot(), commitHash, token);
         synchronized (bodyCache) {
             bodyCache.put(key, body);
         }
@@ -93,7 +107,7 @@ public final class DiffService {
         // 之前读过的文本差异挤出去）。因此跳过缓存，但仍交给 GitService 返回标记：
         // "已取消就抛 CANCELLED"的约定只写在 GitService 一处，两个入口语义一致。
         if (change.binary()) {
-            return git.readFileDiff(repoRoot.toAbsolutePath().normalize(), commitHash, change, options, token);
+            return git.get().readFileDiff(repoRoot.toAbsolutePath().normalize(), commitHash, change, options, token);
         }
 
         DiffKey key = new DiffKey(repoRoot.toAbsolutePath().normalize(), commitHash,
@@ -105,7 +119,7 @@ public final class DiffService {
             }
         }
 
-        FileDiff diff = git.readFileDiff(key.repoRoot(), commitHash, change, options, token);
+        FileDiff diff = git.get().readFileDiff(key.repoRoot(), commitHash, change, options, token);
         synchronized (diffCache) {
             diffCache.put(key, diff);
         }

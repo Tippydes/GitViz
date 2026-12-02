@@ -52,12 +52,6 @@ final class MessageDialog {
     /** 复制类操作不放进按钮栏，见类注释。 */
     private static final List<ErrorAction> INLINE_ACTIONS = List.of(ErrorAction.COPY_COMMAND, ErrorAction.COPY_DETAILS);
 
-    /**
-     * 还没有接上处理代码的操作。数据里仍然保留它们（表 3 要求"未找到 Git"提供"打开设置"），
-     * 但暂时不显示按钮：点了没反应比没有按钮更糟。#18 做完设置后删掉这一行，并在 MainWindow 里处理返回值。
-     */
-    private static final List<ErrorAction> UNWIRED_ACTIONS = List.of(ErrorAction.OPEN_SETTINGS);
-
     private MessageDialog() {
     }
 
@@ -102,9 +96,8 @@ final class MessageDialog {
 
         Map<ButtonType, ErrorAction> actions = new LinkedHashMap<>();
         for (ErrorAction action : info.actions()) {
-            // 复制类操作在内容区里；"关闭"统一放在最后；尚未接上处理的不显示
-            if (INLINE_ACTIONS.contains(action) || UNWIRED_ACTIONS.contains(action)
-                    || action == ErrorAction.CLOSE) {
+            // 复制类操作在内容区里；"关闭"统一放在最后
+            if (INLINE_ACTIONS.contains(action) || action == ErrorAction.CLOSE) {
                 continue;
             }
             ButtonType type = new ButtonType(label(action), ButtonData.OTHER);
@@ -270,7 +263,8 @@ final class MessageDialog {
     private static DialogPane configurePane(Dialog<?> dialog, String glyph, String iconStyle,
                                             String headerText, double prefWidth) {
         DialogPane pane = dialog.getDialogPane();
-        pane.getStylesheets().add(MessageDialog.class.getResource("gitviz.css").toExternalForm());
+        // 对话框是独立场景：把当前主题与字号也套上，深色模式下不会弹出一个白底提示（#18）
+        Appearance.style(pane);
         pane.getStyleClass().add("message-dialog");
         pane.setGraphic(icon(glyph, iconStyle));
         pane.setHeaderText(headerText);
@@ -304,12 +298,22 @@ final class MessageDialog {
 
         String details = info.technicalDetails();
         if (details != null) {
-            content.getChildren().add(technicalDetailsPane(details, 8, false));
+            // "复制详情"放在折叠面板外面：默认折叠时也能直接点，且复制后对话框不关闭（§2.2.6(b) 表 3）
+            content.getChildren().add(copyButton("复制详情", details));
+            content.getChildren().add(technicalDetailsPane(details, 8, false, false));
         }
         return content;
     }
 
     static TitledPane technicalDetailsPane(String details, int rowCount, boolean wrapText) {
+        return technicalDetailsPane(details, rowCount, wrapText, true);
+    }
+
+    /**
+     * @param withCopyButton 是否在面板内部再放一个"复制详情"；P9 把它放到面板外面，默认折叠时也能点
+     */
+    private static TitledPane technicalDetailsPane(String details, int rowCount, boolean wrapText,
+                                                   boolean withCopyButton) {
         TextArea area = new TextArea(details);
         area.setEditable(false);
         area.setWrapText(wrapText);
@@ -317,11 +321,13 @@ final class MessageDialog {
         area.getStyleClass().add("technical-details");
         VBox.setVgrow(area, Priority.ALWAYS);
 
-        Button copyDetails = copyButton("复制详情", details);
-        HBox footer = new HBox(copyDetails);
-        footer.setAlignment(Pos.CENTER_RIGHT);
-
-        VBox box = new VBox(8, area, footer);
+        VBox box = new VBox(8, area);
+        if (withCopyButton) {
+            Button copyDetails = copyButton("复制详情", details);
+            HBox footer = new HBox(copyDetails);
+            footer.setAlignment(Pos.CENTER_RIGHT);
+            box.getChildren().add(footer);
+        }
         TitledPane technical = new TitledPane("技术详情（可复制）", box);
         // 默认折叠：避免初学者先被英文输出吓到
         technical.setExpanded(false);

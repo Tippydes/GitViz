@@ -40,15 +40,19 @@ macOS、Linux 或 Git Bash：
 ```
 src/main/java/edu/pbl/gitviz/
 ├── common/       与层无关的小工具（Platform：运行平台判断）
-├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo、RepositoryRecord、CommitBookmark、BookmarkRules）
-├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、CacheStatus、RepositoryLocation、TimeDisplay、RecentRepos；
+├── model/        不可变的数据对象（CommitRecord、FileChange、HeadInfo、RepositoryRecord、CommitBookmark、
+│                 BookmarkRules、AppSettings、WindowState、Theme、DateTimeFormats）
+├── service/      服务层（RepositoryLoader、RepositorySession、RepositoryRegistry、CacheStatus、RepositoryLocation、
+│                 TimeDisplay、RecentRepos、SettingsService、BookmarkService；
 │                 筛选用的 FilterState、FilterCriteria、CommitFilter、Authors、DateRange；
-│                 书签的 BookmarkService、BookmarkEntry、BookmarkQuery 也直接在本包）
+│                 书签的 BookmarkEntry、BookmarkQuery 也直接在本包）
 │   └── git/      只读调用 git：GitCommand 白名单、GitRunner 进程管理、GitLogParser、GitService
-├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore、BookmarkStore、AnalysisCache、CacheMeta）
+├── persistence/  持久化层（DataDirectory、AtomicFileWriter、PersistenceExecutor、RepositoryStore、
+│                 AnalysisCache、CacheMeta、BookmarkStore、SettingsStore）
 └── ui/           界面层（MainWindow、WelcomeView = P1、RecentReposView = 最近仓库与右键菜单、WorkspaceView、
-                   HistoryView = P3、FilterBar 筛选栏、StatsView = P4、CommitDetailView = P5、
-                   BookmarksView = P6、BookmarkDialog = P7）
+                  HistoryView = P3、FilterBar 筛选栏、StatsView = P4、CommitDetailView = P5、
+                  BookmarksView = P6、BookmarkDialog = P7、SettingsDialog = P8、
+                  LoadingDialog = P2、Appearance 主题与字号）
 src/test/java/edu/pbl/gitviz/testutil/   临时目录里的测试仓库（TestRepo）与数据目录（TestDataDirectory）
 ```
 

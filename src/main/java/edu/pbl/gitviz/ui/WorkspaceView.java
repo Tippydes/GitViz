@@ -47,8 +47,9 @@ import java.util.function.Consumer;
 
 /**
  * 工作区外壳（§2.1"工作区布局"）：顶部工具栏、左侧导航、中间内容区、底部状态栏。
- * P3 提交历史、P4 贡献统计在内容区中通过左侧导航或 Ctrl+1/2 原地切换（T07）；
+ * P3 提交历史、P4 贡献统计、P6 书签笔记在内容区中通过左侧导航或 Ctrl+1/2/3 原地切换（T07）；
  * P5 提交详情与差异页作为 P3 的下级页面在内容区中替换 P3 显示（保留滚动位置与选中状态）。
+ * P7 书签编辑与 P9 失效书签说明是模态对话框，不占内容区（§2.2.5 ③④⑤、T23、T14）。
  */
 public final class WorkspaceView extends BorderPane {
 
@@ -117,7 +118,8 @@ public final class WorkspaceView extends BorderPane {
                          Runnable onHome,
                          Runnable onRefresh,
                          Consumer<Path> onSwitchRepo,
-                         Runnable onOpenOther) {
+                         Runnable onOpenOther,
+                         Runnable onOpenSettings) {
         Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
@@ -143,7 +145,7 @@ public final class WorkspaceView extends BorderPane {
                 this::handleDanglingBookmark);
 
         contentHost.getChildren().addAll(historyView, statsView, commitDetailView, bookmarksView);
-        setTop(createToolbar(onHome, onRefresh));
+        setTop(createToolbar(onHome, onRefresh, Objects.requireNonNull(onOpenSettings, "onOpenSettings")));
         setLeft(createNavigation());
         setCenter(contentHost);
         setBottom(createStatusBar());
@@ -237,6 +239,16 @@ public final class WorkspaceView extends BorderPane {
         updatingSelector = true;
         selectCurrent();
         updatingSelector = false;
+    }
+
+    /** P3 列表与摘要的分隔比例；退出时写入 settings.json（§3.6 ⑧）。 */
+    public double historySplit() {
+        return historyView.historySplit();
+    }
+
+    /** 启动时恢复上次的分隔比例（0.3～0.8，超出范围的值已被持久化层回退）。 */
+    public void setHistorySplit(double split) {
+        historyView.setHistorySplit(split);
     }
 
     /** 离开工作区时释放对提交数据的引用并取消后台任务。 */
@@ -378,7 +390,9 @@ public final class WorkspaceView extends BorderPane {
             return;
         }
         if (!historyView.containsVisible(commit.hash())) {
-            filterState.reset();
+            // 走 HistoryView 而不是直接 filterState.reset()：筛选栏里可能有一个还没到期的关键词输入，
+            // 只重置状态不会停掉那个 300 ms 计时器，它到期后会把刚清空的筛选重新筛上（T12）
+            historyView.resetFilters();
             pendingDetailHint = "该提交原先不在筛选结果中，已清空筛选并定位到它";
         }
         openCommitDetail(commit, historyView.visibleHashes());
@@ -646,7 +660,7 @@ public final class WorkspaceView extends BorderPane {
         repoSelector.getSelectionModel().select(index);
     }
 
-    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh) {
+    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh, Runnable onOpenSettings) {
         Button homeButton = new Button("⌂ 首页");
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
@@ -692,7 +706,11 @@ public final class WorkspaceView extends BorderPane {
         refreshButton.setTooltip(new Tooltip("重新读取提交历史（F5）"));
         refreshButton.setOnAction(event -> onRefresh.run());
 
-        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton);
+        Button settingsButton = new Button("设置");
+        settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
+        settingsButton.setOnAction(event -> onOpenSettings.run());
+
+        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton, settingsButton);
         toolbar.getStyleClass().add("workspace-toolbar");
         return toolbar;
     }
@@ -715,11 +733,7 @@ public final class WorkspaceView extends BorderPane {
         bookmarksNav.setOnAction(event -> showBookmarks());
 
         // 导航项始终有一个处于选中状态：再次点击当前项不会取消选中
-        group.selectedToggleProperty().addListener((observable, previous, current) -> {
-            if (current == null && previous != null) {
-                previous.setSelected(true);
-            }
-        });
+        UiSupport.keepOneSelected(group);
 
         VBox navigation = new VBox(4, historyNav, statsNav, bookmarksNav);
         navigation.getStyleClass().add("workspace-nav");
