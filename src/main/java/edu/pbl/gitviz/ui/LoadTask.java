@@ -1,8 +1,10 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.ErrorType;
 import edu.pbl.gitviz.service.LoadProgress;
 import edu.pbl.gitviz.service.LoadStep;
+import edu.pbl.gitviz.service.OpenFailure;
 import edu.pbl.gitviz.service.RepositoryLoader;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
@@ -36,8 +38,8 @@ final class LoadTask extends Task<RepositorySession> {
     /** 是否算一次"打开"：刷新（T22）不增加仓库记录的打开次数。 */
     private final boolean countsAsOpen;
     /**
-     * 后台预查“这个路径是不是某条最近仓库记录”。查的是真实路径，会访问磁盘，
-     * 所以在 {@link #call()} 里跑；结果交给界面线程显示 P9 的“重新定位…”。
+     * 后台预查“这个路径是不是某条最近仓库记录”。查的是真实路径，会访问磁盘；
+     * 只有打开失败且提示需要“重新定位…”时才执行，结果交给界面线程显示 P9。
      */
     private final Supplier<Optional<RepositoryRecord>> knownRecordLookup;
     /** 预查结果；在后台线程写、界面线程读，因此用 volatile。 */
@@ -53,10 +55,6 @@ final class LoadTask extends Task<RepositorySession> {
     /** 是否已经往应用线程排了一次更新。 */
     private final AtomicBoolean updateQueued = new AtomicBoolean();
 
-    LoadTask(RepositoryLoader loader, Path path, CancellationToken token, boolean countsAsOpen) {
-        this(loader, path, token, countsAsOpen, Optional::empty);
-    }
-
     LoadTask(RepositoryLoader loader, Path path, CancellationToken token, boolean countsAsOpen,
              Supplier<Optional<RepositoryRecord>> knownRecordLookup) {
         this.loader = Objects.requireNonNull(loader, "loader");
@@ -68,11 +66,20 @@ final class LoadTask extends Task<RepositorySession> {
 
     @Override
     protected RepositorySession call() throws Exception {
-        // 路径可能在打开前就已经失效：预查要放在 loader 前面，失败时也能拿到已知记录
-        knownRecord = lookupKnownRecord();
-        return countsAsOpen
-                ? loader.load(path, token, this::publish)
-                : loader.loadForRefresh(path, token, this::publish);
+        try {
+            return countsAsOpen
+                    ? loader.load(path, token, this::publish)
+                    : loader.loadForRefresh(path, token, this::publish);
+        } catch (OpenFailure failure) {
+            // 只有“路径不存在”才需要 P9 的“重新定位…”，这时才做一次真实路径预查。
+            // 正常打开新仓库不做全表扫描：记录里可能有断开的网络盘，逐条 toRealPath() 会拖慢打开，
+            // 而且这段解析无法被 CancellationToken 打断（#31 复审）。
+            if (!token.isCancelled() && !failure.isCancellation()
+                    && failure.info().type() == ErrorType.PATH_MISSING) {
+                knownRecord = lookupKnownRecord();
+            }
+            throw failure;
+        }
     }
 
     /**

@@ -74,8 +74,8 @@ public final class RepositoryStore {
      */
     private final Map<String, RepositoryRecord> byMemoryKey = new HashMap<>();
     /**
-     * 记录解析后的真实路径 → 记录，键是 {@link #realKey}。只由 {@link #refreshRealKeyIndex} 在后台填，
-     * 让界面线程的 {@link #findByPath} 也能识破“记录里存的是链接 / 8.3 短名”的老数据。
+     * 记录解析后的真实路径 → 记录，键是 {@link #realKeyOf} 的结果。只由 {@link #refreshRealKeyIndex}
+     * 在后台填，让界面线程的 {@link #findByPath} 也能识破“记录里存的是链接 / 8.3 短名”的老数据。
      */
     private final Map<String, RepositoryRecord> byRealKey = new HashMap<>();
 
@@ -228,7 +228,7 @@ public final class RepositoryStore {
      * 按路径查找记录，<b>只做内存比较，不访问磁盘</b>，因此可以在 JavaFX 应用线程上调用（§3.4.3）。
      *
      * <p>比较两条线索：记录里写的路径（{@link #memoryKey}，启动时建好），以及后台
-     * {@link #refreshRealKeyIndex} 登记的真实路径（{@link #realKey}）。前者覆盖“按记录里的写法打开”，
+     * {@link #refreshRealKeyIndex} 登记的真实路径（{@link #byRealKey}）。前者覆盖“按记录里的写法打开”，
      * 后者覆盖“老记录存的是链接 / 8.3 短名、用户按真实路径打开”。
      *
      * <p>链接写法需要解析真实路径才能命中，那是磁盘操作：这张表由后台刷新，界面线程只读。
@@ -266,20 +266,43 @@ public final class RepositoryStore {
      * 后台重建真实路径索引：把每条记录的路径解析成真实路径，登记为 {@link #findByPath} 的第二条线索。
      *
      * <p>调用方必须在后台线程（启动后的失效路径检查已经要 stat 每条记录，顺带做这件事）。
-     * 磁盘访问全部发生在同步块之外：先算好新表，再一次性换进去，界面线程读到的始终是完整的一版。
-     * 解析不出来的记录（手工改坏、断开的网络盘）不进这张表，不影响其他记录。
+     * 磁盘访问全部发生在同步块之外：先按快照算好新条目，再在锁内与当前记录对账。
+     *
+     * <p><b>不能直接 {@code clear() + putAll(快照)}</b>：解析期间界面线程可能已经置顶、改名、
+     * 重新定位或打开成功（{@link #commit} / {@link #update}）。那样做会把陈旧的记录快照、甚至
+     * 已被搬走的旧路径别名重新写回索引。锁内逐个核对 {@code byRepoId}：记录已删除、或路径在
+     * 刷新期间变过的条目一律丢弃；仍然有效的条目改指 {@code byRepoId} 里的最新对象，
+     * 并发新增的别名也保留下来（下一轮刷新再补解析结果）。
+     *
+     * <p>解析不出来的记录（手工改坏、断开的网络盘）不进这张表，不影响其他记录。
      */
     public void refreshRealKeyIndex() {
-        Map<String, RepositoryRecord> fresh = new HashMap<>();
-        for (RepositoryRecord record : records()) {
+        List<RepositoryRecord> snapshot = records();
+        Map<String, RepositoryRecord> resolved = new HashMap<>();
+        for (RepositoryRecord record : snapshot) {
             String key = realKeyOrNull(record);
             if (key != null) {
-                fresh.putIfAbsent(key, record);
+                resolved.putIfAbsent(key, record);
             }
         }
         synchronized (this) {
+            Map<String, RepositoryRecord> next = new HashMap<>();
+            // 先保留已有的、仍然有效的别名：解析期间并发写入的条目不能丢，值换成本次核对到的最新对象
+            for (Map.Entry<String, RepositoryRecord> entry : byRealKey.entrySet()) {
+                RepositoryRecord current = byRepoId.get(entry.getValue().repoId());
+                if (current != null && current.path().equals(entry.getValue().path())) {
+                    next.putIfAbsent(entry.getKey(), current);
+                }
+            }
+            // 再叠加本轮解析结果；同样只接受路径未变、仍存在的记录
+            for (Map.Entry<String, RepositoryRecord> entry : resolved.entrySet()) {
+                RepositoryRecord current = byRepoId.get(entry.getValue().repoId());
+                if (current != null && current.path().equals(entry.getValue().path())) {
+                    next.putIfAbsent(entry.getKey(), current);
+                }
+            }
             byRealKey.clear();
-            byRealKey.putAll(fresh);
+            byRealKey.putAll(next);
         }
     }
 
@@ -416,7 +439,7 @@ public final class RepositoryStore {
         }
         byRepoId.put(record.repoId(), record);
         indexRecord(record);
-        dropRealAliases(record.repoId());
+        syncRealAliases(previous, record);
         save();
     }
 
@@ -455,7 +478,7 @@ public final class RepositoryStore {
         byRepoId.put(record.repoId(), record);
         removeRecordIndex(previous);
         indexRecord(record);
-        dropRealAliases(record.repoId());
+        syncRealAliases(previous, record);
         save();
     }
 
@@ -502,10 +525,25 @@ public final class RepositoryStore {
     }
 
     /**
+     * 让真实路径别名表与刚写入的记录保持一致。
+     *
+     * <p>路径没变（置顶、改名、更新子页、同一位置重新打开）时别名键仍然有效，只需把值换成新对象：
+     * 无条件清空会让链接写法的老记录在下一次后台刷新之前失去占用保护，重新定位时可能漏判
+     * “这个位置已经是另一条记录”（#31 复审）。路径变了才丢弃旧别名——旧路径不该再命中已经搬走的记录。
+     */
+    private void syncRealAliases(RepositoryRecord previous, RepositoryRecord record) {
+        if (previous != null && previous.path().equals(record.path())) {
+            byRealKey.replaceAll((key, value) -> value.repoId().equals(record.repoId()) ? record : value);
+            return;
+        }
+        dropRealAliases(record.repoId());
+    }
+
+    /**
      * 丢掉这条记录在真实路径别名表里的旧条目。
      *
-     * <p>路径刚变过（提交打开结果、重新定位），别名表里可能还留着旧路径的键；不清理的话，
-     * 按旧路径查找会命中这条已经搬走的记录。新路径的别名由下一次后台刷新补上，
+     * <p>只在路径刚变过（重新打开到新位置、重新定位）时调用：别名表里可能还留着旧路径的键，
+     * 不清理的话，按旧路径查找会命中这条已经搬走的记录。新路径的别名由下一次后台刷新补上，
      * 而新路径本来就是解析过的真实路径，内存索引已经覆盖。
      */
     private void dropRealAliases(String repoId) {

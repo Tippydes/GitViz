@@ -191,6 +191,10 @@ class RepositoryRegistryTest {
             // 都是），这正是界面实际传入的形态；用户手输 8.3 短名那条路由后台预查负责
             // （RepositoryStoreTest 与 LoadTask 的已知记录预查），不在界面线程解析
             assertTrue(registry.findByPath(after.root()).isPresent(), "按新位置的真实路径应能找到这条记录");
+            // Windows CI 的 %TEMP% 是 RUNNER~1 短路径：findByPath 只比内存键，必须由后台预查
+            // （findKnownRecord 会解析真实路径）覆盖“短名写法也能命中同一条记录”（#31 AC7）
+            assertTrue(registry.findKnownRecord(moved).isPresent(),
+                    "按移动后的路径做后台预查也要命中这条记录（含 8.3 短名）");
             assertEquals(1, registry.recentRepositories().size());
         }
     }

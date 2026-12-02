@@ -190,8 +190,9 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
      * <p>规则只在这里实现一份，加载端 {@code RepositoryStore.decodeRecord} 直接调用它（§3.4.1 双端一致）：
      * 两边各写一套，曾出现“界面放行、下次启动整条跳过”的口径打架（#31 复审）。
      *
-     * <p>“规范化”指不含 {@code .}、{@code ..} 与末尾分隔符；重复的分隔符（{@code a\\b}）在
-     * {@link Path#of} 构造时已经折叠，所以用 {@code equals(normalize())} 判断即可，不另写一套符号检查。
+     * <p>“规范化”指不含 {@code .}、{@code ..} 与末尾分隔符（文件系统根除外）；重复的分隔符
+     * （{@code a\\b}）在 {@link Path#of} 构造时已经折叠，末尾分隔符却会被悄悄吃掉，所以这里
+     * 直接看原始字符串。规则只实现一份，两侧口径不会漂移。
      *
      * @return 不合格时的中文说明；合格时返回 null
      */
@@ -207,6 +208,14 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
         }
         if (!parsed.isAbsolute()) {
             return "path 必须是绝对路径：" + path;
+        }
+        // Path.of("C:\\a\\") 会折叠成 "C:\a"，equals(normalize()) 看不出末尾分隔符；
+        // 根路径（C:\、/、\\server\share）本身就以分隔符结尾，必须放行
+        String separator = parsed.getFileSystem().getSeparator();
+        boolean endsWithSeparator = path.endsWith(separator)
+                || ("\\".equals(separator) && path.endsWith("/"));
+        if (parsed.getParent() != null && endsWithSeparator) {
+            return "path 不能以分隔符结尾：" + path;
         }
         if (!parsed.equals(parsed.normalize())) {
             return "path 必须是规范化的路径（不含 . 或 ..）：" + path;

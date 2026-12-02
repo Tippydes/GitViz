@@ -201,6 +201,13 @@ class RepositoryRecordTest {
         String unnormalized = Path.of(syntheticPath("仓库")).resolve("..").resolve("仓库").toString();
         assertNotNull(RepositoryRecord.pathProblem(unnormalized), "含 .. 的路径不是规范形式");
         assertNotNull(RepositoryRecord.pathProblem("坏路径\u0000repo"));
+        // Path.of 会悄悄吃掉末尾分隔符，equals(normalize()) 看不出差异，必须直接检查原始字符串
+        String withTrailingSeparator = syntheticPath("仓库") + Path.of(syntheticPath("仓库"))
+                .getFileSystem().getSeparator();
+        assertNotNull(RepositoryRecord.pathProblem(withTrailingSeparator), "末尾分隔符不是规范形式");
+        // 文件系统根（/、C:\）本身就以分隔符结尾，不能被误杀
+        assertNull(RepositoryRecord.pathProblem(
+                Path.of("").toAbsolutePath().getRoot().toString()), "文件系统根必须放行");
     }
 
     @Test

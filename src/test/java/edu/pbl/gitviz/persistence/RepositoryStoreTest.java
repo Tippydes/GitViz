@@ -301,6 +301,61 @@ class RepositoryStoreTest {
     }
 
     @Test
+    void pinningARecordWrittenAsALinkKeepsItsRealPathOccupancyGuard() throws IOException {
+        // #31 复审 P1：置顶 / 改名不改 path，不能把已经登记的真实路径别名清掉，
+        // 否则此后“这个位置已被占用”的检查会漏判链接写法的老记录
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        Path real = target.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord occupant = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(occupant);
+        store.refreshRealKeyIndex();
+
+        store.update(occupant.withPinned(true));
+        assertTrue(store.findByPath(real).orElseThrow().pinned(), "路径没变时别名值要换成新记录");
+
+        // 再刷新一次：解析结果是刷新开始时的快照，但锁内必须改指当前记录，不能把置顶状态盖回去
+        store.refreshRealKeyIndex();
+        assertTrue(store.findByPath(real).orElseThrow().pinned(), "刷新不能把别名指回旧快照");
+
+        RepositoryRecord other = store.prepareOpen(temp.resolve("另一个仓库"), "b".repeat(40), 2);
+        store.commit(other);
+        assertThrows(IllegalArgumentException.class,
+                () -> store.update(other.relocatedTo(real, "b".repeat(40), 2)),
+                "链接记录置顶后，其真实路径仍算被占用");
+        assertEquals(2, store.records().size(), "被拒绝的重新定位不能新增记录");
+    }
+
+    @Test
+    void refreshingTheRealKeyIndexDoesNotResurrectAnOldPathAfterRelocation() throws IOException {
+        // #31 复审 P1：路径改过之后旧别名要立即消失，后台刷新也不能从旧快照把它写回来
+        Path oldDir = Files.createDirectories(temp.resolve("旧位置"));
+        Path newDir = Files.createDirectories(temp.resolve("新位置"));
+        Path oldReal = oldDir.toRealPath();
+        Path newReal = newDir.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord record = store.prepareOpen(oldDir, "c".repeat(40), 1);
+        store.commit(record);
+        store.refreshRealKeyIndex();
+        assertTrue(store.findByPath(oldReal).isPresent(), "刷新后旧路径应命中");
+
+        store.update(record.relocatedTo(newReal, "c".repeat(40), 1));
+        assertTrue(store.findByPath(oldReal).isEmpty(), "路径变了，旧别名要立即丢弃");
+
+        store.refreshRealKeyIndex();
+        assertTrue(store.findByPath(oldReal).isEmpty(), "后台刷新不能把旧路径别名写回来");
+        assertEquals(record.repoId(), store.findByPath(newReal).orElseThrow().repoId());
+        assertEquals(1, store.records().size());
+    }
+
+    @Test
     void resolvingAPathWalksUpToTheDeepestExistingAncestor() throws IOException {
         // AC3 的核心机制（#31 复审）：整条路径 toRealPath() 失败不能直接判定“查不到”，
         // 要取最深存在的祖先再拼回剩下的相对段，否则 P9 拿不到“重新定位…”。
