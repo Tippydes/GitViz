@@ -54,6 +54,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -191,12 +192,10 @@ final class SettingsDialog {
         dialog.setResultConverter(type -> type == save ? buildSettings() : null);
 
         // 输入一变就更新红框与提示；保存按钮的可用性由上面的绑定控制
-        fontSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
-        recentSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
-        diffFontSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
-        contextLinesSpinner.getEditor().textProperty()
-                .addListener((observable, previous, value) -> refreshValidity());
-        largeDiffSpinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
+        for (Spinner<Integer> spinner : List.of(
+                fontSpinner, recentSpinner, diffFontSpinner, contextLinesSpinner, largeDiffSpinner)) {
+            spinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
+        }
         gitField.textProperty().addListener((observable, previous, value) -> scheduleGitPathCheck());
 
         loadValues(current);
@@ -251,15 +250,9 @@ final class SettingsDialog {
         });
         themeBox.setMaxWidth(Double.MAX_VALUE);
 
-        fontSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
-                AppSettings.MIN_FONT_SIZE, AppSettings.MAX_FONT_SIZE, AppSettings.DEFAULT_FONT_SIZE));
-        fontSpinner.setEditable(true);
-        fontSpinner.setMaxWidth(110);
-        // 提示设在 Spinner 上：它的编辑器把 tooltip 绑定到了 Spinner 的同名属性，
-        // 对编辑器调用 setTooltip 会抛 "A bound value cannot be set"
-        fontSpinner.setTooltip(new Tooltip("可直接输入 " + AppSettings.MIN_FONT_SIZE
-                + "～" + AppSettings.MAX_FONT_SIZE + " 之间的整数"));
-        fontHint.getStyleClass().add("form-hint");
+        configureIntSpinner(fontSpinner, fontHint,
+                AppSettings.MIN_FONT_SIZE, AppSettings.MAX_FONT_SIZE, AppSettings.DEFAULT_FONT_SIZE, 1, 110,
+                "可直接输入 " + AppSettings.MIN_FONT_SIZE + "～" + AppSettings.MAX_FONT_SIZE + " 之间的整数");
 
         patternBox.getItems().setAll(DateTimeFormats.PRESETS);
         patternBox.setMaxWidth(Double.MAX_VALUE);
@@ -278,11 +271,9 @@ final class SettingsDialog {
         });
         zoneBox.setMaxWidth(Double.MAX_VALUE);
 
-        recentSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
-                AppSettings.MIN_RECENT_REPOS, AppSettings.MAX_RECENT_REPOS, AppSettings.DEFAULT_RECENT_REPOS));
-        recentSpinner.setEditable(true);
-        recentSpinner.setMaxWidth(110);
-        recentHint.getStyleClass().add("form-hint");
+        configureIntSpinner(recentSpinner, recentHint,
+                AppSettings.MIN_RECENT_REPOS, AppSettings.MAX_RECENT_REPOS, AppSettings.DEFAULT_RECENT_REPOS, 1, 110,
+                null);
 
         GridPane grid = grid();
         addRow(grid, 0, "主题", themeBox, hint("浅色 / 跟随系统 / 深色"));
@@ -321,30 +312,19 @@ final class SettingsDialog {
 
     /** 差异显示（§2.2.7 ③）：这四项作为 P5 的初始值，在 P5 中临时改动不改写这里。 */
     private GridPane buildDiffGrid() {
-        diffFontSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
-                AppSettings.MIN_DIFF_FONT_SIZE, AppSettings.MAX_DIFF_FONT_SIZE,
-                AppSettings.DEFAULT_DIFF_FONT_SIZE));
-        diffFontSpinner.setEditable(true);
-        diffFontSpinner.setMaxWidth(110);
-        diffFontSpinner.setTooltip(new Tooltip("可直接输入 " + AppSettings.MIN_DIFF_FONT_SIZE
-                + "～" + AppSettings.MAX_DIFF_FONT_SIZE + " 之间的整数；实际字号随界面字号等比缩放"));
-        diffFontHint.getStyleClass().add("form-hint");
-
-        contextLinesSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
+        configureIntSpinner(diffFontSpinner, diffFontHint,
+                AppSettings.MIN_DIFF_FONT_SIZE, AppSettings.MAX_DIFF_FONT_SIZE, AppSettings.DEFAULT_DIFF_FONT_SIZE,
+                1, 110, "可直接输入 " + AppSettings.MIN_DIFF_FONT_SIZE + "～"
+                        + AppSettings.MAX_DIFF_FONT_SIZE + " 之间的整数；实际字号随界面字号等比缩放");
+        configureIntSpinner(contextLinesSpinner, contextLinesHint,
                 AppSettings.MIN_DIFF_CONTEXT_LINES, AppSettings.MAX_DIFF_CONTEXT_LINES,
-                AppSettings.DEFAULT_DIFF_CONTEXT_LINES));
-        contextLinesSpinner.setEditable(true);
-        contextLinesSpinner.setMaxWidth(110);
-        contextLinesHint.getStyleClass().add("form-hint");
+                AppSettings.DEFAULT_DIFF_CONTEXT_LINES, 1, 110, null);
 
         ignoreWhitespaceCheck.setTooltip(new Tooltip("对应 git 的 -w：忽略空格和缩进的变化，只看实际内容改动"));
 
-        largeDiffSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(
-                AppSettings.MIN_LARGE_DIFF, AppSettings.MAX_LARGE_DIFF, AppSettings.DEFAULT_LARGE_DIFF, 1000));
-        largeDiffSpinner.setEditable(true);
-        largeDiffSpinner.setMaxWidth(150);
-        largeDiffSpinner.setTooltip(new Tooltip("超过这个行数的差异先折叠，点击后再展开，避免界面卡顿"));
-        largeDiffHint.getStyleClass().add("form-hint");
+        configureIntSpinner(largeDiffSpinner, largeDiffHint,
+                AppSettings.MIN_LARGE_DIFF, AppSettings.MAX_LARGE_DIFF, AppSettings.DEFAULT_LARGE_DIFF,
+                1000, 150, "超过这个行数的差异先折叠，点击后再展开，避免界面卡顿");
 
         GridPane grid = grid();
         addRow(grid, 0, "差异字号", diffFontSpinner, diffFontHint);
@@ -352,6 +332,19 @@ final class SettingsDialog {
         addRow(grid, 2, "忽略空白", ignoreWhitespaceCheck, hint("默认勾选后，P5 打开时即忽略空白变化"));
         addRow(grid, 3, "大差异阈值", largeDiffSpinner, largeDiffHint);
         return grid;
+    }
+
+    private static void configureIntSpinner(Spinner<Integer> spinner, Label hint, int min, int max, int initial,
+                                            int step, double maxWidth, String tooltipText) {
+        spinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(min, max, initial, step));
+        spinner.setEditable(true);
+        spinner.setMaxWidth(maxWidth);
+        if (tooltipText != null) {
+            // 提示设在 Spinner 上：它的编辑器把 tooltip 绑定到了 Spinner 的同名属性，
+            // 对编辑器调用 setTooltip 会抛 "A bound value cannot be set"
+            spinner.setTooltip(new Tooltip(tooltipText));
+        }
+        hint.getStyleClass().add("form-hint");
     }
 
     /** 缓存与数据（§2.2.7 ④）：开关随"保存"生效；"立即清除"确认后马上执行。 */
@@ -408,7 +401,10 @@ final class SettingsDialog {
                 return;
             }
             cacheUsageLabel.setText("无法统计");
-            cacheStatusLabel.setText("缓存占用统计失败，不影响其他设置");
+            clearCacheButton.setDisable(persistence.isReadOnly());
+            cacheStatusLabel.setText(persistence.isReadOnly()
+                    ? "只读模式下不能删除缓存"
+                    : "缓存占用统计失败，不影响其他设置");
         });
         background.execute(task);
     }
@@ -457,14 +453,7 @@ final class SettingsDialog {
 
     /** 在系统文件管理器中打开数据目录；启动进程可能阻塞，放后台（与 P1 底部的链接一致）。 */
     private void openDataDirectory() {
-        Path directory = persistence.dataDirectory();
-        background.execute(new Task<>() {
-            @Override
-            protected Void call() {
-                FileManager.open(directory);
-                return null;
-            }
-        });
+        FileManager.openInBackground(background, persistence.dataDirectory());
     }
 
     private static GridPane grid() {
@@ -502,27 +491,27 @@ final class SettingsDialog {
 
     private void loadValues(AppSettings settings) {
         themeBox.getSelectionModel().select(settings.theme());
-        fontSpinner.getValueFactory().setValue(settings.uiFontSize());
-        fontSpinner.getEditor().setText(Integer.toString(settings.uiFontSize()));
+        setIntSpinnerValue(fontSpinner, settings.uiFontSize());
         patternBox.getSelectionModel().select(settings.dateTimePattern());
         if (patternBox.getSelectionModel().isEmpty()) {
             patternBox.getSelectionModel().select(DateTimeFormats.DEFAULT);
         }
         zoneBox.getSelectionModel().select(settings.timeZoneMode());
-        recentSpinner.getValueFactory().setValue(settings.maxRecentRepos());
-        recentSpinner.getEditor().setText(Integer.toString(settings.maxRecentRepos()));
-        diffFontSpinner.getValueFactory().setValue(settings.diffFontSize());
-        diffFontSpinner.getEditor().setText(Integer.toString(settings.diffFontSize()));
-        contextLinesSpinner.getValueFactory().setValue(settings.diffContextLines());
-        contextLinesSpinner.getEditor().setText(Integer.toString(settings.diffContextLines()));
+        setIntSpinnerValue(recentSpinner, settings.maxRecentRepos());
+        setIntSpinnerValue(diffFontSpinner, settings.diffFontSize());
+        setIntSpinnerValue(contextLinesSpinner, settings.diffContextLines());
         ignoreWhitespaceCheck.setSelected(settings.ignoreWhitespace());
-        largeDiffSpinner.getValueFactory().setValue(settings.largeDiffThreshold());
-        largeDiffSpinner.getEditor().setText(Integer.toString(settings.largeDiffThreshold()));
+        setIntSpinnerValue(largeDiffSpinner, settings.largeDiffThreshold());
         cacheEnabledCheck.setSelected(settings.cacheEnabled());
         gitField.setText(settings.gitExecutable() == null ? "" : settings.gitExecutable());
         detectGeneration++;
         detectButton.setDisable(false);
         detectResult.setText("");
+    }
+
+    private static void setIntSpinnerValue(Spinner<Integer> spinner, int value) {
+        spinner.getValueFactory().setValue(value);
+        spinner.getEditor().setText(Integer.toString(value));
     }
 
     /** "恢复默认"：只重置这个对话框里的值，仍需点"保存"才生效（§2.2.7 ⑤）。 */

@@ -656,14 +656,7 @@ public final class MainWindow {
 
     /** P1 底部数据目录或恢复提示：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */
     void openDataDirectory() {
-        Path directory = context.persistence().dataDirectory();
-        context.runInBackground(new Task<Void>() {
-            @Override
-            protected Void call() {
-                FileManager.open(directory);
-                return null;
-            }
-        });
+        FileManager.openInBackground(context.backgroundExecutor(), context.persistence().dataDirectory());
     }
 
     /**

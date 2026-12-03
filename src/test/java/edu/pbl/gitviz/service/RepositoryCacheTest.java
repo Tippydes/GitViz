@@ -473,6 +473,26 @@ class RepositoryCacheTest {
         assertEquals(first.commits(), second.commits());
     }
 
+    /** 清除全部缓存过程被中断（meta.json 已删但两个 CSV 还在）时，下次打开仍必须全量重建（#19 验收）。 */
+    @Test
+    void anInterruptedClearThatLeavesCsvFilesStillForcesAFullRebuild() throws Exception {
+        TestRepo repo = repositoryWithMixedHistory(temp);
+        RepositoryLoader loader = loader(repo.gitService());
+        RepositorySession first = loader.load(repo.root());
+        data.registry().recordOpened(first.record());
+        Path cacheDir = cacheOf(first.record().repoId());
+
+        Files.delete(cacheDir.resolve(AnalysisCache.META_FILE));
+        assertTrue(Files.isRegularFile(cacheDir.resolve(AnalysisCache.COMMITS_FILE)), "模拟中断后 CSV 仍在");
+        assertTrue(Files.isRegularFile(cacheDir.resolve(AnalysisCache.CHANGES_FILE)), "模拟中断后 CSV 仍在");
+
+        RepositorySession second = loader.load(repo.root());
+
+        assertEquals(CacheStatus.Kind.FULL_BUILD, second.cacheStatus().kind());
+        assertEquals(first.commits(), second.commits());
+        assertTrue(Files.isRegularFile(cacheDir.resolve(AnalysisCache.META_FILE)), "全量重建后 meta.json 已恢复");
+    }
+
     /**
      * 一个有代表性的仓库：根提交、中文提交说明（含逗号与双引号）、Emoji、中文路径、
      * 重命名、二进制文件、分支与合并提交。

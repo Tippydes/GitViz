@@ -1,10 +1,13 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.common.Platform;
+import javafx.concurrent.Task;
 
 import java.awt.Desktop;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Objects;
+import java.util.concurrent.Executor;
 
 /**
  * 在系统文件管理器中打开目录（§2.2.1 ⑤：点击 P1 底部的数据目录位置）。
@@ -15,6 +18,19 @@ import java.nio.file.Path;
 final class FileManager {
 
     private FileManager() {
+    }
+
+    /** 在后台线程打开目录（§2.2.1 ⑤、§2.2.7 ④），避免启动外部进程阻塞界面。 */
+    static void openInBackground(Executor background, Path directory) {
+        Objects.requireNonNull(background, "background");
+        Objects.requireNonNull(directory, "directory");
+        background.execute(new Task<Void>() {
+            @Override
+            protected Void call() {
+                open(directory);
+                return null;
+            }
+        });
     }
 
     static void open(Path directory) {

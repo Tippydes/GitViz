@@ -33,6 +33,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -374,29 +375,19 @@ public final class AnalysisCache {
 
     /** 在写线程上清空缓存；只在写线程执行。 */
     private ClearResult clearAllNow() {
-        Path cache = data.cacheDirectory();
-        if (!Files.isDirectory(cache)) {
-            return new ClearResult(0, 0, false);
-        }
-        int repos = 0;
-        long bytes = 0;
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(cache)) {
-            for (Path dir : entries) {
-                if (!Files.isDirectory(dir)) {
-                    // 与启动清理一致：只认目录，散落的文件不动，免得误删用户自己放进去的东西
-                    continue;
-                }
-                long size = sizeOf(dir);
-                deleteInClearOrder(dir);
-                AtomicFileWriter.deleteQuietly(dir);
-                repos++;
-                bytes += size;
+        int[] repos = {0};
+        long[] bytes = {0L};
+        forEachCacheDir(dir -> {
+            long before = sizeOf(dir);
+            deleteInClearOrder(dir);
+            AtomicFileWriter.deleteQuietly(dir);
+            long remaining = Files.exists(dir) ? sizeOf(dir) : 0L;
+            bytes[0] += Math.max(0L, before - remaining);
+            if (!Files.exists(dir)) {
+                repos[0]++;
             }
-        } catch (IOException e) {
-            // 列目录失败（权限、被占用）：已经删掉的目录不影响正确性，剩下的下次再清；
-            // 下面照常返回已经处理的部分
-        }
-        return new ClearResult(repos, bytes, false);
+        });
+        return new ClearResult(repos[0], bytes[0], false);
     }
 
     /**
@@ -418,23 +409,33 @@ public final class AnalysisCache {
      * 遍历的是文件系统，调用方应在后台线程执行。
      */
     public Usage usage() {
+        int[] repos = {0};
+        long[] bytes = {0L};
+        forEachCacheDir(dir -> {
+            repos[0]++;
+            bytes[0] += sizeOf(dir);
+        });
+        return new Usage(repos[0], bytes[0]);
+    }
+
+    /**
+     * 遍历 {@code cache/} 下的每个仓库子目录（与启动清理一致：散落文件不动，免得误删用户文件）。
+     * 列目录失败时返回已处理部分，保证清除或占用统计不会阻断界面。
+     */
+    private void forEachCacheDir(Consumer<Path> action) {
         Path cache = data.cacheDirectory();
         if (!Files.isDirectory(cache)) {
-            return new Usage(0, 0);
+            return;
         }
-        int repos = 0;
-        long bytes = 0;
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(cache)) {
             for (Path entry : entries) {
                 if (Files.isDirectory(entry)) {
-                    repos++;
-                    bytes += sizeOf(entry);
+                    action.accept(entry);
                 }
             }
-        } catch (IOException e) {
-            // 数到一半失败：下面照常返回已经数到的部分，设置页显示一个下限而不是让对话框打不开
+        } catch (IOException ignored) {
+            // 列目录或数到一半失败：已处理部分照常返回，其余留待下次
         }
-        return new Usage(repos, bytes);
     }
 
     /** 目录下所有普通文件的大小之和；读不到的单个文件按 0 计。 */
