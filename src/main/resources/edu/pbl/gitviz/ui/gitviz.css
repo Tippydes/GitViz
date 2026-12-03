@@ -1263,6 +1263,16 @@
     -fx-border-radius: 3;
 }
 
+/* #19：四个分组在小屏上要能滚动，滚动区本身不画背景与边框，保持对话框原来的观感 */
+.settings-scroll {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.settings-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
 /* ---------- P7 书签编辑对话框（§2.2.5 ③④⑤） ---------- */
 
 .bookmark-dialog .dialog-title {

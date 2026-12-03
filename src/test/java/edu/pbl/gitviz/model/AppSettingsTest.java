@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 设置字段的默认值与约束（§3.4.2 表 9、表 10）。这些规则同时被设置页与 settings.json 加载使用。
@@ -48,6 +49,67 @@ class AppSettingsTest {
         assertNotNull(AppSettings.fontSizeProblem("21"));
         assertNotNull(AppSettings.fontSizeProblem(""));
         assertNotNull(AppSettings.fontSizeProblem("十四"));
+    }
+
+    @Test
+    void diffSettingsMustStayWithinTheDocumentedRanges() {
+        assertNotNull(AppSettings.diffFontSizeProblem("9"));
+        assertNull(AppSettings.diffFontSizeProblem("10"));
+        assertNull(AppSettings.diffFontSizeProblem("24"));
+        assertNotNull(AppSettings.diffFontSizeProblem("25"));
+
+        assertNotNull(AppSettings.diffContextLinesProblem("-1"));
+        assertNull(AppSettings.diffContextLinesProblem("0"));
+        assertNull(AppSettings.diffContextLinesProblem("10"));
+        assertNotNull(AppSettings.diffContextLinesProblem("11"));
+
+        assertNotNull(AppSettings.largeDiffThresholdProblem("999"));
+        assertNull(AppSettings.largeDiffThresholdProblem("1000"));
+        assertNull(AppSettings.largeDiffThresholdProblem("50000"));
+        assertNotNull(AppSettings.largeDiffThresholdProblem("50001"));
+        assertNotNull(AppSettings.largeDiffThresholdProblem("五千"));
+    }
+
+    @Test
+    void theConstructorRejectsDiffValuesOutsideTheTable() {
+        AppSettings defaults = AppSettings.defaults();
+
+        assertThrows(IllegalArgumentException.class, () -> new AppSettings(AppSettings.SCHEMA_VERSION, null,
+                defaults.theme(), defaults.uiFontSize(), defaults.dateTimePattern(), defaults.timeZoneMode(),
+                defaults.maxRecentRepos(), 9, defaults.diffContextLines(), defaults.ignoreWhitespace(),
+                defaults.largeDiffThreshold(), defaults.cacheEnabled(), null, defaults.window()));
+        assertThrows(IllegalArgumentException.class, () -> new AppSettings(AppSettings.SCHEMA_VERSION, null,
+                defaults.theme(), defaults.uiFontSize(), defaults.dateTimePattern(), defaults.timeZoneMode(),
+                defaults.maxRecentRepos(), defaults.diffFontSize(), 11, defaults.ignoreWhitespace(),
+                defaults.largeDiffThreshold(), defaults.cacheEnabled(), null, defaults.window()));
+        assertThrows(IllegalArgumentException.class, () -> new AppSettings(AppSettings.SCHEMA_VERSION, null,
+                defaults.theme(), defaults.uiFontSize(), defaults.dateTimePattern(), defaults.timeZoneMode(),
+                defaults.maxRecentRepos(), defaults.diffFontSize(), defaults.diffContextLines(),
+                defaults.ignoreWhitespace(), 999, defaults.cacheEnabled(), null, defaults.window()));
+    }
+
+    @Test
+    void diffOptionsComeFromTheSettings() {
+        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, null, Theme.SYSTEM, 14,
+                DateTimeFormats.DEFAULT, TimeZoneMode.COMMIT, 10, 20, 8, true, 20000, true, null,
+                WindowState.defaults());
+
+        DiffOptions options = settings.diffOptions();
+
+        assertTrue(options.ignoreWhitespace(), "默认忽略空白来自设置");
+        assertEquals(8, options.contextLines());
+    }
+
+    @Test
+    void theDiffFontSizeScalesWithTheInterfaceFontSize() {
+        assertEquals(13, AppSettings.effectiveDiffFontSize(13, 14), "默认字号下与原 CSS 的 0.929em 一致");
+        assertEquals(11, AppSettings.effectiveDiffFontSize(13, 12), "界面字号调小时差异区等比缩小");
+        assertEquals(19, AppSettings.effectiveDiffFontSize(13, 20), "界面字号放大时差异区等比放大");
+        assertEquals(34, AppSettings.effectiveDiffFontSize(24, 20), "两个设置都取最大也不会被截断");
+        assertEquals(9, AppSettings.effectiveDiffFontSize(10, 12), "最小值按四舍五入缩放");
+
+        assertThrows(IllegalArgumentException.class, () -> AppSettings.effectiveDiffFontSize(9, 14));
+        assertThrows(IllegalArgumentException.class, () -> AppSettings.effectiveDiffFontSize(13, 21));
     }
 
     @Test
