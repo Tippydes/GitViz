@@ -419,6 +419,19 @@ public final class AnalysisCache {
     }
 
     /**
+     * 单个仓库的缓存占用字节数（#20 P9 确认框里的"将删除的缓存大小"）。
+     *
+     * <p>只读操作，不排写线程队列；要遍历目录，<b>只能在后台线程调用</b>。
+     *
+     * @return 目录不存在、不是目录或读不到时为 0
+     */
+    public long size(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        Path dir = directory(repoId);
+        return Files.isDirectory(dir) ? sizeOf(dir) : 0L;
+    }
+
+    /**
      * 遍历 {@code cache/} 下的每个仓库子目录（与启动清理一致：散落文件不动，免得误删用户文件）。
      * 列目录失败时返回已处理部分，保证清除或占用统计不会阻断界面。
      */

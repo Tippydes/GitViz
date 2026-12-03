@@ -19,4 +19,7 @@ interface RecentRepoActions {
 
     /** 重新定位：选择新位置、校验仓库并比较根提交哈希。 */
     void relocate(RepositoryRecord record);
+
+    /** 从列表移除：弹出 P9 确认框，由用户选择"保留书签与方案"或"一并删除"（T24）。 */
+    void remove(RepositoryRecord record);
 }

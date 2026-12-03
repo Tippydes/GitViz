@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -268,6 +269,41 @@ class FilterPresetStoreTest {
             assertEquals("备份恢复", recovered.presets().get(0).name());
             assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, runtime.notices().get(0).kind());
         }
+    }
+
+    @Test
+    void deleteForRepositoryRemovesOnlyThatRepositorysPresets() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        FilterPresetStore store = FilterPresetStore.load(data, executor(), CLOCK);
+
+        String removedRepo = UUID.randomUUID().toString();
+        String keptRepo = UUID.randomUUID().toString();
+        OffsetDateTime now = OffsetDateTime.now(CLOCK);
+        FilterPreset p1 = presetIn(removedRepo, "方案一", now);
+        FilterPreset p2 = presetIn(removedRepo, "方案二", now);
+        FilterPreset kept = presetIn(keptRepo, "保留", now);
+        store.put(p1);
+        store.put(p2);
+        store.put(kept);
+        awaitWrites();
+
+        assertEquals(2, store.deleteForRepository(removedRepo));
+        awaitWrites();
+
+        assertEquals(List.of(kept), store.presets());
+        assertTrue(store.findById(p1.presetId()).isEmpty());
+        assertTrue(store.findByName(removedRepo, "方案一").isEmpty(), "同名索引也要一起清掉");
+        assertEquals(Optional.of(kept), store.findByName(keptRepo, "保留"));
+        assertEquals(0, store.deleteForRepository(removedRepo));
+
+        FilterPresetStore reloaded = FilterPresetStore.load(data, executor(), CLOCK);
+        assertEquals(List.of(kept), reloaded.presets());
+    }
+
+    private static FilterPreset presetIn(String repoId, String name, OffsetDateTime now) {
+        return new FilterPreset(UUID.randomUUID().toString(), repoId, name, List.of(),
+                RangeType.LAST_7_DAYS, null, null, null, false, now, now);
     }
 
     private static List<Path> findCorruptCopies(Path dir) throws IOException {

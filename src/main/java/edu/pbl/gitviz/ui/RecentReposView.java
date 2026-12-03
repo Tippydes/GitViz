@@ -10,6 +10,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TextField;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
@@ -28,7 +29,8 @@ import java.util.function.Function;
  * P1 右侧的"最近打开的仓库"列表（§2.2.1 ③④）。
  *
  * <p>置顶的在前、其余按最近打开时间倒序；右上角的输入框按名称或路径即时过滤；双击打开；
- * 右键提供打开、置顶 / 取消置顶、重命名、重新定位；底部显示"已显示 N / 10 条"，置顶的记录不计入上限。
+ * 右键提供打开、置顶 / 取消置顶、重命名、重新定位、从列表移除（T24）；底部显示"已显示 N / 10 条"，
+ * 置顶的记录不计入上限。
  *
  * <p>路径已不存在的记录以灰色显示，前面加警告图标，右侧提供"重新定位…"按钮；双击这样的记录
  * 仍然进入打开流程，由校验链报告"路径不存在"。
@@ -130,7 +132,9 @@ final class RecentReposView extends VBox {
         private final MenuItem pinItem = new MenuItem("置顶");
         private final MenuItem renameItem = new MenuItem("重命名…");
         private final MenuItem relocateItem = new MenuItem("重新定位…");
-        private final ContextMenu menu = new ContextMenu(openItem, pinItem, renameItem, relocateItem);
+        private final MenuItem removeItem = new MenuItem("从列表移除…");
+        private final ContextMenu menu = new ContextMenu(openItem, pinItem, renameItem, relocateItem,
+                new SeparatorMenuItem(), removeItem);
 
         RecentRepoCell() {
             name.getStyleClass().add("recent-name");
@@ -179,6 +183,7 @@ final class RecentReposView extends VBox {
             pinItem.setOnAction(event -> withItem(record -> actions.setPinned(record, !record.pinned())));
             renameItem.setOnAction(event -> withItem(actions::rename));
             relocateItem.setOnAction(event -> withItem(actions::relocate));
+            removeItem.setOnAction(event -> withItem(actions::remove));
             menu.setOnShowing(event -> {
                 RepositoryRecord record = getItem();
                 if (record != null) {

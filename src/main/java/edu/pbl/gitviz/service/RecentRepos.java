@@ -67,6 +67,31 @@ public final class RecentRepos {
     }
 
     /**
+     * 超过上限、应当自动归档的记录（§3.4.3、§3.6⑤）：未置顶里按最近打开时间倒序排好，
+     * 第 {@code maxRecent} 条之后的就是"最久没打开"的那些。
+     *
+     * <p>与 {@link #visible} 用同一套口径：已归档的不算、置顶的不计入上限。
+     * 顺序仍是最近的在前，方便调用方按同样的顺序写日志或提示。
+     *
+     * @param maxRecent 未置顶记录的上限
+     * @return 需要归档的记录；没有超出时为空列表
+     */
+    public static List<RepositoryRecord> excess(List<RepositoryRecord> records, int maxRecent) {
+        List<RepositoryRecord> candidates = new ArrayList<>();
+        for (RepositoryRecord record : records) {
+            if (!record.archived() && !record.pinned()) {
+                candidates.add(record);
+            }
+        }
+        candidates.sort(Comparator.comparing(RepositoryRecord::lastOpenedAt, Comparator.reverseOrder())
+                .thenComparing(RepositoryRecord::displayName));
+        if (candidates.size() <= maxRecent) {
+            return List.of();
+        }
+        return List.copyOf(candidates.subList(maxRecent, candidates.size()));
+    }
+
+    /**
      * @param visible        按显示顺序排好的记录
      * @param nonPinnedShown 其中未置顶的条数（用于"已显示 N / 10 条"）
      * @param nonPinnedTotal 过滤后未置顶的总条数

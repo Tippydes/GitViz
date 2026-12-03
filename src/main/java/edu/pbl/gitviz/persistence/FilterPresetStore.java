@@ -269,6 +269,28 @@ public final class FilterPresetStore {
         return persistent;
     }
 
+    /**
+     * 删除某仓库的全部方案，只写一次盘（§3.7"一并删除仓库"的第二步）。
+     *
+     * @return 删除的条数
+     */
+    public synchronized int deleteForRepository(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        List<FilterPreset> removed = presets.stream()
+                .filter(preset -> preset.repoId().equals(repoId))
+                .toList();
+        if (removed.isEmpty()) {
+            return 0;
+        }
+        presets.removeAll(removed);
+        for (FilterPreset preset : removed) {
+            byPresetId.remove(preset.presetId());
+            byRepoAndName.remove(new RepoNameKey(preset.repoId(), preset.name()));
+        }
+        save();
+        return removed.size();
+    }
+
     /** 当前运行是否允许把 filter_presets.json 写回磁盘。 */
     public boolean canPersist() {
         return persistent;

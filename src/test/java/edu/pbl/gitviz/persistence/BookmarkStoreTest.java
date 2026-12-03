@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -194,6 +195,44 @@ class BookmarkStoreTest {
             assertEquals(validId, store.bookmarks().get(0).bookmarkId(),
                     "跳过其他记录时，合法记录仍按原顺序保留");
         }
+    }
+
+    @Test
+    void deleteForRepositoryRemovesOnlyThatRepositorysBookmarksAndWritesOnce() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        BookmarkStore store = BookmarkStore.load(data, executor(), CLOCK);
+
+        String removedRepo = UUID.randomUUID().toString();
+        String keptRepo = UUID.randomUUID().toString();
+        CommitBookmark first = bookmarkIn(removedRepo, "一");
+        CommitBookmark second = bookmarkIn(removedRepo, "二");
+        CommitBookmark kept = bookmarkIn(keptRepo, "保留");
+        store.put(first);
+        store.put(second);
+        store.put(kept);
+        awaitWrites();
+
+        assertEquals(2, store.deleteForRepository(removedRepo));
+        awaitWrites();
+
+        // 只删这一个仓库的：另一个仓库的书签与内存索引都必须还在
+        assertEquals(List.of(kept), store.bookmarks());
+        assertEquals(Optional.empty(), store.find(removedRepo, first.commitHash()));
+        assertEquals(Optional.of(kept), store.find(keptRepo, kept.commitHash()));
+        assertEquals(0, store.deleteForRepository(removedRepo), "已经删干净后再调一次返回 0");
+
+        BookmarkStore reloaded = BookmarkStore.load(data, executor(), CLOCK);
+        assertEquals(List.of(kept), reloaded.bookmarks());
+    }
+
+    private static CommitBookmark bookmarkIn(String repoId, String label) {
+        return new CommitBookmark(UUID.randomUUID().toString(), repoId,
+                UUID.randomUUID().toString().replace("-", "") + "0".repeat(8),
+                "标题 " + label, "作者",
+                OffsetDateTime.parse("2026-11-01T15:02:37+08:00"), "", List.of(),
+                OffsetDateTime.parse("2026-11-01T15:24:10+08:00"),
+                OffsetDateTime.parse("2026-11-01T15:30:48+08:00"));
     }
 
     private static CommitBookmark bookmark(String label, String note, List<String> tags) {

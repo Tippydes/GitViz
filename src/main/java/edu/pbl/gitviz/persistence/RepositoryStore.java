@@ -297,6 +297,26 @@ public final class RepositoryStore {
     }
 
     /**
+     * 真正删掉一条记录并立即写盘（§3.6 ⑥"一并删除"的最后一步）。
+     *
+     * <p>只负责 repositories.json 这一份文件：挂在它下面的书签、筛选方案与缓存目录属于别的文件，
+     * 由服务层按 §3.7 的顺序先删——这样任何一步崩溃都不会留下"数据还在、所属仓库却消失"的孤儿。
+     *
+     * @return 是否找到并删除了这条记录
+     */
+    public synchronized boolean remove(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        RepositoryRecord removed = byRepoId.remove(repoId);
+        if (removed == null) {
+            return false;
+        }
+        records.remove(removed);
+        removePathIndex(removed);
+        save();
+        return true;
+    }
+
+    /**
      * 仅在内存中替换一条已有记录，不立即写盘（§3.3.3 第 3 步：启动时修复悬空 {@code defaultPresetId}
      * 为 null，等到下次正常保存 repositories.json 时一并写回）。
      */
