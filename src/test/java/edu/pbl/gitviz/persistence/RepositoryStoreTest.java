@@ -589,8 +589,43 @@ class RepositoryStoreTest {
         }
     }
 
-    private static List<Path> findCorruptCopies(Path dir) throws IOException {
-        try (Stream<Path> entries = Files.list(dir)) {
+    @Test
+    void removeDeletesTheRecordItsIndexesAndTheFileEntry() throws IOException {
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        Path keptPath = temp.resolve("保留").toAbsolutePath().normalize();
+        Path removedPath = temp.resolve("移除").toAbsolutePath().normalize();
+        RepositoryRecord kept = recordAt(keptPath, "保留");
+        RepositoryRecord removed = recordAt(removedPath, "移除");
+        store.commit(kept);
+        store.commit(removed);
+        awaitWrites();
+
+        assertTrue(store.remove(removed.repoId()));
+        awaitWrites();
+
+        // 内存索引与列表同时消失：按 id 与按路径都查不到，也无法再用它打开
+        assertEquals(List.of(kept), store.records());
+        assertTrue(store.findById(removed.repoId()).isEmpty());
+        assertTrue(store.findByPath(removedPath).isEmpty());
+
+        String json = GitVizJson.readString(data.repositoriesFile());
+        assertFalse(json.contains("移除"), "文件里不应再出现被删掉的记录");
+        assertTrue(json.contains("保留"));
+
+        // 重新加载后仍是同一条，说明写盘是原子的、没有被半删状态污染
+        RepositoryStore reloaded = RepositoryStore.load(data, executor(), CLOCK);
+        assertEquals(List.of(kept), reloaded.records());
+        assertFalse(store.remove(removed.repoId()), "已经不存在的记录再删一次返回 false");
+    }
+
+    private RepositoryRecord recordAt(Path path, String name) {
+        return new RepositoryRecord(UUID.randomUUID().toString(), path.toString(), name, "a".repeat(40),
+                OffsetDateTime.now(CLOCK), OffsetDateTime.now(CLOCK), 1, 1, false, false, ActiveTab.HISTORY, null);
+    }
+
+    private static List<Path> findCorruptCopies(Path dir) throws IOException {        try (Stream<Path> entries = Files.list(dir)) {
             return entries
                     .filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().startsWith("repositories.json.corrupt-"))

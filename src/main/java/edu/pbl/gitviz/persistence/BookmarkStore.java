@@ -244,6 +244,31 @@ public final class BookmarkStore {
         return persistent;
     }
 
+    /**
+     * 删除某仓库的全部书签，只写一次盘（§3.7"一并删除仓库"的第一步）。
+     *
+     * <p>逐条 {@link #delete} 会把整文件重写 N 次，而且中途失败会留下删了一半的状态；
+     * 这里先在内存里筛出来，一次写完。
+     *
+     * @return 删除的条数
+     */
+    public synchronized int deleteForRepository(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        List<CommitBookmark> removed = bookmarks.stream()
+                .filter(bookmark -> bookmark.repoId().equals(repoId))
+                .toList();
+        if (removed.isEmpty()) {
+            return 0;
+        }
+        bookmarks.removeAll(removed);
+        for (CommitBookmark bookmark : removed) {
+            byBookmarkId.remove(bookmark.bookmarkId());
+            byRepoAndCommit.remove(new RepoCommitKey(bookmark.repoId(), bookmark.commitHash()));
+        }
+        save();
+        return removed.size();
+    }
+
     /** 当前运行是否允许把 bookmarks.json 写回磁盘。 */
     public boolean canPersist() {
         return persistent;
