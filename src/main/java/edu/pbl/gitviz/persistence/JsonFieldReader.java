@@ -11,6 +11,7 @@ import com.google.gson.stream.JsonToken;
 import java.io.IOException;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Objects;
@@ -166,6 +167,19 @@ public final class JsonFieldReader {
     public static OffsetDateTime optionalOffsetDateTime(JsonObject obj, String key) {
         String raw = optionalString(obj, key, 64);
         return raw == null ? null : parseOffsetDateTime(key, raw);
+    }
+
+    /** 可选 ISO-8601 日期（{@code yyyy-MM-dd}）；键缺失或值为 null 时返回 null。 */
+    public static LocalDate optionalLocalDate(JsonObject obj, String key) {
+        String raw = optionalString(obj, key, 32);
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException(key + " 不是有效的 yyyy-MM-dd 日期：" + raw, e);
+        }
     }
 
     private static OffsetDateTime parseOffsetDateTime(String key, String raw) {

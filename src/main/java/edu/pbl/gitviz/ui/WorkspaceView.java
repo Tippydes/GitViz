@@ -4,11 +4,14 @@ import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.FilterPreset;
 import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.BookmarkEntry;
 import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.DiffService;
+import edu.pbl.gitviz.service.FilterPresetService;
+import edu.pbl.gitviz.service.FilterSnapshot;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositorySession;
@@ -92,6 +95,7 @@ public final class WorkspaceView extends BorderPane {
     private final BookmarksView bookmarksView;
     private final CommitDetailView commitDetailView;
     private final BookmarkService bookmarkService;
+    private final FilterPresetService filterPresetService;
     /** P3 与 P4 共用同一份筛选条件（§2.3.3）。 */
     private final FilterState filterState = new FilterState();
 
@@ -105,6 +109,10 @@ public final class WorkspaceView extends BorderPane {
     private boolean statsDirty;
     /** P7 是模态对话框，但主窗口场景级 Ctrl+D 仍会收到按键；用它阻止嵌套打开多个 P7。 */
     private boolean bookmarkEditorOpen;
+    private boolean savePresetOpen;
+    /** 打开仓库期间应用默认方案若发现作者邮箱不存在，等子页与状态栏刷新后再放提示。 */
+    private boolean applyingSession;
+    private String pendingApplyHint;
     /** T12：从 P6 进入 P5 且需要先清空筛选时，等详情页显示后再把这句话放到状态栏。 */
     private String pendingDetailHint;
     /** 当前会话的仓库，用于切换失败后把下拉框复位。 */
@@ -115,6 +123,7 @@ public final class WorkspaceView extends BorderPane {
     public WorkspaceView(ObservableValue<TimeDisplay> timeDisplay,
                          DiffService diffService,
                          BookmarkService bookmarkService,
+                         FilterPresetService filterPresetService,
                          Executor backgroundExecutor,
                          Runnable onHome,
                          Runnable onRefresh,
@@ -123,11 +132,14 @@ public final class WorkspaceView extends BorderPane {
                          Runnable onOpenSettings) {
         Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.bookmarkService = Objects.requireNonNull(bookmarkService, "bookmarkService");
+        this.filterPresetService = Objects.requireNonNull(filterPresetService, "filterPresetService");
         this.onSwitchRepo = Objects.requireNonNull(onSwitchRepo, "onSwitchRepo");
         this.onOpenOther = Objects.requireNonNull(onOpenOther, "onOpenOther");
         getStyleClass().add("workspace-view");
         historyView = new HistoryView(timeDisplay, filterState, diffService, backgroundExecutor,
-                this::openCommitDetail, this::openBookmarkEditor, this::showStatusHint);
+                this::openCommitDetail, this::openBookmarkEditor,
+                this::openSavePresetDialog, this::applyPreset, this::deletePreset,
+                this::showStatusHint);
         statsView = new StatsView(historyView::resetFilters, this::editFiltersFromStats, this::drillDownToAuthor);
         historyView.visibleCountProperty().addListener((observable, previous, current) -> {
             if (activeTab == ActiveTab.HISTORY && !showingDetail) {
@@ -187,17 +199,35 @@ public final class WorkspaceView extends BorderPane {
         warningLabel.setTooltip(session.warnings().isEmpty() ? null
                 : new Tooltip(String.join("\n", session.warnings())));
         // 重置条件放在换数据之后由列表层完成：否则会拿旧仓库的提交反复重筛一遍
-        historyView.setSession(session, resetFilters);
-        historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(session.record().repoId()));
+        String repoId = session.record().repoId();
+        List<FilterPreset> repoPresets = filterPresetService.forRepository(repoId);
+        String defaultPresetId = filterPresetService.defaultPresetFor(repoId)
+                .map(FilterPreset::presetId).orElse(null);
+        // 空仓库跳过自动应用默认方案；正常非空仓库打开时自动应用默认方案（T03）
+        FilterPreset initialDefaultPreset = (resetFilters && session.hasCommits())
+                ? filterPresetService.defaultPresetFor(repoId).orElse(null)
+                : null;
+        pendingApplyHint = null;
+        applyingSession = true;
+        try {
+            historyView.setSession(session, resetFilters, repoPresets, defaultPresetId, initialDefaultPreset);
+        } finally {
+            applyingSession = false;
+        }
+        historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(repoId));
         // 书签的有效 / 失效要用本次打开的提交表匹配，所以按会话重建，而不是复用上一次的结果
-        bookmarksView.setEntries(bookmarkService.entries(session.record().repoId(), session));
-        setRecent(recent, session.record().repoId());
+        bookmarksView.setEntries(bookmarkService.entries(repoId, session));
+        setRecent(recent, repoId);
         if (activeTab == ActiveTab.STATS) {
             showStatsPanel();
         } else if (activeTab == ActiveTab.BOOKMARKS) {
             showBookmarksPanel();
         } else {
             showHistoryPanel();
+        }
+        if (pendingApplyHint != null) {
+            showStatusHint(pendingApplyHint);
+            pendingApplyHint = null;
         }
     }
 
@@ -267,6 +297,7 @@ public final class WorkspaceView extends BorderPane {
         currentStatsReport = null;
         activeTab = ActiveTab.HISTORY;
         pendingDetailHint = null;
+        pendingApplyHint = null;
         commitDetailView.clear();
         historyView.clear();
         historyView.setBookmarkedHashes(Set.of());
@@ -388,6 +419,84 @@ public final class WorkspaceView extends BorderPane {
         String repoId = currentSession.record().repoId();
         historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(repoId));
         bookmarksView.setEntries(bookmarkService.entries(repoId, currentSession));
+    }
+
+    /** T16 / T17：打开 P10 保存筛选方案；保存成功后刷新列表并选中新方案。 */
+    private void openSavePresetDialog() {
+        if (currentSession == null || savePresetOpen) {
+            return;
+        }
+        savePresetOpen = true;
+        try {
+            String repoId = currentSession.record().repoId();
+            FilterSnapshot snapshot = historyView.snapshotForPreset();
+            SavePresetDialog.show(getScene().getWindow(), filterPresetService, repoId,
+                            snapshot, currentSession.authors())
+                    .ifPresent(result -> {
+                        String defaultId = filterPresetService.defaultPresetFor(repoId)
+                                .map(FilterPreset::presetId).orElse(null);
+                        historyView.selectSavedPreset(result.preset(),
+                                filterPresetService.forRepository(repoId), defaultId);
+                        showStatusHint((result.overwritten() ? "已覆盖保存筛选方案“" : "已保存筛选方案“")
+                                + result.preset().name() + "”");
+                    });
+        } finally {
+            savePresetOpen = false;
+        }
+    }
+
+    /** 应用筛选方案（T03 / 下拉框选择）：忽略当前仓库不存在的作者并在状态栏提示。 */
+    private void applyPreset(FilterPreset preset) {
+        if (currentSession == null || preset == null) {
+            return;
+        }
+        FilterPresetService.ApplyResult result =
+                filterPresetService.apply(preset, currentSession.authors(), filterState);
+        String hint = PresetDropdownState.missingAuthorsHint(result.missingAuthorEmails());
+        if (hint != null) {
+            if (applyingSession) {
+                pendingApplyHint = hint;
+            } else {
+                showStatusHint(hint);
+            }
+        }
+    }
+
+    /** 下拉框右侧删除按钮：只读拦截或经 P9 确认后删除；若删的是当前激活方案则同步重置筛选为“全部”。 */
+    private void deletePreset(FilterPreset preset) {
+        if (currentSession == null || preset == null) {
+            return;
+        }
+        String repoId = currentSession.record().repoId();
+        Window owner = getScene().getWindow();
+        boolean isDefault = filterPresetService.defaultPresetFor(repoId)
+                .map(p -> p.presetId().equals(preset.presetId()))
+                .orElse(false);
+
+        if (!filterPresetService.canPersist() || (isDefault && !filterPresetService.canPersistDefault())) {
+            MessageDialog.inform(owner, "无法删除筛选方案",
+                    "当前无法写入筛选方案或仓库记录文件，无法删除筛选方案。请检查数据目录权限或磁盘空间。");
+            return;
+        }
+
+        String message = isDefault
+                ? "确定要删除筛选方案“" + preset.name()
+                        + "”吗？它是当前仓库的默认方案，删除后将取消默认设置，下次打开仓库不再自动应用。此操作无法撤销。"
+                : "确定要删除筛选方案“" + preset.name() + "”吗？此操作无法撤销。";
+        if (!MessageDialog.confirm(owner, "删除筛选方案", message, "删除方案")) {
+            return;
+        }
+
+        FilterPresetService.DeleteResult deleted = filterPresetService.delete(repoId, preset.presetId());
+        if (!deleted.removed()) {
+            MessageDialog.inform(owner, "无法删除筛选方案",
+                    "未找到该筛选方案（可能已被移除），请按 F5 刷新后重试。");
+            return;
+        }
+        String defaultId = filterPresetService.defaultPresetFor(repoId)
+                .map(FilterPreset::presetId).orElse(null);
+        historyView.afterPresetDeleted(preset.presetId(), filterPresetService.forRepository(repoId), defaultId);
+        showStatusHint("已删除筛选方案“" + preset.name() + "”");
     }
 
     /**

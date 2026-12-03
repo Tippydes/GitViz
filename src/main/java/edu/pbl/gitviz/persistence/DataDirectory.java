@@ -63,6 +63,11 @@ public final class DataDirectory {
         return root.resolve("bookmarks.json");
     }
 
+    /** 筛选方案文件 {@code filter_presets.json}（§3.4.4）。 */
+    public Path filterPresetsFile() {
+        return root.resolve("filter_presets.json");
+    }
+
     /** 单实例锁文件 {@code app.lock}（§3.2 表 7）。 */
     public Path lockFile() {
         return root.resolve("app.lock");
