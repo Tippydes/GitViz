@@ -73,6 +73,34 @@ class RecentReposTest {
         assertTrue(listing.nonPinnedShown() >= 1);
     }
 
+    @Test
+    void excessReturnsTheOldestUnpinnedRecordsBeyondTheLimit() {
+        List<RepositoryRecord> records = new ArrayList<>();
+        records.add(record("置顶", true, "2026-10-01T09:00:00+08:00"));
+        for (int i = 0; i < 10; i++) {
+            records.add(record("仓库" + i, false, "2026-11-" + String.format("%02d", i + 1) + "T09:00:00+08:00"));
+        }
+
+        List<RepositoryRecord> excess = RecentRepos.excess(records, 3);
+
+        assertEquals(7, excess.size(), "10 条未置顶、上限 3：最久没打开的 7 条要归档");
+        assertEquals("仓库6", excess.get(0).displayName(), "最近的在前，因此超出的第一条是第 4 近的");
+        assertEquals("仓库0", excess.get(6).displayName(), "最久没打开的排在最后");
+        assertTrue(excess.stream().noneMatch(RepositoryRecord::pinned), "置顶的不计入上限，也不会被归档");
+        assertTrue(RecentRepos.excess(records, 10).isEmpty(), "刚好等于上限时什么都不归档");
+        assertTrue(RecentRepos.excess(records, 30).isEmpty());
+    }
+
+    @Test
+    void excessIgnoresAlreadyArchivedRecords() {
+        RepositoryRecord alreadyArchived = record("早就归档", false, "2026-11-01T09:00:00+08:00")
+                .withArchived(true);
+        RepositoryRecord newer = record("新的", false, "2026-11-30T09:00:00+08:00");
+        RepositoryRecord older = record("旧的", false, "2026-11-02T09:00:00+08:00");
+
+        assertEquals(List.of(older), RecentRepos.excess(List.of(alreadyArchived, newer, older), 1));
+    }
+
     private static RepositoryRecord record(String name, boolean pinned, String lastOpenedAt) {
         return new RepositoryRecord(UUID.randomUUID().toString(), "C:\\pbl\\" + name, name, null,
                 OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), OffsetDateTime.parse(lastOpenedAt),

@@ -192,6 +192,22 @@ public final class BookmarkService {
         return new DeleteResult(true, persisted);
     }
 
+    /**
+     * 删除某仓库的全部书签并只写一次盘（§3.7"一并删除仓库"的第一步：引用方先删）。
+     *
+     * <p>逐条 {@link #delete} 会重写 {@code bookmarks.json} N 次，且中途失败会留下删了一半的状态。
+     *
+     * @return 删除的条数；只读模式下内存同样清空，但磁盘不变
+     */
+    public int deleteAllFor(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        int removed = store.deleteForRepository(repoId);
+        if (removed > 0) {
+            refreshGroup(repoId);
+        }
+        return removed;
+    }
+
     /** 当前运行是否允许写回 bookmarks.json。 */
     public boolean canPersist() {
         return store.canPersist();

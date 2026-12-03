@@ -268,6 +268,23 @@ public final class FilterPresetService {
     }
 
     /**
+     * 删除某仓库的全部方案并只写一次盘（§3.7"一并删除仓库"的第二步）。
+     *
+     * <p>{@code defaultPresetId} 不必在这里逐个清空：这个方法只用在"仓库记录马上也要删掉"的场景，
+     * 记录消失后引用自然不存在；万一在这两步之间崩溃，§3.3.3 第 3 步的启动修复也会把悬空默认方案改回 null。
+     *
+     * @return 删除的条数
+     */
+    public int deleteAllFor(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        int removed = store.deleteForRepository(repoId);
+        if (removed > 0) {
+            refreshGroup(repoId);
+        }
+        return removed;
+    }
+
+    /**
      * 将方案写入 {@link FilterState}（§3.4.4、T03）：忽略当前仓库中已不存在的作者邮箱并返回提示列表。
      */
     public ApplyResult apply(FilterPreset preset, List<Authors.Summary> repoAuthors, FilterState state) {

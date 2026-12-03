@@ -236,6 +236,64 @@ public final class RepositoryRegistry implements AutoCloseable {
     }
 
     /**
+     * 归档一条记录并立即写盘（§2.2.6(c)"保留书签与方案"、§3.7）。
+     *
+     * <p>记录本身不删，只置 {@code archived}：书签与筛选方案原样保留，下次打开同一路径时
+     * {@code prepareOpen} 会把它改回未归档，用户数据随之恢复。缓存由调用方一起删掉（可重建）。
+     */
+    public RepositoryRecord archive(RepositoryRecord record) {
+        return save(latest(record).withArchived(true));
+    }
+
+    /**
+     * 真正删掉一条仓库记录并立即写盘（§3.7"一并删除仓库"的第三步）。
+     *
+     * <p>调用方必须先把它的书签和筛选方案删掉，否则会留下指向不存在仓库的孤儿数据。
+     *
+     * @return 是否找到并删除了这条记录
+     */
+    public boolean deleteRecord(RepositoryRecord record) {
+        Objects.requireNonNull(record, "record");
+        return store.remove(record.repoId());
+    }
+
+    /**
+     * 删除一个仓库的缓存目录（§3.6⑥）。与写缓存排在同一条写线程队列上，
+     * 不会与正在进行的写入互相踩到半个目录，<b>可以在后台线程调用</b>。
+     *
+     * @return 目录存在且已删除时为 true
+     */
+    public boolean deleteCache(String repoId) {
+        return cache.delete(Objects.requireNonNull(repoId, "repoId"));
+    }
+
+    /**
+     * 单个仓库的缓存占用字节数（#20 P9 确认框里的"将删除的缓存大小"）。
+     * 要遍历目录，<b>只能在后台线程调用</b>。
+     */
+    public long cacheSize(String repoId) {
+        return cache.size(Objects.requireNonNull(repoId, "repoId"));
+    }
+
+    /**
+     * 未置顶的记录超过上限时，把最久未打开的按"保留书签与方案"的方式归档，并删掉它们的缓存
+     * （§3.4.3 末段、§3.6⑤）。只归档、不删用户数据，重复调用是安全的。
+     *
+     * <p>会删目录，<b>只能在后台线程调用</b>。
+     *
+     * @param maxRecent 未置顶记录的上限，1～30
+     * @return 归档的条数
+     */
+    public int archiveExcess(int maxRecent) {
+        List<RepositoryRecord> excess = RecentRepos.excess(store.records(), maxRecent);
+        for (RepositoryRecord record : excess) {
+            save(record.withArchived(true));
+            cache.delete(record.repoId());
+        }
+        return excess.size();
+    }
+
+    /**
      * 更新仓库上次停留的子页并排队写盘（§3.6 ⑦⑧、T20/T21/T25、#12）。
      *
      * <p>只在记录存在且 {@code lastActiveTab} 真正变化时写盘，避免未切换子页时无意义重写与备份轮换；
