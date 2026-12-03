@@ -1,8 +1,11 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitBookmark;
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.CacheUsage;
 import edu.pbl.gitviz.service.ErrorAction;
 import edu.pbl.gitviz.service.ErrorInfo;
+import edu.pbl.gitviz.service.RepositoryRemovalService;
 import edu.pbl.gitviz.service.git.GitException;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
@@ -241,6 +244,71 @@ final class MessageDialog {
     enum DanglingChoice {
         KEEP,
         DELETE
+    }
+
+    /** 从列表移除的三种结果（T24）；关闭窗口或按 Esc 等同取消。 */
+    enum RemovalChoice {
+        KEEP,
+        DELETE,
+        CANCEL
+    }
+
+    /**
+     * 「从列表移除」的确认框（§2.2.6(c)、T24）：写明将删除的缓存大小与关联的书签数、方案数，
+     * 让用户在"保留书签与方案"和"一并删除"之间选择。
+     *
+     * <p>默认按钮与 Esc 都是"取消"：这个对话框一出现就带着一个不可撤销的选项，误按 Enter 不能落到它上面。
+     *
+     * @param inUse 统计出来的关联数据；缓存大小为 0 时说明没有可删的缓存
+     */
+    static RemovalChoice chooseRemoval(Window owner, RepositoryRecord record, RepositoryRemovalService.InUse inUse) {
+        Dialog<RemovalChoice> dialog = new Dialog<>();
+        dialog.initOwner(owner);
+        dialog.initModality(Modality.APPLICATION_MODAL);
+        dialog.setTitle("从列表移除");
+        dialog.setResizable(true);
+
+        DialogPane pane = configurePane(dialog, "?", "dialog-icon-question", "从列表移除仓库", 620);
+        String cache = inUse.cacheBytes() == 0
+                ? "没有需要删除的缓存"
+                : "将删除的分析缓存 " + CacheUsage.formatBytes(inUse.cacheBytes()) + "（下次打开要重新读取提交）";
+        String message = "「" + record.displayName() + "」将从最近列表中移除。\n\n"
+                + cache + "。\n"
+                + "这个仓库有 " + inUse.bookmarkCount() + " 条书签、" + inUse.presetCount() + " 个筛选方案。\n\n"
+                + "保留书签与方案：记录只是归档并从列表中隐藏，书签和方案原样保留；"
+                + "以后再打开同一路径，它们会自动回来。\n"
+                + "一并删除：书签、筛选方案和仓库记录一起删除，无法撤销。";
+        pane.setContent(new VBox(10, wrappedLabel(message, 580)));
+
+        ButtonType keep = new ButtonType("保留书签与方案", ButtonData.OTHER);
+        ButtonType delete = new ButtonType("一并删除", ButtonData.OTHER);
+        ButtonType cancel = new ButtonType("取消", ButtonData.CANCEL_CLOSE);
+        pane.getButtonTypes().addAll(keep, delete, cancel);
+        Button cancelButton = (Button) pane.lookupButton(cancel);
+        if (cancelButton != null) {
+            cancelButton.setDefaultButton(true);
+            cancelButton.setCancelButton(true);
+        }
+        Button deleteButton = (Button) pane.lookupButton(delete);
+        if (deleteButton != null) {
+            // 不可撤销的那个选项离默认焦点远一点：视觉上也标成危险操作
+            deleteButton.getStyleClass().add("danger-button");
+            deleteButton.setDefaultButton(false);
+        }
+        Button keepButton = (Button) pane.lookupButton(keep);
+        if (keepButton != null) {
+            keepButton.setDefaultButton(false);
+        }
+        dialog.setResultConverter(button -> {
+            if (button == keep) {
+                return RemovalChoice.KEEP;
+            }
+            if (button == delete) {
+                return RemovalChoice.DELETE;
+            }
+            return RemovalChoice.CANCEL;
+        });
+        return dialog.showAndWait().orElse(RemovalChoice.CANCEL);
     }
 
     /**

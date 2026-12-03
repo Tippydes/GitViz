@@ -11,6 +11,7 @@ import edu.pbl.gitviz.service.ErrorType;
 import edu.pbl.gitviz.service.OpenFailure;
 import edu.pbl.gitviz.service.PersistenceNoticeBoard;
 import edu.pbl.gitviz.service.RepositoryLocation;
+import edu.pbl.gitviz.service.RepositoryRemovalService;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
 import edu.pbl.gitviz.service.git.GitEnvironment;
@@ -288,6 +289,11 @@ public final class MainWindow {
             public void relocate(RepositoryRecord record) {
                 relocateRecent(record);
             }
+
+            @Override
+            public void remove(RepositoryRecord record) {
+                removeRecent(record);
+            }
         };
     }
 
@@ -333,6 +339,65 @@ public final class MainWindow {
         if (selected != null) {
             inspectForRelocation(record, selected.toPath().toAbsolutePath().normalize());
         }
+    }
+
+    /**
+     * 从列表移除（§2.2.1 ④、§2.2.6(c)、T24）：先统计缓存大小与关联的书签/方案数，再用 P9 确认，
+     * 最后按所选方式执行。
+     *
+     * <p>统计要遍历 {@code cache/{repoId}}，放在后台；确认框在界面上弹出，默认按钮是"取消"。
+     * 只读模式下什么都不做：这次运行本来就不写盘，也没有权限删别人的缓存目录。
+     */
+    private void removeRecent(RepositoryRecord record) {
+        if (inFlight != null) {
+            return;
+        }
+        if (!context.registry().canPersist()) {
+            MessageDialog.inform(stage, "无法移除",
+                    "当前处于只读模式：数据目录不可写，或数据文件来自更高版本的程序。"
+                            + "本次运行不会修改 repositories.json，因此也不能把仓库从列表中移除。\n\n"
+                            + "可以先恢复数据目录的写入权限再重新启动程序。");
+            return;
+        }
+        Task<RepositoryRemovalService.InUse> task = new Task<>() {
+            @Override
+            protected RepositoryRemovalService.InUse call() {
+                return context.removalService().inspect(record);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            RepositoryRemovalService.InUse inUse = task.getValue();
+            switch (MessageDialog.chooseRemoval(stage, record, inUse)) {
+                case KEEP -> runRemoval(record, RepositoryRemovalService.Mode.KEEP_USER_DATA);
+                case DELETE -> runRemoval(record, RepositoryRemovalService.Mode.DELETE_USER_DATA);
+                case CANCEL -> {
+                    // 用户放弃：什么都不写，列表保持原样
+                }
+            }
+        });
+        task.setOnFailed(event -> MessageDialog.inform(stage, "无法移除",
+                "统计这个仓库的缓存占用时出错，暂时不能移除。可以稍后重试。"));
+        context.runInBackground(task);
+    }
+
+    /**
+     * 执行移除并刷新列表（§3.7）。删除缓存目录与写三个 JSON 都排队在后台，失败时列表不变。
+     */
+    private void runRemoval(RepositoryRecord record, RepositoryRemovalService.Mode mode) {
+        Task<RepositoryRemovalService.Result> task = new Task<>() {
+            @Override
+            protected RepositoryRemovalService.Result call() {
+                return context.removalService().remove(record, mode);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            welcomeView.refreshRecent();
+            checkRecentPaths();
+        });
+        task.setOnFailed(event -> MessageDialog.inform(stage, "移除失败",
+                "写入数据文件时出错，最近列表没有改变。可以稍后重试；"
+                        + "如果反复失败，请检查数据目录的磁盘空间与权限。"));
+        context.runInBackground(task);
     }
 
     /**
@@ -506,6 +571,29 @@ public final class MainWindow {
         }
     }
 
+    /**
+     * 未置顶的记录超过最近仓库数上限时，把最久未打开的按"保留书签与方案"的方式归档并删掉缓存
+     * （§3.4.3 末段、§3.6⑤）。归档只隐藏记录，书签与方案原样保留，下次打开同一路径会自动恢复。
+     *
+     * <p>要删缓存目录，只能在后台做；归档了才需要刷新列表。
+     */
+    private void archiveExcessInBackground() {
+        int maxRecent = context.settings().maxRecentRepos();
+        Task<Integer> task = new Task<>() {
+            @Override
+            protected Integer call() {
+                return context.registry().archiveExcess(maxRecent);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            if (task.getValue() > 0) {
+                welcomeView.refreshRecent();
+            }
+        });
+        // 失败就保持原样：这只是一次空间回收，不值得打断用户，下次打开仓库时还会再算一遍
+        context.runInBackground(task);
+    }
+
     /** 工具栏"首页"（T20）：保存当前子页、回到 P1 并释放会话。 */
     void goHome() {
         abortLoading();
@@ -548,6 +636,10 @@ public final class MainWindow {
         Appearance.update(current.theme(), current.uiFontSize());
         Appearance.apply(root);
         workspaceView.applyDiffSettings(current);
+        // 上限调小时，超出的记录要按"保留"方式归档并删缓存（§3.6⑤），否则列表看着变短、缓存却还占着
+        if (previous == null || previous.maxRecentRepos() != current.maxRecentRepos()) {
+            archiveExcessInBackground();
+        }
         welcomeView.refreshRecent();
         if (session != null) {
             workspaceView.setRecent(context.registry().recentRepositories(current.maxRecentRepos()),
@@ -700,6 +792,7 @@ public final class MainWindow {
             // 写 repositories.json 是"打开仓库"的最后一步（§2.3.2 ③）：只有成功打开才会走到这里。
             // 在 JavaFX 应用线程序列化快照，写线程只处理字符串。
             context.registry().recordOpened(loaded.record());
+            archiveExcessInBackground();
             showWorkspace(loaded, countsAsOpen);
         });
         task.setOnCancelled(event -> {

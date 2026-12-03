@@ -65,7 +65,7 @@
 | 层次 | 主要组件 | 职责 |
 | --- | --- | --- |
 | 界面层 <br>（JavaFX） | MainWindow、WelcomeView、WorkspaceView、HistoryView、FilterBar、StatsView、CommitDetailView、BookmarksView、SavePresetDialog 及各对话框 | 页面布局、接收用户输入、绘制图表；只在 JavaFX 应用线程中运行，不直接访问文件和 Git |
-| 服务层 | GitService、RepositoryLoader、RepositoryRegistry、PersistenceService、FilterPresetService、StatsService、DiffService、RepositorySession、FilterState、FilterSnapshot、CommitFilter、Authors | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；通过 `PersistenceService` 共享数据目录生命周期、单实例锁协调、只读状态与持久化状态提示；管理筛选方案并在打开时修复悬空默认方案；按筛选条件计算统计；按需读取差异；保存当前会话状态；对界面只暴露服务层门面，界面不直接使用持久化层的类 |
+| 服务层 | GitService、RepositoryLoader、RepositoryRegistry、RepositoryRemovalService、PersistenceService、FilterPresetService、StatsService、DiffService、RepositorySession、FilterState、FilterSnapshot、CommitFilter、Authors | 执行白名单内的 Git 命令并解析输出；组织“打开仓库”流程；通过 `PersistenceService` 共享数据目录生命周期、单实例锁协调、只读状态与持久化状态提示；管理筛选方案并在打开时修复悬空默认方案；组织“从列表移除”（归档或连带删除书签与方案，按 §3.7 的顺序跨文件删除）；按筛选条件计算统计；按需读取差异；保存当前会话状态；对界面只暴露服务层门面，界面不直接使用持久化层的类 |
 | 持久化层 | PersistenceRuntime、AppLog、SingleInstanceLock、SettingsStore、RepositoryStore、FilterPresetStore、BookmarkStore、AnalysisCache、PersistenceExecutor | 管理 `~/.gitviz` 数据目录、单实例文件锁与运行日志；读写 JSON 与 CSV 文件；加载时校验与修复；备份与原子写入；由单线程执行器排队写盘 |
 | 外部依赖 | Git 命令行（≥ 2.31）、本地文件系统 | 提供提交数据；保存程序数据 |
 
@@ -959,7 +959,7 @@ Gson 和 Apache Commons CSV 都是以 jar 包形式引入的格式解析库，�
 
 如果启动进入只读模式（目录或权限不足），或文件的 `schemaVersion` 高于当前支持版本：已有数据只在内存中工作，**本次运行不写回该文件**，以免覆盖新版字段或误写盘。如果仅文件内容损坏：在可写状态下先把原文件改名为 `.corrupt-<时间戳>` 保留，再尝试读取 `.bak`（恢复成功且已安全移走原文件时立即原子写回主文件，不覆写原本完好的 `.bak`）；若 `.bak` 也不可用，则保留 `.bak` 原样并回退默认值或空列表。列表类文件跳过坏记录前也会先复制 `.corrupt-<时间戳>`（若复制失败则禁止本次写回，防止下次保存丢失原记录）。所有异常、降级与恢复结果均在 P1 顶部提示条与工作区底部状态栏同步展示（不弹窗），并提供“打开数据目录”（完整策略见 3.7 节表 18）。
 
-**② 打开仓库（P2 期间**）。 流程见 2.3.2 节，全部在后台线程中进行。先读 meta.json 判定，根据结果读取 CSV 或重写缓存；成功后才写 repositories.json。方案和书签已在启动时读入内存，这里不再读盘，只取本仓库的分组。刷新（T22）走同一条流程，但只更新提交数与根提交，不增加打开次数、也不改变最近打开时间——刷新不是一次新的打开，不应让这条记录跳到最近列表的最前面。
+**② 打开仓库（P2 期间**）。 流程见 2.3.2 节，全部在后台线程中进行。先读 meta.json 判定，根据结果读取 CSV 或重写缓存；成功后才写 repositories.json。方案和书签已在启动时读入内存，这里不再读盘，只取本仓库的分组。写记录之后还要检查一次上限：未置顶的记录超过 `maxRecentRepos` 时，最久未打开的那些按“保留书签与方案”的方式归档并删除缓存（同 3.4.3 节末段），否则列表看着变短、缓存却还占着空间。刷新（T22）走同一条流程，但只更新提交数与根提交，不增加打开次数、也不改变最近打开时间——刷新不是一次新的打开，不应让这条记录跳到最近列表的最前面。
 
 **③ 浏览、筛选、统计、看差异**。 这一阶段完全不访问持久化文件。提交数据在内存中；差异和提交说明正文来自 `git show`，只放入内存缓存。这是系统运行时间最长的阶段，同时也是磁盘上唯一“什么都不发生”的阶段，因此操作不会受到磁盘速度的影响。
 

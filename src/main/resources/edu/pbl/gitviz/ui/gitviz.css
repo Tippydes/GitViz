@@ -1350,6 +1350,13 @@
     -fx-padding: 8 10;
 }
 
+/* ---------- P9 不可撤销的选项（§2.2.6(c)） ---------- */
+
+/* "一并删除"与默认的"取消"在视觉上必须能一眼分开 */
+.message-dialog .danger-button {
+    -fx-text-fill: -gv-deletion;
+}
+
 /* ---------- P6 书签笔记页（§2.2.5 ①②） ---------- */
 
 .bookmarks-view {
