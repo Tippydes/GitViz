@@ -190,7 +190,10 @@ class RepositoryRemovalServiceTest {
     @Test
     void reopeningAnArchivedRepositoryRestoresItsBookmarksAndPresets() throws Exception {
         Path dataRoot = temp.resolve("data");
-        TestRepo repo = TestRepo.init(temp.resolve("仓库"))
+        // 仓库所在目录名保持 ASCII：JDK 17 在非 UTF-8 的 locale 下会把中文路径编码坏，
+        // ProcessBuilder 启动 git 时报 "Cannot run program "git" (in directory ...): error=2"
+        // （JDK 18 起 file.encoding 默认 UTF-8，所以只在 CI 的 JDK 17 任务上暴露）
+        TestRepo repo = TestRepo.init(temp.resolve("gitrepo"))
                 .author("张同学", "zhang@example.com")
                 .write("a.txt", "1");
         String head = repo.commit("初始提交");
