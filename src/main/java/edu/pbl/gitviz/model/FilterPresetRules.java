@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 筛选方案的纯校验与规范化规则（§2.2.7(b)、§3.4.4 表 12）。
@@ -142,20 +141,5 @@ public final class FilterPresetRules {
         }
         String stripped = keyword.strip();
         return stripped.isEmpty() ? null : stripped;
-    }
-
-    /** 校验 36 位小写带连字符 UUID。 */
-    static String requireUuid(String value, String field) {
-        Objects.requireNonNull(value, field);
-        UUID parsed;
-        try {
-            parsed = UUID.fromString(value);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(field + " 不是有效的 UUID：" + value, e);
-        }
-        if (!parsed.toString().equals(value)) {
-            throw new IllegalArgumentException(field + " 必须是小写、带连字符的 36 位形式：" + value);
-        }
-        return value;
     }
 }

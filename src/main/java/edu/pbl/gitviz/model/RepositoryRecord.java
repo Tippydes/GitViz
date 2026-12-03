@@ -35,7 +35,7 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
     public static final int MAX_DISPLAY_NAME_LENGTH = 50;
 
     public RepositoryRecord {
-        repoId = requireUuid(repoId, "repoId");
+        repoId = ModelUuids.requireUuid(repoId, "repoId");
         Objects.requireNonNull(path, "path");
         if (path.isEmpty() || path.length() > MAX_PATH_LENGTH) {
             throw new IllegalArgumentException("path 长度必须在 1～" + MAX_PATH_LENGTH + " 之间");
@@ -107,7 +107,7 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
     /** 设置或清除默认筛选方案（§3.4.3、§3.6 ④、§3.7）。 */
     public RepositoryRecord withDefaultPresetId(String newDefaultPresetId) {
         if (newDefaultPresetId != null) {
-            requireUuid(newDefaultPresetId, "defaultPresetId");
+            ModelUuids.requireUuid(newDefaultPresetId, "defaultPresetId");
         }
         return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
                 openCount, lastCommitCount, pinned, archived, lastActiveTab, newDefaultPresetId);
@@ -184,19 +184,5 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
 
     private static String truncate(String text) {
         return text.length() <= MAX_DISPLAY_NAME_LENGTH ? text : text.substring(0, MAX_DISPLAY_NAME_LENGTH);
-    }
-
-    private static String requireUuid(String value, String field) {
-        Objects.requireNonNull(value, field);
-        UUID parsed;
-        try {
-            parsed = UUID.fromString(value);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(field + " 不是有效的 UUID: " + value, e);
-        }
-        if (!parsed.toString().equals(value)) {
-            throw new IllegalArgumentException(field + " 必须是小写、带连字符的 36 位形式: " + value);
-        }
-        return value;
     }
 }

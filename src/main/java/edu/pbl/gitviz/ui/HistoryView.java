@@ -6,6 +6,7 @@ import edu.pbl.gitviz.service.CommitFilter;
 import edu.pbl.gitviz.service.DateRange;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterCriteria;
+import edu.pbl.gitviz.service.FilterSnapshot;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.model.WindowState;
@@ -265,12 +266,11 @@ public final class HistoryView extends VBox {
             filterBar.setPresets(presets, defaultPresetId);
             if (resetFilters) {
                 // 顺序要紧：先丢掉挂起的输入与旧条件，再换成新仓库的提交，避免在旧数据上反复重筛
-                filterBar.discardPendingKeyword();
                 if (initialDefaultPreset != null) {
+                    filterBar.discardPendingKeyword();
                     filterBar.applyPreset(initialDefaultPreset);
                 } else {
-                    filterBar.clearPresetSelection();
-                    filterState.reset();
+                    filterBar.resetFilters();
                 }
             }
             // 会话换了就让条件重新求值：跨过午夜再按 F5 时，"今天"已经变了。放在保护块内，
@@ -287,9 +287,10 @@ public final class HistoryView extends VBox {
         }
     }
 
-    /** 刷新筛选方案下拉框选项与默认方案星标。 */
-    public void setPresets(List<FilterPreset> presets, String defaultPresetId) {
-        filterBar.setPresets(presets, defaultPresetId);
+    /** P10 保存前准备条件快照（T16）：先丢弃尚未满 300 ms 防抖的关键词输入，防止弹窗期间写回。 */
+    public FilterSnapshot snapshotForPreset() {
+        filterBar.discardPendingKeyword();
+        return filterState.snapshot();
     }
 
     /** P10 保存后选中新方案并清除"（已修改）"（T17）。 */
@@ -297,9 +298,12 @@ public final class HistoryView extends VBox {
         filterBar.selectSavedPreset(preset, allPresets, defaultPresetId);
     }
 
-    /** 当前在方案下拉框中激活的方案，无时为 null。 */
-    public FilterPreset activePreset() {
-        return filterBar.activePreset();
+    /** 下拉框删除方案后同步列表；若删的是当前激活方案则重置筛选为"全部"。 */
+    public void afterPresetDeleted(String deletedPresetId, List<FilterPreset> latestPresets, String defaultPresetId) {
+        if (filterBar.activePreset() != null && filterBar.activePreset().presetId().equals(deletedPresetId)) {
+            filterBar.resetFilters();
+        }
+        filterBar.setPresets(latestPresets, defaultPresetId);
     }
 
     /** P3 列表与摘要的分隔比例（左右布局）；窄窗口的上下布局不影响这个值。 */
@@ -370,11 +374,6 @@ public final class HistoryView extends VBox {
     /** 恢复全部筛选条件（供 P4 空状态里的"重置筛选"调用）。 */
     public void resetFilters() {
         filterBar.resetFilters();
-    }
-
-    /** 丢弃尚未满 300 ms 防抖的关键词输入，防止打开 P10 期间定时回写造成快照与状态不一致。 */
-    public void discardPendingKeyword() {
-        filterBar.discardPendingKeyword();
     }
 
     /** Ctrl+F：把光标移到筛选栏的关键词框（§2.2.2 ③）。 */

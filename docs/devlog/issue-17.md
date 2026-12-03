@@ -125,9 +125,15 @@
    - `WorkspaceView.openSavePresetDialog` 在抓取 `filterState.snapshot()` 前先调用 `historyView.discardPendingKeyword()`，防止 P10 打开期间 300 ms 关键词防抖到期覆盖状态；
    - `SavePresetDialog` 对相对时间范围补充“提示：相对时间范围每次应用时都会以当天为基准重新计算。”；`SavePresetState.describeConditions` 复用 `DateRange.label()` / `isRelative()` 消除 `RangeType` 分支；
    - `FilterPresetService.save` 在 `filter_presets.json` 不可写时不向 `repositories.json` 写入未落盘方案的 `defaultPresetId`。
+6. **合入最新 `origin/main` 与全部非阻塞项清理（PR #49 合并前）**：
+   - 合入最新 `origin/main`（`049d2c7`，含 PR #47 / `#19` P8 差异显示、缓存与数据）；
+   - 提取包级 `ModelUuids.requireUuid`，消除 `FilterPresetRules` 与 `RepositoryRecord` 的 UUID 校验重复；
+   - `FilterBar` 抽出 `updatePresetDropdown(...)` 共用 `setPresets` 与 `selectSavedPreset`；
+   - `HistoryView` 将 `discardPendingKeyword` / `activePreset` 收口为 `snapshotForPreset()` 与 `afterPresetDeleted(...)`，`setSession` 直接复用 `filterBar.resetFilters()`；
+   - `FilterPresetService.findById` / `findByName` 改走 `FilterPresetStore` 索引查询，并为混合只读保护补齐 `FilterPresetServiceTest` 回归测试。
 
 ### 全量验证与手工检查清单
-- 全量测试命令：`.\mvnw.cmd -o test` → **526 例全部通过**（`Tests run: 526, Failures: 0, Errors: 0, Skipped: 0`）。
+- 合入最新 `origin/main`（`049d2c7`）并清理全部非阻塞项后全量测试命令：`.\mvnw.cmd -o test` → **540 例全部通过**（`Tests run: 540, Failures: 0, Errors: 0, Skipped: 0`）。
 - 合并前建议按以下步骤在 GUI 中走查（`.\mvnw.cmd javafx:run`）：
   1. 打开一个非空仓库，确认条件为“全部”时 P3“保存方案…”禁用，下拉框显示 `(未选择)`。
   2. 选作者、选“近 30 天”，点“保存方案…”打开 P10，确认“将保存以下条件”标注“（相对时间）”且名称留空；保存后下拉框选中新方案。

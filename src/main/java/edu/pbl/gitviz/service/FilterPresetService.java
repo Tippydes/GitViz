@@ -128,22 +128,17 @@ public final class FilterPresetService {
     }
 
     public Optional<FilterPreset> findById(String repoId, String presetId) {
-        if (repoId == null || presetId == null) {
+        if (repoId == null || presetId == null || registry.findById(repoId).isEmpty()) {
             return Optional.empty();
         }
-        return forRepository(repoId).stream()
-                .filter(preset -> preset.presetId().equals(presetId))
-                .findFirst();
+        return store.findById(presetId).filter(preset -> preset.repoId().equals(repoId));
     }
 
     public Optional<FilterPreset> findByName(String repoId, String name) {
-        if (repoId == null || name == null) {
+        if (repoId == null || name == null || registry.findById(repoId).isEmpty()) {
             return Optional.empty();
         }
-        String stripped = name.strip();
-        return forRepository(repoId).stream()
-                .filter(preset -> preset.name().equals(stripped))
-                .findFirst();
+        return store.findByName(repoId, name);
     }
 
     /** 该仓库当前设置的默认筛选方案；找不到或未设置时为空。 */

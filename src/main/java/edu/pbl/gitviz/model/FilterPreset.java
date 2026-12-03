@@ -37,8 +37,8 @@ public record FilterPreset(
         OffsetDateTime updatedAt) {
 
     public FilterPreset {
-        presetId = FilterPresetRules.requireUuid(presetId, "presetId");
-        repoId = FilterPresetRules.requireUuid(repoId, "repoId");
+        presetId = ModelUuids.requireUuid(presetId, "presetId");
+        repoId = ModelUuids.requireUuid(repoId, "repoId");
         name = FilterPresetRules.normalizeName(name);
         authorEmails = FilterPresetRules.normalizeAuthorEmails(authorEmails);
         Objects.requireNonNull(rangeType, "rangeType");

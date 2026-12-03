@@ -429,8 +429,7 @@ public final class WorkspaceView extends BorderPane {
         savePresetOpen = true;
         try {
             String repoId = currentSession.record().repoId();
-            historyView.discardPendingKeyword();
-            FilterSnapshot snapshot = filterState.snapshot();
+            FilterSnapshot snapshot = historyView.snapshotForPreset();
             SavePresetDialog.show(getScene().getWindow(), filterPresetService, repoId,
                             snapshot, currentSession.authors())
                     .ifPresent(result -> {
@@ -488,20 +487,15 @@ public final class WorkspaceView extends BorderPane {
             return;
         }
 
-        boolean deletingActive = historyView.activePreset() != null
-                && historyView.activePreset().presetId().equals(preset.presetId());
         FilterPresetService.DeleteResult deleted = filterPresetService.delete(repoId, preset.presetId());
         if (!deleted.removed()) {
             MessageDialog.inform(owner, "无法删除筛选方案",
                     "未找到该筛选方案（可能已被移除），请按 F5 刷新后重试。");
             return;
         }
-        if (deletingActive) {
-            historyView.resetFilters();
-        }
         String defaultId = filterPresetService.defaultPresetFor(repoId)
                 .map(FilterPreset::presetId).orElse(null);
-        historyView.setPresets(filterPresetService.forRepository(repoId), defaultId);
+        historyView.afterPresetDeleted(preset.presetId(), filterPresetService.forRepository(repoId), defaultId);
         showStatusHint("已删除筛选方案“" + preset.name() + "”");
     }
 

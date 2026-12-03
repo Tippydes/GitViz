@@ -5,11 +5,14 @@ import edu.pbl.gitviz.model.FilterPreset;
 import edu.pbl.gitviz.model.FilterPresetRules;
 import edu.pbl.gitviz.model.RangeType;
 import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.persistence.DataDirectory;
 import edu.pbl.gitviz.persistence.FilterPresetStore;
 import edu.pbl.gitviz.persistence.RepositoryStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -233,11 +236,52 @@ class FilterPresetServiceTest {
 
             FilterPresetService service = FilterPresetService.open(persistence, registry);
             assertTrue(service.forRepository(orphanRepoId).isEmpty(), "孤儿方案不显示");
+            assertTrue(service.findById(orphanRepoId, orphan.presetId()).isEmpty());
+            assertTrue(service.findByName(orphanRepoId, orphan.name()).isEmpty());
         }
 
         try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK)) {
             FilterPresetStore reloaded = FilterPresetStore.load(persistence.runtime());
             assertEquals(List.of(orphan), reloaded.presets(), "孤儿方案不删除");
+        }
+    }
+
+    @Test
+    void doesNotWriteDefaultPresetIdToRepositoriesWhenPresetsFileIsHigherVersion() throws Exception {
+        Path dataRoot = temp.resolve("data-mixed-ro");
+        Files.createDirectories(dataRoot);
+        Files.writeString(new DataDirectory(dataRoot).filterPresetsFile(), """
+                {
+                  "schemaVersion": 99,
+                  "presets": []
+                }
+                """, StandardCharsets.UTF_8);
+
+        String repoId;
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK);
+             RepositoryRegistry registry = RepositoryRegistry.open(persistence)) {
+            RepositoryRecord repo = registerRepo(registry, temp.resolve("仓库"));
+            repoId = repo.repoId();
+            FilterPresetService service = FilterPresetService.open(persistence, registry);
+
+            assertFalse(service.canPersist());
+            assertFalse(service.canPersistDefault());
+
+            FilterPresetService.SaveResult result = service.save(new FilterPresetService.SaveRequest(
+                    repoId, "高版本不可写",
+                    new FilterSnapshot(List.of(), RangeType.LAST_7_DAYS, null, null, null, false),
+                    false, true));
+
+            assertFalse(result.persisted());
+            assertFalse(result.isDefault());
+            assertNull(registry.findById(repoId).orElseThrow().defaultPresetId());
+            assertTrue(persistence.awaitWrites(TIMEOUT));
+        }
+
+        try (PersistenceService persistence = PersistenceService.open(dataRoot, CLOCK)) {
+            RepositoryStore reloaded = RepositoryStore.load(persistence.runtime());
+            assertNull(reloaded.findById(repoId).orElseThrow().defaultPresetId(),
+                    "filter_presets.json 不可写时不能把悬空 defaultPresetId 写入 repositories.json");
         }
     }
 

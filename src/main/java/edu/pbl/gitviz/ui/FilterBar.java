@@ -159,16 +159,7 @@ public final class FilterBar extends VBox {
     /** 刷新筛选方案下拉列表与默认方案 ★ 标记；若当前激活方案仍在列表中则保持选中状态。 */
     public void setPresets(List<FilterPreset> presets, String defaultPresetId) {
         Objects.requireNonNull(presets, "presets");
-        syncingPresets = true;
-        try {
-            presetState.syncPresets(presets, defaultPresetId);
-            presetBox.getItems().setAll(presets);
-            presetBox.setValue(presetState.activePreset());
-            presetBox.setDisable(presets.isEmpty());
-        } finally {
-            syncingPresets = false;
-        }
-        refreshPresetButtonCellText();
+        updatePresetDropdown(presets, defaultPresetId, null);
     }
 
     /** 程序化应用一个方案（如打开仓库时自动应用默认方案 T03）：写入状态但不标记"（已修改）"。 */
@@ -179,13 +170,23 @@ public final class FilterBar extends VBox {
     /** P10 保存或覆盖成功后，直接选中新方案并清除"（已修改）"标记（T17）。 */
     public void selectSavedPreset(FilterPreset preset, List<FilterPreset> allPresets, String defaultPresetId) {
         Objects.requireNonNull(preset, "preset");
+        Objects.requireNonNull(allPresets, "allPresets");
+        updatePresetDropdown(allPresets, defaultPresetId, preset);
+    }
+
+    private void updatePresetDropdown(List<FilterPreset> presets, String defaultPresetId,
+                                      FilterPreset explicitSelection) {
         syncingPresets = true;
         try {
-            presetState.selectPreset(preset);
-            presetState.setDefaultPresetId(defaultPresetId);
-            presetBox.getItems().setAll(allPresets);
-            presetBox.setValue(preset);
-            presetBox.setDisable(allPresets.isEmpty());
+            if (explicitSelection != null) {
+                presetState.selectPreset(explicitSelection);
+                presetState.setDefaultPresetId(defaultPresetId);
+            } else {
+                presetState.syncPresets(presets, defaultPresetId);
+            }
+            presetBox.getItems().setAll(presets);
+            presetBox.setValue(presetState.activePreset());
+            presetBox.setDisable(presets.isEmpty());
         } finally {
             syncingPresets = false;
         }
