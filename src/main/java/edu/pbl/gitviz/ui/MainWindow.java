@@ -114,6 +114,8 @@ public final class MainWindow {
         Scene scene = new Scene(root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         Appearance.update(context.settings().theme(), context.settings().uiFontSize());
         Appearance.apply(root);
+        // 差异区初始值来自设置（§2.2.4 ⑤）：启动时注入一次，之后随设置保存更新
+        workspaceView.applyDiffSettings(context.settings());
         context.settingsProperty().addListener((observable, previous, current) ->
                 onSettingsChanged(previous, current));
         // 键盘过滤器挂在 Scene 而不是 root：场景级快捷键（Ctrl+1、Esc、Alt+↑/↓）由 Scene 处理，
@@ -533,7 +535,8 @@ public final class MainWindow {
         if (inFlight != null) {
             return;
         }
-        SettingsDialog.show(stage, context.settings(), section, context.backgroundExecutor())
+        SettingsDialog.show(stage, context.settings(), section,
+                        context.registry(), context.persistence(), context.backgroundExecutor())
                 .ifPresent(context::applySettings);
     }
 
@@ -544,6 +547,7 @@ public final class MainWindow {
     private void onSettingsChanged(AppSettings previous, AppSettings current) {
         Appearance.update(current.theme(), current.uiFontSize());
         Appearance.apply(root);
+        workspaceView.applyDiffSettings(current);
         welcomeView.refreshRecent();
         if (session != null) {
             workspaceView.setRecent(context.registry().recentRepositories(current.maxRecentRepos()),
@@ -652,14 +656,7 @@ public final class MainWindow {
 
     /** P1 底部数据目录或恢复提示：在文件管理器中打开。启动外部进程不放在 JavaFX 应用线程上。 */
     void openDataDirectory() {
-        Path directory = context.persistence().dataDirectory();
-        context.runInBackground(new Task<Void>() {
-            @Override
-            protected Void call() {
-                FileManager.open(directory);
-                return null;
-            }
-        });
+        FileManager.openInBackground(context.backgroundExecutor(), context.persistence().dataDirectory());
     }
 
     /**

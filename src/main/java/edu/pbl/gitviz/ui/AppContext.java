@@ -55,6 +55,8 @@ public final class AppContext {
         this.diffService = new DiffService(() -> this.gitService);
 
         AppSettings initial = settingsService.settings();
+        // 缓存开关在构造时就生效：否则启动后第一次打开仓库仍会读写缓存（#19、§3.4.2 cacheEnabled）
+        registry.setCacheEnabled(initial.cacheEnabled());
         this.settings = new SimpleObjectProperty<>(initial);
         this.timeDisplay = new SimpleObjectProperty<>(TimeDisplay.of(initial, ZoneId.systemDefault()));
 
@@ -121,6 +123,8 @@ public final class AppContext {
             this.gitService = newGitService(saved);
             this.repositoryLoader = registry.newLoader(gitService);
         }
+        // 关闭缓存后，之后发起的打开流程既不读也不写缓存；已有文件保留（§3.4.2、#19）
+        registry.setCacheEnabled(saved.cacheEnabled());
         timeDisplay.set(TimeDisplay.of(saved, ZoneId.systemDefault()));
         settings.set(saved);
     }

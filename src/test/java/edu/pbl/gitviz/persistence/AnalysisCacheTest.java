@@ -382,6 +382,51 @@ class AnalysisCacheTest {
     }
 
     @Test
+    void clearingAllCachesDeletesEveryRepositoryAndReportsTheFreedSpace() {
+        cache.write(request(twoCommits()), () -> false);
+        String otherRepoId = UUID.randomUUID().toString();
+        cache.write(new AnalysisCache.BuildRequest(otherRepoId, "refs/heads/main", HEAD, "2.45.1",
+                twoCommits()), () -> false);
+
+        AnalysisCache.Usage before = cache.usage();
+        assertEquals(2, before.repos(), "两个仓库各有一个缓存目录");
+        assertTrue(before.bytes() > 0, "写过的缓存要占空间");
+
+        AnalysisCache.ClearResult result = cache.clearAll();
+
+        assertFalse(result.skipped(), "写线程可用时要真的执行");
+        assertEquals(2, result.repos());
+        assertTrue(result.bytes() > 0, "要报告释放的空间，设置页才能告诉用户清掉了多少");
+        assertFalse(Files.exists(data.cacheDirectory(repoId)));
+        assertFalse(Files.exists(data.cacheDirectory(otherRepoId)));
+        assertEquals(0, cache.usage().repos());
+        assertEquals(AnalysisCache.Lookup.Kind.MISSING, cache.inspect(repoId, HEAD).kind(),
+                "清除之后下一次打开只能全量构建");
+    }
+
+    @Test
+    void aCacheWhoseMetaIsGoneIsNeverAHitEvenIfTheCsvFilesRemain() throws IOException {
+        cache.write(request(twoCommits()), () -> false);
+
+        // 模拟"清除全部缓存"删到一半：meta.json 已经删掉，两个 CSV 还在
+        Files.delete(data.cacheDirectory(repoId).resolve(AnalysisCache.META_FILE));
+
+        assertEquals(AnalysisCache.Lookup.Kind.MISSING, cache.inspect(repoId, HEAD).kind(),
+                "meta.json 是缓存完整的标记：它不在就只能全量重建，不会读到半份缓存");
+    }
+
+    @Test
+    void aReadOnlyRuntimeCannotClearAnything() {
+        cache.write(request(twoCommits()), () -> false);
+        AnalysisCache readOnly = new AnalysisCache(data, CLOCK, null);
+
+        AnalysisCache.ClearResult result = readOnly.clearAll();
+
+        assertTrue(result.skipped(), "只读模式不执行删除，界面要据此说明未能清除");
+        assertTrue(Files.isRegularFile(data.cacheDirectory(repoId).resolve(AnalysisCache.META_FILE)));
+    }
+
+    @Test
     void aDisabledCacheIsNeitherReadNorWritten() {
         cache.setEnabled(false);
 

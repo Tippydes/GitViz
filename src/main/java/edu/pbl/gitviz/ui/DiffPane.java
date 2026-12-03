@@ -75,6 +75,8 @@ final class DiffPane extends VBox {
     private int largeDiffThreshold = DiffFold.DEFAULT_THRESHOLD_LINES;
     /** 差异字号；未注入时为 {@link #DIFF_FONT_SIZE_UNSET}，此时沿用 CSS 的 em 缩放（§3.4.2）。 */
     private int diffFontSize = DIFF_FONT_SIZE_UNSET;
+    /** 界面字号；差异字号以它为基准换算成实际像素（#19、§2.2.7 ③）。 */
+    private int uiFontSize = AppSettings.DEFAULT_FONT_SIZE;
     /** 正在把控件同步回默认值时，忽略控件监听器，避免误触发重新读取。 */
     private boolean syncingDiffOptions;
     /** 是否正在浏览某次提交的差异；浏览期间注入默认选项不立即改动当前选项（见 {@link #setDefaultOptions}）。 */
@@ -105,7 +107,7 @@ final class DiffPane extends VBox {
         configureBanner(mergeDiffBanner, mergeDiffBannerLabel);
         configureBanner(encodingBanner, encodingBannerLabel);
 
-        diffListView.setCellFactory(list -> new DiffLineCell(UiSupport::tooltip, () -> diffFontSize));
+        diffListView.setCellFactory(list -> new DiffLineCell(UiSupport::tooltip, this::effectiveFontSize));
         diffListView.getStyleClass().add("diff-lines-list");
 
         diffStatusBox.setAlignment(Pos.CENTER);
@@ -246,6 +248,9 @@ final class DiffPane extends VBox {
     /**
      * #19 注入入口：差异字号，取值 10～24（§3.4.2，见 {@link AppSettings}）。
      *
+     * <p>这是"界面字号为默认值（14）时的字号"，实际像素由 {@link #effectiveFontSize()} 按界面字号换算，
+     * 因此界面字号放大时差异区一起放大，两个设置都有效（§2.2.7 ③）。
+     *
      * <p>字号由 {@link DiffLineCell} 写到行标签的内联样式上（{@code gitviz.css} 的子节点字号规则会盖住
      * 列表继承的字号）。未调用本方法时不写内联样式，差异行跟随 CSS 的 {@code em} 规则随界面字号缩放。
      */
@@ -258,6 +263,29 @@ final class DiffPane extends VBox {
             diffFontSize = size;
             diffListView.refresh();
         }
+    }
+
+    /** #19 注入入口：界面字号，12～20。差异字号以它为基准换算成实际像素（§2.2.7 ③）。 */
+    void setUiFontSize(int size) {
+        if (size < AppSettings.MIN_FONT_SIZE || size > AppSettings.MAX_FONT_SIZE) {
+            throw new IllegalArgumentException("界面字号必须在 " + AppSettings.MIN_FONT_SIZE + "～"
+                    + AppSettings.MAX_FONT_SIZE + " 之间: " + size);
+        }
+        if (uiFontSize != size) {
+            uiFontSize = size;
+            diffListView.refresh();
+        }
+    }
+
+    /**
+     * 差异行实际渲染的字号：{@link #DIFF_FONT_SIZE_UNSET} 表示还没注入设置，交回 CSS 的 em 规则；
+     * 否则按界面字号等比换算（默认 13 / 14 时正好是 13，与 CSS 的 0.929em 一致）。
+     */
+    private int effectiveFontSize() {
+        if (diffFontSize == DIFF_FONT_SIZE_UNSET) {
+            return DIFF_FONT_SIZE_UNSET;
+        }
+        return AppSettings.effectiveDiffFontSize(diffFontSize, uiFontSize);
     }
 
     private HBox createDiffOptionsBar() {
