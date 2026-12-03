@@ -526,8 +526,9 @@ public final class RepositoryStore {
             records.set(index, record);
         }
         byRepoId.put(record.repoId(), record);
-        removePathIndex(previous);
-        indexPath(record);
+        removeRecordIndex(previous);
+        indexRecord(record);
+        syncRealAliases(previous, record);
     }
 
     /**
