@@ -209,4 +209,26 @@ class FilterStateTest {
         assertEquals("a@example.com", summaries.get(1).email());
     }
 
+    @Test
+    void snapshotCapturesCustomDatesAndRejectsMissingEndInValidation() {
+        FilterState state = new FilterState();
+        state.dateRangeProperty().set(DateRange.LAST_30_DAYS);
+        state.authorEmails().add("Zhang@Example.com");
+        state.keywordProperty().set("  fix  ");
+        state.includeMergesProperty().set(true);
+
+        FilterSnapshot relative = state.snapshot();
+        assertNull(relative.validationProblem());
+        assertNull(relative.dateFrom());
+        assertNull(relative.dateTo());
+        assertEquals("fix", relative.keyword());
+
+        state.dateRangeProperty().set(DateRange.CUSTOM);
+        state.startDateProperty().set(LocalDate.parse("2026-10-01"));
+        FilterSnapshot missingEnd = state.snapshot();
+        assertTrue(missingEnd.validationProblem().contains("起始和结束日期"));
+
+        state.endDateProperty().set(LocalDate.parse("2026-10-15"));
+        assertNull(state.snapshot().validationProblem());
+    }
 }

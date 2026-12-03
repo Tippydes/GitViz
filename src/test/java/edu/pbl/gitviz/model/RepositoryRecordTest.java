@@ -223,6 +223,22 @@ class RepositoryRecordTest {
                 ActiveTab.HISTORY, null);
     }
 
+    @Test
+    void settingAndClearingDefaultPresetIdValidatesUuidAndPreservesOtherFields() {
+        RepositoryRecord record = record("我的仓库", false);
+        String presetId = UUID.randomUUID().toString();
+
+        RepositoryRecord withDefault = record.withDefaultPresetId(presetId);
+        assertEquals(presetId, withDefault.defaultPresetId());
+        assertEquals(record.repoId(), withDefault.repoId());
+        assertEquals(record.displayName(), withDefault.displayName());
+
+        RepositoryRecord cleared = withDefault.withDefaultPresetId(null);
+        assertNull(cleared.defaultPresetId());
+
+        assertThrows(IllegalArgumentException.class, () -> record.withDefaultPresetId("not-a-uuid"));
+    }
+
     private static RepositoryRecord record(String name, boolean pinned) {
         return new RepositoryRecord(REPO_ID, syntheticPath(name), name, ROOT_HASH, FIRST, LAST,
                 3, 58, pinned, false, ActiveTab.HISTORY, null);

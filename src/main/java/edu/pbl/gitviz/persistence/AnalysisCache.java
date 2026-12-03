@@ -33,6 +33,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -197,6 +198,29 @@ public final class AnalysisCache {
         }
     }
 
+    /**
+     * 缓存占用（#19）：仓库目录数与总字节数。
+     *
+     * @param repos 缓存目录个数
+     * @param bytes 这些目录下所有普通文件的大小之和
+     */
+    public record Usage(int repos, long bytes) {
+    }
+
+    /**
+     * 清除全部缓存的结果（#19）。
+     *
+     * @param repos   删除的仓库目录数
+     * @param bytes   这些目录原本占用的字节数
+     * @param skipped 没有执行：只读模式、写线程已关闭，或程序正在退出
+     */
+    public record ClearResult(int repos, long bytes, boolean skipped) {
+
+        static ClearResult notRun() {
+            return new ClearResult(0, 0, true);
+        }
+    }
+
     private final DataDirectory data;
     private final Clock clock;
     /** 只读模式下为 null：缓存可以读，但不能写、不能删（§3.7 表 18）。 */
@@ -331,6 +355,102 @@ public final class AnalysisCache {
     public boolean delete(String repoId) {
         Path dir = directory(repoId);
         return runQueued(() -> deleteRecursively(dir), false);
+    }
+
+    /**
+     * 清除全部缓存（#19、§3.6⑤）：逐个缓存目录先删 {@code meta.json}，再删两个 CSV。
+     *
+     * <p>顺序是刻意的：{@code meta.json} 是"缓存完整"的标记，先删掉它，剩下没删完的 CSV 也不会被
+     * 当成命中，下次打开只会得到"缓存不完整、全量重建"（§3.7 表 18）。中途失败或被中断都不会留下
+     * 一个看起来完整的坏缓存。
+     *
+     * <p>与写 CSV 排在同一条写线程队列上，不会与正在进行的写入互相踩到半个目录。
+     * 只读模式或写线程已关闭时不执行任何删除，结果的 {@code skipped} 为 true。
+     *
+     * @return 删除的仓库目录数与释放的字节数
+     */
+    public ClearResult clearAll() {
+        return runQueued(this::clearAllNow, ClearResult.notRun());
+    }
+
+    /** 在写线程上清空缓存；只在写线程执行。 */
+    private ClearResult clearAllNow() {
+        int[] repos = {0};
+        long[] bytes = {0L};
+        forEachCacheDir(dir -> {
+            long before = sizeOf(dir);
+            deleteInClearOrder(dir);
+            AtomicFileWriter.deleteQuietly(dir);
+            long remaining = Files.exists(dir) ? sizeOf(dir) : 0L;
+            bytes[0] += Math.max(0L, before - remaining);
+            if (!Files.exists(dir)) {
+                repos[0]++;
+            }
+        });
+        return new ClearResult(repos[0], bytes[0], false);
+    }
+
+    /**
+     * 按 §3.6⑤ 的顺序删除一份缓存的三个文件：先 {@code meta.json}，再两个 CSV，最后清掉残留的 {@code .tmp}。
+     *
+     * <p>单个文件删不掉（被杀毒软件短暂占用等）不算失败：继续往下删，缓存不完整时下次打开会全量重建。
+     */
+    private static void deleteInClearOrder(Path dir) {
+        AtomicFileWriter.deleteQuietly(dir.resolve(META_FILE));
+        AtomicFileWriter.deleteQuietly(dir.resolve(COMMITS_FILE));
+        AtomicFileWriter.deleteQuietly(dir.resolve(CHANGES_FILE));
+        deleteLeftovers(dir.resolve(META_FILE), dir.resolve(COMMITS_FILE), dir.resolve(CHANGES_FILE));
+    }
+
+    /**
+     * 当前缓存占用（#19）：仓库目录数与总字节数，供设置页显示"当前缓存占用"。
+     *
+     * <p>只读操作，不排写线程队列：与一次写入并发时可能数到近似值，而这里只需要一个量级。
+     * 遍历的是文件系统，调用方应在后台线程执行。
+     */
+    public Usage usage() {
+        int[] repos = {0};
+        long[] bytes = {0L};
+        forEachCacheDir(dir -> {
+            repos[0]++;
+            bytes[0] += sizeOf(dir);
+        });
+        return new Usage(repos[0], bytes[0]);
+    }
+
+    /**
+     * 遍历 {@code cache/} 下的每个仓库子目录（与启动清理一致：散落文件不动，免得误删用户文件）。
+     * 列目录失败时返回已处理部分，保证清除或占用统计不会阻断界面。
+     */
+    private void forEachCacheDir(Consumer<Path> action) {
+        Path cache = data.cacheDirectory();
+        if (!Files.isDirectory(cache)) {
+            return;
+        }
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(cache)) {
+            for (Path entry : entries) {
+                if (Files.isDirectory(entry)) {
+                    action.accept(entry);
+                }
+            }
+        } catch (IOException ignored) {
+            // 列目录或数到一半失败：已处理部分照常返回，其余留待下次
+        }
+    }
+
+    /** 目录下所有普通文件的大小之和；读不到的单个文件按 0 计。 */
+    private static long sizeOf(Path directory) {
+        try (var paths = Files.walk(directory)) {
+            return paths.filter(Files::isRegularFile).mapToLong(file -> {
+                try {
+                    return Files.size(file);
+                } catch (IOException e) {
+                    return 0L;
+                }
+            }).sum();
+        } catch (IOException e) {
+            return 0L;
+        }
     }
 
     /**

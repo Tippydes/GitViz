@@ -87,6 +87,34 @@ public final class RepositoryRegistry implements AutoCloseable {
         return persistence.dataDirectory();
     }
 
+    /**
+     * 分析缓存总开关（#19、§3.4.2 {@code cacheEnabled}）：关闭后打开仓库既不读也不写缓存，
+     * 已有缓存文件保留。只影响之后发起的打开流程；已加载到内存的会话不受影响。
+     *
+     * <p>{@link edu.pbl.gitviz.persistence.AnalysisCache#setEnabled} 只改一个 volatile 字段，不碰磁盘，
+     * 因此可以在 JavaFX 应用线程调用。
+     */
+    public void setCacheEnabled(boolean enabled) {
+        cache.setEnabled(enabled);
+    }
+
+    /**
+     * 统计缓存占用（#19、§2.2.7 ④）：要遍历 {@code cache/} 下的文件，<b>只能在后台线程调用</b>。
+     */
+    public CacheUsage cacheUsage() {
+        AnalysisCache.Usage usage = cache.usage();
+        return new CacheUsage(usage.repos(), usage.bytes());
+    }
+
+    /**
+     * 清除全部缓存（#19、§3.6⑤）：逐个仓库先删 {@code meta.json} 再删 CSV，阻塞到写线程删完，
+     * <b>只能在后台线程调用</b>。只读模式下不执行任何删除，返回的 {@link CacheClearResult#skipped()} 为 true。
+     */
+    public CacheClearResult clearAllCaches() {
+        AnalysisCache.ClearResult result = cache.clearAll();
+        return new CacheClearResult(result.repos(), result.bytes(), result.skipped());
+    }
+
     /** 组装"打开仓库"流程；只有服务层同时知道存储、缓存与 git，界面层不必接触持久化层。 */
     public RepositoryLoader newLoader(GitService git) {
         return new RepositoryLoader(git, store, cache);
@@ -257,6 +285,41 @@ public final class RepositoryRegistry implements AutoCloseable {
             return existing;
         }
         return Optional.of(save(current.withLastActiveTab(tab)));
+    }
+
+    /**
+     * 设置或清除仓库的默认筛选方案并立即写盘（§3.6 ④、§3.7）。
+     * 只有 {@code defaultPresetId} 真正变化时才写盘。
+     */
+    public Optional<RepositoryRecord> setDefaultPreset(String repoId, String presetId) {
+        Objects.requireNonNull(repoId, "repoId");
+        Optional<RepositoryRecord> existing = store.findById(repoId);
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+        RepositoryRecord current = existing.get();
+        if (Objects.equals(current.defaultPresetId(), presetId)) {
+            return existing;
+        }
+        return Optional.of(save(current.withDefaultPresetId(presetId)));
+    }
+
+    /**
+     * 启动校验发现 {@code defaultPresetId} 找不到或属于其他仓库时，仅在内存中修复为 null，
+     * 等下次保存 repositories.json 时一并写回（§3.3.3 第 3 步）。
+     */
+    void repairDefaultPresetInMemory(String repoId) {
+        Objects.requireNonNull(repoId, "repoId");
+        store.findById(repoId).ifPresent(record -> {
+            if (record.defaultPresetId() != null) {
+                store.replaceInMemory(record.withDefaultPresetId(null));
+            }
+        });
+    }
+
+    /** 当前运行是否允许把 repositories.json 写回磁盘。 */
+    public boolean canPersist() {
+        return store.canPersist();
     }
 
     /**

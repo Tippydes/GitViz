@@ -1,10 +1,12 @@
 package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.FilterPreset;
 import edu.pbl.gitviz.service.CommitFilter;
 import edu.pbl.gitviz.service.DateRange;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterCriteria;
+import edu.pbl.gitviz.service.FilterSnapshot;
 import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.model.WindowState;
@@ -112,6 +114,9 @@ public final class HistoryView extends VBox {
                        DiffService diffService, Executor backgroundExecutor,
                        BiConsumer<CommitRecord, List<String>> onOpenDetail,
                        Consumer<CommitRecord> onEditBookmark,
+                       Runnable onSavePreset,
+                       Consumer<FilterPreset> onApplyPreset,
+                       Consumer<FilterPreset> onDeletePreset,
                        Consumer<String> statusHint) {
         this.timeDisplay = Objects.requireNonNull(timeDisplay, "timeDisplay");
         this.filterState = Objects.requireNonNull(filterState, "filterState");
@@ -119,7 +124,8 @@ public final class HistoryView extends VBox {
         this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.filterResult = new ReadOnlyObjectWrapper<>(
                 new FilterResult(DateRange.ALL, FilterCriteria.all(), this.timeDisplay.getValue(), List.of()));
-        this.filterBar = new FilterBar(filterState, LocalDate::now);
+        this.filterBar = new FilterBar(filterState, LocalDate::now,
+                onSavePreset, onApplyPreset, onDeletePreset);
         this.criteria = filterState.criteriaBinding(LocalDate::now);
         this.timelineView = new TimelineView(timeDisplay, this::selectCommit, this::openDetail,
                 onEditBookmark, filterState::onlyAuthor);
@@ -235,12 +241,18 @@ public final class HistoryView extends VBox {
     }
 
     /**
-     * 显示一个打开（或刷新后）的仓库：记下全部提交，再按当前条件筛一次。
+     * 显示一个打开（或刷新后）的仓库：记下全部提交，再按当前条件（或默认方案）筛一次。
      *
-     * @param resetFilters true 表示这是一次新的打开：条件回到"全部"，并丢掉挂起的关键词输入；
-     *                     false 表示 F5 刷新，条件保留（T22），但相对范围按今天重算
+     * @param resetFilters         true 表示这是一次新的打开：若存在 {@code initialDefaultPreset} 则自动应用，
+     *                             否则条件回到"全部"并丢掉挂起的关键词输入；
+     *                             false 表示 F5 刷新，条件与当前方案状态保留（T22），仅按今天重算相对范围
+     * @param presets              当前仓库的筛选方案列表
+     * @param defaultPresetId      当前仓库的默认方案 ID，无时为 null
+     * @param initialDefaultPreset 新打开且非空仓库时要自动应用的默认方案，没有时为 null
      */
-    public void setSession(RepositorySession session, boolean resetFilters) {
+    public void setSession(RepositorySession session, boolean resetFilters,
+                           List<FilterPreset> presets, String defaultPresetId,
+                           FilterPreset initialDefaultPreset) {
         hasSavedScroll = false;
         savedScrollPosition = 0;
         selection.clear();
@@ -251,10 +263,15 @@ public final class HistoryView extends VBox {
             allCommits = session.commits();
             emptyRepository = !session.hasCommits();
             filterBar.setAuthors(session.authors());
+            filterBar.setPresets(presets, defaultPresetId);
             if (resetFilters) {
                 // 顺序要紧：先丢掉挂起的输入与旧条件，再换成新仓库的提交，避免在旧数据上反复重筛
-                filterBar.discardPendingKeyword();
-                filterState.reset();
+                if (initialDefaultPreset != null) {
+                    filterBar.discardPendingKeyword();
+                    filterBar.applyPreset(initialDefaultPreset);
+                } else {
+                    filterBar.resetFilters();
+                }
             }
             // 会话换了就让条件重新求值：跨过午夜再按 F5 时，"今天"已经变了。放在保护块内，
             // 免得监听器先筛一遍、下面再筛一遍（#35）
@@ -268,6 +285,25 @@ public final class HistoryView extends VBox {
             // TableView 换 items 不会复位滚动条：新打开的仓库要从第一条看起
             table.scrollTo(0);
         }
+    }
+
+    /** P10 保存前准备条件快照（T16）：先丢弃尚未满 300 ms 防抖的关键词输入，防止弹窗期间写回。 */
+    public FilterSnapshot snapshotForPreset() {
+        filterBar.discardPendingKeyword();
+        return filterState.snapshot();
+    }
+
+    /** P10 保存后选中新方案并清除"（已修改）"（T17）。 */
+    public void selectSavedPreset(FilterPreset preset, List<FilterPreset> allPresets, String defaultPresetId) {
+        filterBar.selectSavedPreset(preset, allPresets, defaultPresetId);
+    }
+
+    /** 下拉框删除方案后同步列表；若删的是当前激活方案则重置筛选为"全部"。 */
+    public void afterPresetDeleted(String deletedPresetId, List<FilterPreset> latestPresets, String defaultPresetId) {
+        if (filterBar.activePreset() != null && filterBar.activePreset().presetId().equals(deletedPresetId)) {
+            filterBar.resetFilters();
+        }
+        filterBar.setPresets(latestPresets, defaultPresetId);
     }
 
     /** P3 列表与摘要的分隔比例（左右布局）；窄窗口的上下布局不影响这个值。 */
@@ -296,6 +332,8 @@ public final class HistoryView extends VBox {
         emptyRepository = false;
         selection.clear();
         summaryView.clear();
+        filterBar.clearPresetSelection();
+        filterBar.setPresets(List.of(), null);
         filterBar.setAuthors(List.of());
         timelineView.clear();
         applyFilter();

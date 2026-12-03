@@ -36,7 +36,7 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
     public static final int MAX_DISPLAY_NAME_LENGTH = 50;
 
     public RepositoryRecord {
-        repoId = requireUuid(repoId);
+        repoId = ModelUuids.requireUuid(repoId, "repoId");
         Objects.requireNonNull(path, "path");
         if (path.isEmpty() || path.length() > MAX_PATH_LENGTH) {
             throw new IllegalArgumentException("path 长度必须在 1～" + MAX_PATH_LENGTH + " 之间");
@@ -113,6 +113,15 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
     public RepositoryRecord withPinned(boolean pinned) {
         return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
                 openCount, lastCommitCount, pinned, archived, lastActiveTab, defaultPresetId);
+    }
+
+    /** 设置或清除默认筛选方案（§3.4.3、§3.6 ④、§3.7）。 */
+    public RepositoryRecord withDefaultPresetId(String newDefaultPresetId) {
+        if (newDefaultPresetId != null) {
+            ModelUuids.requireUuid(newDefaultPresetId, "defaultPresetId");
+        }
+        return new RepositoryRecord(repoId, path, displayName, rootCommitHash, firstOpenedAt, lastOpenedAt,
+                openCount, lastCommitCount, pinned, archived, lastActiveTab, newDefaultPresetId);
     }
 
     /** 记录上次停留的子页（§3.4.3、#12）。 */
@@ -250,19 +259,5 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
 
     private static String truncate(String text) {
         return text.length() <= MAX_DISPLAY_NAME_LENGTH ? text : text.substring(0, MAX_DISPLAY_NAME_LENGTH);
-    }
-
-    private static String requireUuid(String value) {
-        Objects.requireNonNull(value, "repoId");
-        UUID parsed;
-        try {
-            parsed = UUID.fromString(value);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("repoId 不是有效的 UUID: " + value, e);
-        }
-        if (!parsed.toString().equals(value)) {
-            throw new IllegalArgumentException("repoId 必须是小写、带连字符的 36 位形式: " + value);
-        }
-        return value;
     }
 }

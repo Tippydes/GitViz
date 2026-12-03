@@ -161,6 +161,52 @@ public record AppSettings(
     }
 
     /**
+     * 校验差异字号输入（§2.2.7 ③、§3.4.2 表 9）。
+     *
+     * @return 不合法时的中文原因；合法时为 null
+     */
+    public static String diffFontSizeProblem(String text) {
+        return intProblem(text, MIN_DIFF_FONT_SIZE, MAX_DIFF_FONT_SIZE, "差异字号");
+    }
+
+    /**
+     * 校验默认上下文行数输入（§2.2.7 ③）。
+     *
+     * @return 不合法时的中文原因；合法时为 null
+     */
+    public static String diffContextLinesProblem(String text) {
+        return intProblem(text, MIN_DIFF_CONTEXT_LINES, MAX_DIFF_CONTEXT_LINES, "上下文行数");
+    }
+
+    /**
+     * 校验大差异折叠阈值输入（§2.2.7 ③）。
+     *
+     * @return 不合法时的中文原因；合法时为 null
+     */
+    public static String largeDiffThresholdProblem(String text) {
+        return intProblem(text, MIN_LARGE_DIFF, MAX_LARGE_DIFF, "大差异折叠阈值");
+    }
+
+    /** P5 差异选项的初始值：默认忽略空白与上下文行数（§2.2.4 ⑤）。 */
+    public DiffOptions diffOptions() {
+        return new DiffOptions(ignoreWhitespace, diffContextLines);
+    }
+
+    /**
+     * 字号换算的纯函数：{@code diffFontSize} 是"界面字号为默认值（14）时的字号"，实际显示时按
+     * 界面字号等比换算，两个设置因此都有效（#19、§2.2.7 ③）。放在模型层便于单测。
+     *
+     * @param diffFontSize 设置中的差异字号，10～24
+     * @param uiFontSize   设置中的界面字号，12～20
+     * @return 实际写入差异行的像素字号；默认 13 / 14 时正好等于 13，与 {@code gitviz.css} 的 0.929em 一致
+     */
+    public static int effectiveDiffFontSize(int diffFontSize, int uiFontSize) {
+        requireRange("diffFontSize", diffFontSize, MIN_DIFF_FONT_SIZE, MAX_DIFF_FONT_SIZE);
+        requireRange("uiFontSize", uiFontSize, MIN_FONT_SIZE, MAX_FONT_SIZE);
+        return (int) Math.round((double) diffFontSize * uiFontSize / DEFAULT_FONT_SIZE);
+    }
+
+    /**
      * 校验 git 可执行文件路径：留空表示从 PATH 查找，非空时检查长度。
      * "是否真的指向可执行文件"要读文件系统，由界面层在保存前检查。
      *
