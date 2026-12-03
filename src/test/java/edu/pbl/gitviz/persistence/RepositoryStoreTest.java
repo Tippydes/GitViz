@@ -625,7 +625,8 @@ class RepositoryStoreTest {
                 OffsetDateTime.now(CLOCK), OffsetDateTime.now(CLOCK), 1, 1, false, false, ActiveTab.HISTORY, null);
     }
 
-    private static List<Path> findCorruptCopies(Path dir) throws IOException {        try (Stream<Path> entries = Files.list(dir)) {
+    private static List<Path> findCorruptCopies(Path dir) throws IOException {
+        try (Stream<Path> entries = Files.list(dir)) {
             return entries
                     .filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().startsWith("repositories.json.corrupt-"))

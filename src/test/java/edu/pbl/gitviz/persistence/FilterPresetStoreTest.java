@@ -306,7 +306,8 @@ class FilterPresetStoreTest {
                 RangeType.LAST_7_DAYS, null, null, null, false, now, now);
     }
 
-    private static List<Path> findCorruptCopies(Path dir) throws IOException {        try (Stream<Path> entries = Files.list(dir)) {
+    private static List<Path> findCorruptCopies(Path dir) throws IOException {
+        try (Stream<Path> entries = Files.list(dir)) {
             return entries
                     .filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().startsWith("filter_presets.json.corrupt-"))
