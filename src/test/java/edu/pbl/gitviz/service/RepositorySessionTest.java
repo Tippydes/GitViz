@@ -22,6 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RepositorySessionTest {
 
+    /** 绝对路径：记录现在会校验 path 为绝对路径，合成样本也不能用相对路径。 */
+    private static final Path REPO = Path.of("").toAbsolutePath().resolve("repo");
+
     @Test
     void authorsAreSummarizedWhenTheSessionIsBuilt() {
         List<CommitRecord> commits = List.of(
@@ -32,9 +35,9 @@ class RepositorySessionTest {
                 commit("c000000000000000000000000000000000000003", "张同学", "zhang@example.com", "初始化",
                         "2026-11-01T09:00:00+08:00"));
 
-        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"),
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO,
                 commits.get(commits.size() - 1).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
-        RepositorySession session = new RepositorySession(Path.of("repo"),
+        RepositorySession session = new RepositorySession(REPO,
                 new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record,
                 CacheStatus.hit(OffsetDateTime.parse("2026-11-30T09:00:00+08:00")));
 
@@ -47,9 +50,9 @@ class RepositorySessionTest {
 
     @Test
     void anEmptyRepositoryHasNoAuthors() {
-        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"), null, 0,
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO, null, 0,
                 OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
-        RepositorySession session = RepositorySession.empty(Path.of("repo"), record);
+        RepositorySession session = RepositorySession.empty(REPO, record);
 
         assertTrue(session.authors().isEmpty());
         assertEquals(0, session.authorCount());
@@ -60,9 +63,9 @@ class RepositorySessionTest {
         List<CommitRecord> commits = List.of(
                 commit("a000000000000000000000000000000000000001", "李同学", "li@example.com", "初始化",
                         "2026-11-01T10:00:00+08:00"));
-        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"),
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO,
                 commits.get(0).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
-        RepositorySession session = new RepositorySession(Path.of("repo"),
+        RepositorySession session = new RepositorySession(REPO,
                 new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of(), record,
                 CacheStatus.hit(OffsetDateTime.parse("2026-11-30T09:00:00+08:00")));
 
@@ -76,9 +79,9 @@ class RepositorySessionTest {
         List<CommitRecord> commits = List.of(
                 commit("a000000000000000000000000000000000000001", "李同学", "li@example.com", "初始化",
                         "2026-11-01T10:00:00+08:00"));
-        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), Path.of("repo"),
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO,
                 commits.get(0).hash(), commits.size(), OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
-        RepositorySession session = new RepositorySession(Path.of("repo"),
+        RepositorySession session = new RepositorySession(REPO,
                 new HeadInfo(commits.get(0).hash(), "refs/heads/main"), commits, List.of("w"), record,
                 CacheStatus.hit(OffsetDateTime.parse("2026-11-30T09:00:00+08:00")));
 

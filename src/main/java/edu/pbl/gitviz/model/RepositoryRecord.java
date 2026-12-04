@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.model;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.Objects;
@@ -12,7 +13,7 @@ import java.util.UUID;
  * 不可变；需要修改时用 {@code with…} / {@link #reopened} 生成新的一条。
  *
  * @param repoId          仓库标识（主键），36 位小写 UUID，创建后不变
- * @param path            仓库根目录，规范化的绝对路径
+ * @param path            仓库根目录，规范化后的绝对路径（打开时已按 §3.4.3 解析为真实路径）
  * @param displayName     显示名称，1～50 字，默认取文件夹名
  * @param rootCommitHash  根提交哈希；空仓库为 null。用于重新定位时判断是否为同一仓库
  * @param firstOpenedAt   首次打开成功的时间，以后不变
@@ -40,6 +41,10 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
         if (path.isEmpty() || path.length() > MAX_PATH_LENGTH) {
             throw new IllegalArgumentException("path 长度必须在 1～" + MAX_PATH_LENGTH + " 之间");
         }
+        String pathProblem = pathProblem(path);
+        if (pathProblem != null) {
+            throw new IllegalArgumentException(pathProblem);
+        }
         Objects.requireNonNull(displayName, "displayName");
         if (displayName.isEmpty() || displayName.length() > MAX_DISPLAY_NAME_LENGTH) {
             throw new IllegalArgumentException("displayName 长度必须在 1～" + MAX_DISPLAY_NAME_LENGTH + " 之间");
@@ -57,6 +62,12 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
         }
         if (lastCommitCount < 0) {
             throw new IllegalArgumentException("lastCommitCount 不能为负: " + lastCommitCount);
+        }
+        // 与加载端 RepositoryStore.decodeRecord 共用同一条规则（§3.4.1 双端一致）：少了它，
+        // 界面写入的记录会被下次启动的加载校验整条跳过
+        String rootProblem = rootCommitProblem(lastCommitCount, rootCommitHash);
+        if (rootProblem != null) {
+            throw new IllegalArgumentException(rootProblem);
         }
         // 文件可能被手工修改或来自旧版本：缺失时按默认值处理（§3.4.3、§3.5 的版本兼容规则）
         lastActiveTab = lastActiveTab == null ? ActiveTab.HISTORY : lastActiveTab;
@@ -177,9 +188,73 @@ public record RepositoryRecord(String repoId, String path, String displayName, S
                 lastOpenedAt, openCount, commitCount, pinned, archived, lastActiveTab, defaultPresetId);
     }
 
-    /** 记录中的路径；文件被手工改坏时可能无法解析，由调用方决定如何处理。 */
+    /**
+     * 记录中的路径。
+     *
+     * <p>构造器已经保证它可以被 {@link Path#of} 解析（{@link #pathProblem(String)} 是界面与加载端
+     * 共用的同一条规则，§3.4.1），因此这里不会再抛 {@link InvalidPathException}，
+     * 调用方不必为了坏数据包一层 try。
+     */
     public Path repoPath() {
         return Path.of(path);
+    }
+
+    /**
+     * 校验 {@code path}：必须是能解析的、绝对且已规范化的路径。
+     *
+     * <p>规则只在这里实现一份，加载端 {@code RepositoryStore.decodeRecord} 直接调用它（§3.4.1 双端一致）：
+     * 两边各写一套，曾出现“界面放行、下次启动整条跳过”的口径打架（#31 复审）。
+     *
+     * <p>“规范化”指不含 {@code .}、{@code ..} 与末尾分隔符（文件系统根除外）；重复的分隔符
+     * （{@code a\\b}）在 {@link Path#of} 构造时已经折叠，末尾分隔符却会被悄悄吃掉，所以这里
+     * 直接看原始字符串。规则只实现一份，两侧口径不会漂移。
+     *
+     * @return 不合格时的中文说明；合格时返回 null
+     */
+    public static String pathProblem(String path) {
+        // null / 空白在这里是纯防御：加载端已由 JsonFieldReader.requireString 拦过，
+        // 构造器也不会拿 null 进来。留着是因为这是公开的共用规则，调用方不保证先做这一步。
+        if (path == null || path.isBlank()) {
+            return "path 不能为空白";
+        }
+        Path parsed;
+        try {
+            parsed = Path.of(path);
+        } catch (InvalidPathException e) {
+            return "path 含无法解析的字符：" + e.getReason();
+        }
+        if (!parsed.isAbsolute()) {
+            return "path 必须是绝对路径：" + path;
+        }
+        // Path.of("C:\\a\\") 会折叠成 "C:\a"，equals(normalize()) 看不出末尾分隔符；
+        // 根路径（C:\、/、\\server\share）本身就以分隔符结尾，必须放行
+        String separator = parsed.getFileSystem().getSeparator();
+        boolean endsWithSeparator = path.endsWith(separator)
+                || ("\\".equals(separator) && path.endsWith("/"));
+        if (parsed.getParent() != null && endsWithSeparator) {
+            return "path 不能以分隔符结尾：" + path;
+        }
+        if (!parsed.equals(parsed.normalize())) {
+            return "path 必须是规范化的路径（不含 . 或 ..）：" + path;
+        }
+        return null;
+    }
+
+    /**
+     * 校验提交数与根提交的搭配：空仓库没有根提交，有提交就必须有根提交。
+     *
+     * <p>加载端与写入端共用（§3.4.1 双端一致）。
+     *
+     * @return 不合格时的中文说明；合格时返回 null
+     */
+    public static String rootCommitProblem(int lastCommitCount, String rootCommitHash) {
+        if (lastCommitCount > 0 && rootCommitHash == null) {
+            return "仓库有提交时 rootCommitHash 不能为空";
+        }
+        if (lastCommitCount == 0 && rootCommitHash != null) {
+            return "空仓库的 rootCommitHash 必须为 null";
+        }
+        return null;
     }
 
     private static String truncate(String text) {

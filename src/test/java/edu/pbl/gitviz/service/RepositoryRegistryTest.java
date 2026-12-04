@@ -187,9 +187,14 @@ class RepositoryRegistryTest {
             assertEquals(rootCommit, relocated.rootCommitHash());
             assertEquals(before.commitCount(), relocated.lastCommitCount(), "提交数跟着根提交一起换");
             assertEquals(record.openCount(), relocated.openCount(), "重新定位不是一次新的打开");
-            // 用 inspect 返回的根目录查：Windows CI 的 %TEMP% 可能是 8.3 短路径，
-            // 与 git 报出的长路径不是同一个字符串
-            assertTrue(registry.findByPath(after.root()).isPresent(), "按新位置应能找到这条记录");
+            // 界面线程的查找只比内存键：参数必须是解析过的真实路径（会话根目录、最近记录里的路径
+            // 都是），这正是界面实际传入的形态；用户手输 8.3 短名那条路由后台预查负责
+            // （RepositoryStoreTest 与 LoadTask 的已知记录预查），不在界面线程解析
+            assertTrue(registry.findByPath(after.root()).isPresent(), "按新位置的真实路径应能找到这条记录");
+            // Windows CI 的 %TEMP% 是 RUNNER~1 短路径：findByPath 只比内存键，必须由后台预查
+            // （findKnownRecord 会解析真实路径）覆盖“短名写法也能命中同一条记录”（#31 AC7）
+            assertTrue(registry.findKnownRecord(moved).isPresent(),
+                    "按移动后的路径做后台预查也要命中这条记录（含 8.3 短名）");
             assertEquals(1, registry.recentRepositories().size());
         }
     }

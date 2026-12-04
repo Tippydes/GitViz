@@ -23,13 +23,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class RepositoryStoreTest {
 
@@ -139,7 +142,7 @@ class RepositoryStoreTest {
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
         Path repo = Files.createDirectories(temp.resolve("MixedCase"));
 
-        store.commit(store.prepareOpen(repo, null, 1));
+        store.commit(store.prepareOpen(repo, "a".repeat(40), 1));
 
         Path upperCase = Path.of(repo.toString().toUpperCase(Locale.ROOT));
         assertTrue(store.findByPath(upperCase).isPresent(), "大小写不同的同一路径应命中同一条记录");
@@ -151,7 +154,7 @@ class RepositoryStoreTest {
         data.createIfMissing();
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
 
-        RepositoryRecord record = store.prepareOpen(temp.resolve("repo"), null, 3);
+        RepositoryRecord record = store.prepareOpen(temp.resolve("repo"), "a".repeat(40), 3);
         store.commit(record);
 
         assertEquals(record, store.findById(record.repoId()).orElseThrow(),
@@ -167,7 +170,7 @@ class RepositoryStoreTest {
         Path oldPath = temp.resolve("旧位置");
         Path newPath = temp.resolve("新位置");
 
-        RepositoryRecord record = store.prepareOpen(oldPath, null, 1);
+        RepositoryRecord record = store.prepareOpen(oldPath, "a".repeat(40), 1);
         store.commit(record);
         store.commit(new RepositoryRecord(record.repoId(), newPath.toString(), record.displayName(),
                 record.rootCommitHash(), record.firstOpenedAt(), record.lastOpenedAt(), record.openCount(),
@@ -213,28 +216,293 @@ class RepositoryStoreTest {
     }
 
     @Test
-    void updatingACorruptedRecordOnlyChangesTheFieldTheUserAskedFor() throws IOException {
+    void aSymbolicLinkAndItsTargetShareOneRecord() throws IOException {
+        // §3.4.3：同一个仓库经链接与真实路径各打开一次，也只能有一条记录（#31）
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
         DataDirectory data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
 
-        // 文件被手工改坏：路径里混进 NUL，Path.of 在两个平台都抛 InvalidPathException。
-        // 这样的记录仍在列表里，用户还能置顶或改名（§3.7：坏记录不能让程序崩掉）
-        RepositoryRecord broken = new RepositoryRecord(UUID.randomUUID().toString(), "坏路径\u0000repo", "坏记录",
-                null, OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
-                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 0, false, false, ActiveTab.HISTORY, null);
-        store.commit(broken);
+        RepositoryRecord record = store.prepareOpen(target, "a".repeat(40), 1);
+        store.commit(record);
 
-        // 置顶与重命名都走 update：这里不能把 InvalidPathException 甩给调用方，
-        // 那会变成 JavaFX 应用线程上的未捕获异常（PR #30 三轮审查 P2）
-        store.update(broken.withPinned(true));
-        store.update(broken.withPinned(true).withDisplayName("改过的名字"));
+        assertEquals(record.repoId(), store.findByPathResolved(link).orElseThrow().repoId(),
+                "后台查找（打开仓库、重新定位的检查）当场解析真实路径，按链接写法也要命中");
+
+        store.refreshRealKeyIndex();
+        assertEquals(record.repoId(), store.findByPath(target.toRealPath()).orElseThrow().repoId(),
+                "后台刷新过别名索引后，界面线程按真实路径查找也能命中（链接写法由记录自身的路径键覆盖）");
+    }
+
+    @Test
+    void aRecordWrittenWithALinkPathIsFoundWithoutRewritingAndWrittenBackOnTheNextOpen() throws IOException {
+        // AC1 / AC5（#31 复审）：老记录存的是链接写法时，
+        //   1. 读取要能命中，且不重写文件、不升 schemaVersion；
+        //   2. 下次打开成功后自然写成真实路径，openCount 累加到同一条记录，记录数保持 1。
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        Path real = target.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+
+        RepositoryRecord old = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(old);
+        awaitWrites();
+        String before = Files.readString(data.repositoriesFile(), StandardCharsets.UTF_8);
+
+        assertEquals(old.repoId(), store.findByPathResolved(real).orElseThrow().repoId(),
+                "按真实路径打开时命中老记录");
+        assertEquals(old.repoId(), store.findByPath(link).orElseThrow().repoId(), "原来那种写法仍然命中");
+        store.refreshRealKeyIndex();
+        assertEquals(old.repoId(), store.findByPath(real).orElseThrow().repoId(),
+                "后台刷新别名索引后，界面线程按真实路径也能命中");
+        awaitWrites();
+        assertEquals(before, Files.readString(data.repositoriesFile(), StandardCharsets.UTF_8),
+                "读取老记录不重写文件，也不升 schemaVersion");
+
+        RepositoryRecord reopened = store.prepareOpen(real, old.rootCommitHash(), old.lastCommitCount());
+        assertEquals(old.repoId(), reopened.repoId(), "再次打开仍落到同一条记录");
+        assertEquals(old.openCount() + 1, reopened.openCount(), "openCount 累加到同一条");
+        store.commit(reopened);
         awaitWrites();
 
-        assertEquals(1, store.records().size(), "更新同一条记录，不会新增");
-        assertTrue(store.records().get(0).pinned());
-        assertEquals("改过的名字", store.records().get(0).displayName());
-        assertEquals("坏路径\u0000repo", store.records().get(0).path(), "路径原样保留，等用户重新定位");
+        RepositoryStore reloaded = RepositoryStore.load(data, executor(), CLOCK);
+        assertEquals(1, reloaded.records().size(), "同一个仓库始终只有一条记录");
+        RepositoryRecord stored = reloaded.records().get(0);
+        assertEquals(real.toString(), stored.path(), "成功打开后自然写成真实路径");
+        assertEquals(2, stored.openCount());
+    }
+
+    @Test
+    void relocatingOntoALocationRecordedAsALinkIsRejected() throws IOException {
+        // 重新定位时"这个位置已经被另一条记录占用"的检查也要能识破链接写法（#31 验收第 4 条）
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord occupant = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        RepositoryRecord other = store.prepareOpen(temp.resolve("另一个仓库"), "b".repeat(40), 2);
+        store.commit(occupant);
+        store.commit(other);
+        // 界面线程的占用检查只查内存：启动后的后台刷新把链接写法的记录也登记进别名索引。
+        // 新路径用解析过的真实路径——界面拿到的就是 RepositoryLocation.root()（后台已经解析过），
+        // 若传 8.3 短名，比对需要磁盘，那就不是这条内存路径能解决的（那条路由后台预查负责）
+        store.refreshRealKeyIndex();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> store.update(other.relocatedTo(target.toRealPath(), "b".repeat(40), 2)));
+        assertEquals(2, store.records().size(), "被拒绝的重新定位不能新增记录");
+    }
+
+    @Test
+    void pinningARecordWrittenAsALinkKeepsItsRealPathOccupancyGuard() throws IOException {
+        // #31 复审 P1：置顶 / 改名不改 path，不能把已经登记的真实路径别名清掉，
+        // 否则此后“这个位置已被占用”的检查会漏判链接写法的老记录
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        Path real = target.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord occupant = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(occupant);
+        store.refreshRealKeyIndex();
+
+        store.update(occupant.withPinned(true));
+        assertTrue(store.findByPath(real).orElseThrow().pinned(), "路径没变时别名值要换成新记录");
+
+        // 再刷新一次：解析结果是刷新开始时的快照，但锁内必须改指当前记录，不能把置顶状态盖回去
+        store.refreshRealKeyIndex();
+        assertTrue(store.findByPath(real).orElseThrow().pinned(), "刷新不能把别名指回旧快照");
+
+        RepositoryRecord other = store.prepareOpen(temp.resolve("另一个仓库"), "b".repeat(40), 2);
+        store.commit(other);
+        assertThrows(IllegalArgumentException.class,
+                () -> store.update(other.relocatedTo(real, "b".repeat(40), 2)),
+                "链接记录置顶后，其真实路径仍算被占用");
+        assertEquals(2, store.records().size(), "被拒绝的重新定位不能新增记录");
+    }
+
+    @Test
+    void refreshingTheRealKeyIndexDoesNotResurrectAnOldPathAfterRelocation() throws IOException {
+        // #31 复审 P1：路径改过之后旧别名要立即消失，后台刷新也不能从旧快照把它写回来
+        Path oldDir = Files.createDirectories(temp.resolve("旧位置"));
+        Path newDir = Files.createDirectories(temp.resolve("新位置"));
+        Path oldReal = oldDir.toRealPath();
+        Path newReal = newDir.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord record = store.prepareOpen(oldDir, "c".repeat(40), 1);
+        store.commit(record);
+        store.refreshRealKeyIndex();
+        assertTrue(store.findByPath(oldReal).isPresent(), "刷新后旧路径应命中");
+
+        store.update(record.relocatedTo(newReal, "c".repeat(40), 1));
+        assertTrue(store.findByPath(oldReal).isEmpty(), "路径变了，旧别名要立即丢弃");
+
+        store.refreshRealKeyIndex();
+        assertTrue(store.findByPath(oldReal).isEmpty(), "后台刷新不能把旧路径别名写回来");
+        assertEquals(record.repoId(), store.findByPath(newReal).orElseThrow().repoId());
+        assertEquals(1, store.records().size());
+    }
+
+    @Test
+    void aCompletedAliasIndexFindsLegacyLinkRecordsWithoutScanningTheTable() throws IOException {
+        // #31 三轮复审：后台刷新跑完后别名表已覆盖全部可解析记录，findByPathResolved 不再逐条扫描。
+        // 这里断言“跳过扫描之后仍然命中”——AC3/AC5 的老数据命中能力不能因此丢掉
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        Path real = target.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord legacy = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(legacy);
+        store.refreshRealKeyIndex();
+
+        assertEquals(legacy.repoId(), store.findByPathResolved(real).orElseThrow().repoId(),
+                "别名表已完整，按真实路径仍要命中链接写法的老记录");
+        assertEquals(legacy.repoId(), store.findByPathResolved(link).orElseThrow().repoId(),
+                "按记录里的链接写法同样命中");
+    }
+
+    @Test
+    void aNewRecordInvalidatesTheAliasIndexSoTheScanFallbackStillCatchesLegacyData() throws IOException {
+        // 写入新记录会打破“索引已完整”：那一刻起 findByPathResolved 必须退回逐条扫描，
+        // 否则链接写法的老记录要等到下次后台刷新才找得到（#31 三轮复审）
+        Path target = Files.createDirectories(temp.resolve("真实仓库"));
+        Path link = linkTo(temp.resolve("链接仓库"), target);
+        Path real = target.toRealPath();
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+        RepositoryRecord legacy = new RepositoryRecord(UUID.randomUUID().toString(), link.toString(), "真实仓库",
+                "a".repeat(40), OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(legacy);
+        store.refreshRealKeyIndex();
+
+        RepositoryRecord fresh = store.prepareOpen(temp.resolve("另一个仓库"), "b".repeat(40), 2);
+        store.commit(fresh);
+
+        assertEquals(legacy.repoId(), store.findByPathResolved(real).orElseThrow().repoId(),
+                "索引失效后要退回扫描，老记录照样命中");
+        assertEquals(fresh.repoId(), store.findByPathResolved(temp.resolve("另一个仓库")).orElseThrow().repoId(),
+                "新记录自己的路径由内存键覆盖，不需要扫描");
+    }
+
+    @Test
+    void resolvingAPathWalksUpToTheDeepestExistingAncestor() throws IOException {
+        // AC3 的核心机制（#31 复审）：整条路径 toRealPath() 失败不能直接判定“查不到”，
+        // 要取最深存在的祖先再拼回剩下的相对段，否则 P9 拿不到“重新定位…”。
+        // 这条不依赖符号链接，任何平台都会真的跑；链接 / 8.3 短名的端到端写法见下一个用例
+        Path parent = Files.createDirectories(temp.resolve("父目录"));
+        Path leaf = Files.createDirectory(parent.resolve("仓库"));
+        Path realParent = parent.toRealPath();
+
+        assertEquals(leaf.toRealPath(), RepositoryStore.resolveRealPath(leaf).orElseThrow(),
+                "路径存在时就是 toRealPath 的结果");
+        Files.delete(leaf);
+        assertEquals(realParent.resolve("仓库"), RepositoryStore.resolveRealPath(leaf).orElseThrow(),
+                "叶目录已删除：用存在的父目录解析后拼回目录名");
+        assertEquals(realParent.resolve("仓库").resolve("子目录"),
+                RepositoryStore.resolveRealPath(leaf.resolve("子目录")).orElseThrow(),
+                "多级缺失同样逐段拼回");
+    }
+
+    @Test
+    void aRecordWhoseLeafIsGoneIsStillFoundThroughItsExistingParent() throws IOException {
+        // AC3（#31 复审）：失效记录的叶目录被删掉，只有父目录还是链接 / 8.3 短名时，
+        // 按真实路径逐段解析仍要命中，否则 P9 不会给出“重新定位…”
+        Path realParent = Files.createDirectories(temp.resolve("真实父目录"));
+        Path linkParent = linkTo(temp.resolve("链接父目录"), realParent);
+        Path realLeaf = Files.createDirectory(realParent.resolve("仓库"));
+        DataDirectory data = new DataDirectory(temp.resolve("data"));
+        data.createIfMissing();
+        RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
+
+        // 记录里存的是链接写法（老数据），随后叶目录被删掉
+        RepositoryRecord old = new RepositoryRecord(UUID.randomUUID().toString(),
+                linkParent.resolve("仓库").toString(), "仓库", "a".repeat(40),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 5, false, false, ActiveTab.HISTORY, null);
+        store.commit(old);
+        assertEquals(realLeaf.toRealPath().getParent(), realParent.toRealPath(), "前提：链接指向真实父目录");
+        Files.delete(realLeaf);
+
+        assertEquals(old.repoId(), store.findByPathResolved(realParent.resolve("仓库")).orElseThrow().repoId(),
+                "按真实路径也（父目录还在）命中失效记录");
+        assertEquals(old.repoId(), store.findByPathResolved(linkParent.resolve("仓库")).orElseThrow().repoId(),
+                "按链接写法也命中失效记录");
+    }
+
+    /**
+     * 创建一个指向目录的链接：先试符号链接，没有权限时在 Windows 上退回目录联接（junction）。
+     * 目录联接不需要管理员权限或开发者模式，正是 #31 复审建议的手工验证方式，这里直接自动化。
+     *
+     * <p>Windows 上两种都建不出来时<b>让用例失败</b>，不再静默跳过：那几条链接用例是 AC1/AC3/AC4/AC5
+     * 的唯一自动化覆盖，跳过会让“0 skipped”的结论名不副实（#31 三轮复审）。其他平台（受限容器里
+     * 确实没有创建链接的权限）才跳过。
+     */
+    private static Path linkTo(Path link, Path target) {
+        try {
+            return Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException symbolLinkFailed) {
+            if (Platform.isWindows() && createJunction(link, target)) {
+                return link;
+            }
+            if (Platform.isWindows()) {
+                fail("Windows 上符号链接与 junction 都建不出来，链接用例无法执行（不应静默跳过）："
+                        + symbolLinkFailed);
+            }
+            Assumptions.assumeTrue(false, "当前环境不能创建链接，跳过：" + symbolLinkFailed.getMessage());
+            return link;
+        }
+    }
+
+    /** Windows 的 {@code mklink /J}：普通用户也能建的目录联接。 */
+    private static boolean createJunction(Path link, Path target) {
+        try {
+            Process process = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+                    .redirectErrorStream(true)
+                    .start();
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return false;
+            }
+            return process.exitValue() == 0;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    @Test
+    void aRecordWithAnUnparseablePathIsRejectedAtConstructionLikeTheLoader() {
+        // 双端一致（§3.4.1、#31 复审）：写不出加载端读不回来的记录。
+        // 手工改坏的 path（混进 NUL）由加载端 decodeRecord 报“无效”并跳过，不会进到内存，
+        // 所以这里也不需要“留住坏记录让用户置顶”的分支
+        assertNotNull(RepositoryRecord.pathProblem("坏路径\u0000repo"));
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> new RepositoryRecord(UUID.randomUUID().toString(), "坏路径\u0000repo", "坏记录",
+                        null, OffsetDateTime.parse("2026-10-01T09:00:00+08:00"),
+                        OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), 1, 0, false, false,
+                        ActiveTab.HISTORY, null));
+        assertTrue(error.getMessage().contains("无法解析"));
     }
 
     @Test
@@ -242,7 +510,7 @@ class RepositoryStoreTest {
         DataDirectory data = new DataDirectory(temp.resolve("data"));
         data.createIfMissing();
         RepositoryStore store = RepositoryStore.load(data, executor(), CLOCK);
-        RepositoryRecord unknown = store.prepareOpen(temp.resolve("repo"), null, 1);
+        RepositoryRecord unknown = store.prepareOpen(temp.resolve("repo"), "a".repeat(40), 1);
 
         assertThrows(IllegalArgumentException.class, () -> store.update(unknown));
         assertTrue(store.records().isEmpty());
@@ -433,7 +701,7 @@ class RepositoryStoreTest {
         try (PersistenceRuntime runtime = PersistenceRuntime.open(dataRoot, CLOCK)) {
             RepositoryStore downgraded = RepositoryStore.load(runtime, 1, Map.of());
             assertEquals(1, downgraded.records().size());
-            downgraded.commit(downgraded.prepareOpen(temp.resolve("新增不写回"), null, 1));
+            downgraded.commit(downgraded.prepareOpen(temp.resolve("新增不写回"), "a".repeat(40), 1));
             assertTrue(runtime.awaitWrites(TIMEOUT));
 
             assertEquals(2, downgraded.records().size(), "内存中允许继续使用");

@@ -259,6 +259,9 @@ public final class MainWindow {
         Task<Set<String>> task = new Task<>() {
             @Override
             protected Set<String> call() {
+                // 这次本来就要 stat 每条记录：顺带把真实路径索引刷新好，
+                // 之后界面线程的路径比较（切换仓库、重新定位）都能只查内存
+                context.registry().refreshRealPathIndex();
                 return context.registry().findMissingRepoIds();
             }
         };
@@ -412,10 +415,12 @@ public final class MainWindow {
             return;
         }
         CancellationToken token = new CancellationToken();
-        Task<RepositoryLocation> task = new Task<>() {
+        Task<RelocationCheck> task = new Task<>() {
             @Override
-            protected RepositoryLocation call() throws Exception {
-                return context.repositoryLoader().inspect(chosen, token);
+            protected RelocationCheck call() throws Exception {
+                RepositoryLocation location = context.repositoryLoader().inspect(chosen, token);
+                // 占用检查要解析真实路径（磁盘），一并放到后台：界面线程只负责弹窗与写盘
+                return new RelocationCheck(location, context.registry().findKnownRecord(location.root()));
             }
         };
         inFlight = new LoadAttempt(token, task);
@@ -459,10 +464,12 @@ public final class MainWindow {
      * 根提交一致：只更新 path，repoId 不变，书签、筛选方案与缓存随之保留；不一致时先请用户确认。
      * 同一个文件夹不能同时属于两条记录，否则最近列表里会出现两条指向同一位置的条目。
      */
-    private void applyRelocation(RepositoryRecord record, RepositoryLocation location) {
+    private void applyRelocation(RepositoryRecord record, RelocationCheck check) {
+        RepositoryLocation location = check.location();
         // 读取期间可能已经置顶或改名：以最新记录为准，避免把旧快照写回去
         RepositoryRecord current = context.registry().findById(record.repoId()).orElse(record);
-        Optional<RepositoryRecord> occupied = context.registry().findByPath(location.root());
+        // 占用检查的结果在后台任务里算好（链接写法的老记录也能识破），界面线程不再解析路径
+        Optional<RepositoryRecord> occupied = check.occupant();
         if (occupied.isPresent() && !occupied.get().repoId().equals(current.repoId())) {
             MessageDialog.inform(stage, "这个位置已经是另一个仓库",
                     "“" + occupied.get().displayName() + "”在最近列表中已经指向：\n" + location.root()
@@ -482,6 +489,15 @@ public final class MainWindow {
         }
         welcomeView.refreshRecent();
         checkRecentPaths();
+    }
+
+    /**
+     * 重新定位的后台检查结果：新位置的信息，以及这个位置是否已经被另一条记录占用。
+     *
+     * <p>放在一个不可变对象里一起回传，是为了让界面线程拿到结果后直接弹窗 / 写盘，
+     * 不再为了“这个位置是不是已有记录”去解析真实路径（§1.2 界面不卡顿）。
+     */
+    private record RelocationCheck(RepositoryLocation location, Optional<RepositoryRecord> occupant) {
     }
 
     /** 根提交不一致：P9 提醒“这可能不是同一个仓库”，默认按钮是“取消”（§2.2.6(c)）。 */
@@ -764,7 +780,8 @@ public final class MainWindow {
             return;
         }
         CancellationToken token = new CancellationToken();
-        LoadTask task = new LoadTask(context.repositoryLoader(), path, token, countsAsOpen);
+        LoadTask task = new LoadTask(context.repositoryLoader(), path, token, countsAsOpen,
+                () -> context.registry().findKnownRecord(path));
         inFlight = new LoadAttempt(token, task);
         // 从这一刻起主窗口不再响应操作，直到成功、失败或取消（P2 稍后才出现）
         inputBlocker.setVisible(true);
@@ -821,7 +838,7 @@ public final class MainWindow {
         finishLoading();
         // 切换失败时回到原工作区：会话不变，下拉框也要复位到当前仓库（§2.3.1 规则 3）
         workspaceView.restoreSelection();
-        onOpenFailed(path, error, countsAsOpen);
+        onOpenFailed(path, error, countsAsOpen, task.knownRecord());
     }
 
     /** 显示 P2（延迟结束、加载仍在进行时）。 */
@@ -845,19 +862,24 @@ public final class MainWindow {
         abortLoading();
     }
 
-    /** T04 / T05：显示 P9，按用户选择决定下一步。 */
-    private void onOpenFailed(Path path, Throwable error, boolean countsAsOpen) {
+    /**
+     * T04 / T05：显示 P9，按用户选择决定下一步。
+     *
+     * @param knownRecord 后台打开任务预查到的最近仓库记录；用来决定是否给“重新定位…”（表 3 第一行）。
+     *                    预查在后台完成，界面线程这里不再解析真实路径（§1.2 界面不卡顿）
+     */
+    private void onOpenFailed(Path path, Throwable error, boolean countsAsOpen,
+                              Optional<RepositoryRecord> knownRecord) {
         ErrorInfo info = error instanceof OpenFailure failure ? failure.info() : ErrorInfo.from(error, path);
-        // 路径来自最近仓库记录时，P9 除了“重新选择…”再给“重新定位…”（表 3 第一行）
-        if (path != null
-                && context.registry().findByPath(path.toAbsolutePath().normalize()).isPresent()) {
+        Optional<RepositoryRecord> source = Objects.requireNonNull(knownRecord, "knownRecord");
+        if (source.isPresent()) {
             info = info.withRelocateAction();
         }
         if (info.type() == ErrorType.GIT_MISSING || info.type() == ErrorType.GIT_TOO_OLD) {
             // Git 环境可能刚被改动（用户装了 Git），重新检测以刷新胶囊
             detectGitEnvironment();
         }
-        showOpenFailure(path, null, info, countsAsOpen);
+        showOpenFailure(path, source.orElse(null), info, countsAsOpen);
     }
 
     /**
@@ -874,9 +896,9 @@ public final class MainWindow {
                     // T05：直接弹出目录选择器；选中的目录会在加载成功后替换当前视图或会话
                     chooseFolder();
             case RELOCATE -> {
-                RepositoryRecord record = source != null ? source : recordFor(retryPath);
-                if (record != null) {
-                    relocateRecent(record);
+                // 记录来自后台预查（或在别处已经拿到）；拿不到时这条错误本来就不会带“重新定位…”
+                if (source != null) {
+                    relocateRecent(source);
                 }
             }
             case RETRY -> {
@@ -888,18 +910,6 @@ public final class MainWindow {
             default -> {
                 // 关闭：什么都不做
             }
-        }
-    }
-
-    /** 由路径反查最近仓库记录；路径为 null、解析失败或不在列表中时返回 null。 */
-    private RepositoryRecord recordFor(Path path) {
-        if (path == null) {
-            return null;
-        }
-        try {
-            return context.registry().findByPath(path.toAbsolutePath().normalize()).orElse(null);
-        } catch (InvalidPathException e) {
-            return null;
         }
     }
 

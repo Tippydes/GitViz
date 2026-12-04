@@ -4,6 +4,7 @@ import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,7 +103,9 @@ class RecentReposTest {
     }
 
     private static RepositoryRecord record(String name, boolean pinned, String lastOpenedAt) {
-        return new RepositoryRecord(UUID.randomUUID().toString(), "C:\\pbl\\" + name, name, null,
+        // 绝对路径：记录会校验 path 是绝对路径，合成样本不能用 "C:\..." 这类只在 Windows 成立的写法
+        Path path = Path.of("").toAbsolutePath().resolve("pbl").resolve(name);
+        return new RepositoryRecord(UUID.randomUUID().toString(), path.toString(), name, "a".repeat(40),
                 OffsetDateTime.parse("2026-10-01T09:00:00+08:00"), OffsetDateTime.parse(lastOpenedAt),
                 1, 10, pinned, false, ActiveTab.HISTORY, null);
     }

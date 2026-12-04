@@ -273,7 +273,8 @@ public final class RepositoryLoader {
         if (!cache.isEnabled()) {
             return AnalysisCache.Lookup.disabled();
         }
-        return store.findByPath(root)
+        // 本方法在后台线程：用能当场解析真实路径的那一版，老记录存的是链接写法也能命中缓存
+        return store.findByPathResolved(root)
                 .map(record -> cache.inspect(record.repoId(), head.hash()))
                 .orElseGet(AnalysisCache.Lookup::notAvailable);
     }
@@ -410,12 +411,55 @@ public final class RepositoryLoader {
     /**
      * 根提交：没有父提交的提交。有多个根提交时取最早的一条（按作者时间，时间未知的排在最后），
      * 用于重新定位时判断是否为同一仓库（§3.4.3）。空仓库返回 null。
+     *
+     * <p>日志里一条无父提交都没有时（浅克隆、replace/graft 改写了历史）退回最早的一条提交：
+     * 记录里"有提交但没有根提交"是加载端直接拒绝的组合，宁可拿一个还存在的提交当锚点，
+     * 也不能写出下次启动会被整条跳过的记录（#31）。
      */
     static String rootCommitHash(List<CommitRecord> commits) {
-        return commits.stream()
-                .filter(CommitRecord::isRoot)
-                .max(NEWEST_FIRST)
+        if (commits.isEmpty()) {
+            return null;
+        }
+        // 自己先排一遍：earliest 依赖“靠后即更早”，把它留给调用方就太容易踩空——本方法唯一
+        // 的调用方传的确实是新到旧，但单测与以后的复用者不保证。排序成本是一次 N log N，可忽略。
+        List<CommitRecord> ordered = sortedByAuthorTime(commits);
+        List<CommitRecord> roots = ordered.stream().filter(CommitRecord::isRoot).toList();
+        // 日志里一条无父提交都没有（浅克隆、replace/graft）时，退回整份日志里最早的一条
+        return earliest(roots.isEmpty() ? ordered : roots)
                 .map(CommitRecord::hash)
                 .orElse(null);
+    }
+
+    /**
+     * 最早的一条提交。{@code commits} 按"新到旧"排好（{@link #NEWEST_FIRST} 的稳定排序），所以
+     * "列表靠后"就是"更早"。{@link #rootCommitHash} 在调用前自己排一遍，不依赖外部顺序。
+     *
+     * <p>作者时间能分出先后的部分与入参顺序无关；同秒或都未知时"靠后即更早"是唯一的判据，
+     * 那正是 git log 的新到旧顺序——这种情形下调用方必须按日志顺序传入，无法从别处补出来。
+     *
+     * <p>不能直接用 {@code max(NEWEST_FIRST)}：那个比较器把作者时间未知的提交排在最后，
+     * 于是 {@code max} 会挑出最新的一条（含时间未知的 HEAD），而不是最早的一条；
+     * 同秒提交互相比较返回 0，{@code Stream.max} 又保留靠前的（较新的）那条。
+     * 这里按三条规则显式取最早：有时间优先于没时间；都有时间取较早；同时间或都没时间取靠后的。
+     */
+    private static Optional<CommitRecord> earliest(List<CommitRecord> commits) {
+        CommitRecord best = null;
+        for (CommitRecord candidate : commits) {
+            if (best == null) {
+                best = candidate;
+                continue;
+            }
+            Optional<AuthorTime> bestTime = best.authorTime();
+            Optional<AuthorTime> candidateTime = candidate.authorTime();
+            if (candidateTime.isPresent() && bestTime.isPresent()) {
+                if (candidateTime.get().epochSecond() <= bestTime.get().epochSecond()) {
+                    best = candidate;
+                }
+            } else if (candidateTime.isPresent() || bestTime.isEmpty()) {
+                // 候选有时间（best 没有）→ 换；两边都没时间 → 靠后的更早
+                best = candidate;
+            }
+        }
+        return Optional.ofNullable(best);
     }
 }

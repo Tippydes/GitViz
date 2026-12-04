@@ -1,7 +1,10 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.RepositoryRecord;
+import edu.pbl.gitviz.service.ErrorType;
 import edu.pbl.gitviz.service.LoadProgress;
 import edu.pbl.gitviz.service.LoadStep;
+import edu.pbl.gitviz.service.OpenFailure;
 import edu.pbl.gitviz.service.RepositoryLoader;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.service.git.CancellationToken;
@@ -12,6 +15,8 @@ import javafx.concurrent.Task;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -32,6 +37,13 @@ final class LoadTask extends Task<RepositorySession> {
     private final CancellationToken token;
     /** 是否算一次"打开"：刷新（T22）不增加仓库记录的打开次数。 */
     private final boolean countsAsOpen;
+    /**
+     * 后台预查“这个路径是不是某条最近仓库记录”。查的是真实路径，会访问磁盘；
+     * 只有打开失败且提示需要“重新定位…”时才执行，结果交给界面线程显示 P9。
+     */
+    private final Supplier<Optional<RepositoryRecord>> knownRecordLookup;
+    /** 预查结果；在后台线程写、界面线程读，因此用 volatile。 */
+    private volatile Optional<RepositoryRecord> knownRecord = Optional.empty();
 
     /** 步骤清单的状态；只在应用线程写（见 {@link #publish}）。 */
     private final ReadOnlyObjectWrapper<LoadProgress> loadProgress =
@@ -43,18 +55,47 @@ final class LoadTask extends Task<RepositorySession> {
     /** 是否已经往应用线程排了一次更新。 */
     private final AtomicBoolean updateQueued = new AtomicBoolean();
 
-    LoadTask(RepositoryLoader loader, Path path, CancellationToken token, boolean countsAsOpen) {
+    LoadTask(RepositoryLoader loader, Path path, CancellationToken token, boolean countsAsOpen,
+             Supplier<Optional<RepositoryRecord>> knownRecordLookup) {
         this.loader = Objects.requireNonNull(loader, "loader");
         this.path = Objects.requireNonNull(path, "path");
         this.token = Objects.requireNonNull(token, "token");
         this.countsAsOpen = countsAsOpen;
+        this.knownRecordLookup = Objects.requireNonNull(knownRecordLookup, "knownRecordLookup");
     }
 
     @Override
     protected RepositorySession call() throws Exception {
-        return countsAsOpen
-                ? loader.load(path, token, this::publish)
-                : loader.loadForRefresh(path, token, this::publish);
+        try {
+            return countsAsOpen
+                    ? loader.load(path, token, this::publish)
+                    : loader.loadForRefresh(path, token, this::publish);
+        } catch (OpenFailure failure) {
+            // 只有“路径不存在”才需要 P9 的“重新定位…”，这时才做一次真实路径预查。
+            // 正常打开新仓库不做全表扫描：记录里可能有断开的网络盘，逐条 toRealPath() 会拖慢打开，
+            // 而且这段解析无法被 CancellationToken 打断（#31 复审）。
+            if (!token.isCancelled() && !failure.isCancellation()
+                    && failure.info().type() == ErrorType.PATH_MISSING) {
+                knownRecord = lookupKnownRecord();
+            }
+            throw failure;
+        }
+    }
+
+    /**
+     * 失败时不抛异常：预查只是为了让 P9 多一个“重新定位…”，它自己出问题不该顶掉真正的打开结果。
+     */
+    private Optional<RepositoryRecord> lookupKnownRecord() {
+        try {
+            return knownRecordLookup.get();
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 失败处理用：这个路径是不是某条最近仓库记录（后台查好，界面线程直接读）。 */
+    Optional<RepositoryRecord> knownRecord() {
+        return knownRecord;
     }
 
     /** 当前步骤与已完成数量；不可变，可安全地在界面线程读取。 */
