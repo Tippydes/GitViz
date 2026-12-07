@@ -652,8 +652,13 @@ public final class HistoryView extends VBox {
             if (empty || commit == null) {
                 setGraphic(null);
             } else {
-                additions.setText("+" + commit.additions());
-                deletions.setText("−" + commit.deletions());
+                if (!commit.statsReady()) {
+                    additions.setText("统计中");
+                    deletions.setText("");
+                } else {
+                    additions.setText("+" + commit.additions());
+                    deletions.setText("−" + commit.deletions());
+                }
                 setGraphic(box);
             }
         }

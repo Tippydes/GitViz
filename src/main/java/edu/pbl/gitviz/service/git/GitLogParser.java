@@ -68,6 +68,17 @@ public final class GitLogParser {
      * @throws GitOutputParseException 输出格式不符合预期
      */
     public static int parse(InputStream in, Consumer<CommitRecord> sink) throws IOException {
+        return parse(in, sink, true);
+    }
+
+    /**
+     * 仅解析提交元数据（不含文件变更段），产出的 {@link CommitRecord#statsReady()} 为 {@code false}。
+     */
+    public static int parseMetadata(InputStream in, Consumer<CommitRecord> sink) throws IOException {
+        return parse(in, sink, false);
+    }
+
+    private static int parse(InputStream in, Consumer<CommitRecord> sink, boolean withStats) throws IOException {
         RecordBuffer record = new RecordBuffer();
         boolean inRecord = false;
         int count = 0;
@@ -81,7 +92,7 @@ public final class GitLogParser {
                 }
                 record.append(chunk, start, i - start);
                 if (inRecord) {
-                    sink.accept(parseRecord(record.bytes(), 0, record.length()));
+                    sink.accept(parseRecord(record.bytes(), 0, record.length(), withStats));
                     count++;
                 } else if (record.length() != 0) {
                     throw new GitOutputParseException("git log 的输出没有以记录分隔符开头");
@@ -93,7 +104,7 @@ public final class GitLogParser {
             record.append(chunk, start, n - start);
         }
         if (inRecord) {
-            sink.accept(parseRecord(record.bytes(), 0, record.length()));
+            sink.accept(parseRecord(record.bytes(), 0, record.length(), withStats));
             count++;
         } else if (record.length() != 0) {
             throw new GitOutputParseException("git log 的输出中没有找到记录分隔符");
@@ -102,6 +113,10 @@ public final class GitLogParser {
     }
 
     static CommitRecord parseRecord(byte[] b, int from, int to) {
+        return parseRecord(b, from, to, true);
+    }
+
+    static CommitRecord parseRecord(byte[] b, int from, int to, boolean withStats) {
         int[] separators = new int[HEADER_FIELDS];
         int pos = from;
         for (int k = 0; k < HEADER_FIELDS; k++) {
@@ -130,11 +145,14 @@ public final class GitLogParser {
                 diffStart = subjectEnd + 1;
             }
             String subject = text(b, subjectStart, subjectEnd);
+            if (!withStats) {
+                return new CommitRecord(hash, parents, authorName, authorEmail, authorTime, subject, List.of(), false);
+            }
             if (diffStart < to && b[diffStart] == '\n') {
                 diffStart++;
             }
             List<FileChange> changes = parseChanges(b, diffStart, to);
-            return new CommitRecord(hash, parents, authorName, authorEmail, authorTime, subject, changes);
+            return new CommitRecord(hash, parents, authorName, authorEmail, authorTime, subject, changes, true);
         } catch (GitOutputParseException e) {
             throw new GitOutputParseException("提交 " + hash + "：" + e.getMessage(), e);
         } catch (IllegalArgumentException e) {

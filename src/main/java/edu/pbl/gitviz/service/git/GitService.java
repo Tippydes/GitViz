@@ -9,6 +9,7 @@ import edu.pbl.gitviz.model.HeadInfo;
 
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,6 +35,17 @@ public final class GitService {
             GitLogParser.FORMAT,
             "--raw", "--numstat", "-M", "-z", "--diff-merges=first-parent",
             "--root", "--no-textconv", "--no-ext-diff", "--no-color", "--no-show-signature");
+
+    static final List<String> STAGE2_LOG_OPTIONS = List.of(
+            GitLogParser.FORMAT,
+            "--raw", "--numstat", "--no-renames", "-z", "--diff-merges=first-parent",
+            "--root", "--no-textconv", "--no-ext-diff", "--no-color", "--no-show-signature");
+
+    static final List<String> METADATA_LOG_OPTIONS = List.of(
+            GitLogParser.FORMAT,
+            "-z", "--no-color", "--no-show-signature");
+
+    static final Duration STAGE2_TIMEOUT = Duration.ofMinutes(5);
 
     private static final List<String> SHOW_DIFF_OPTIONS = List.of(
             "--format=", "--patch", "--diff-merges=first-parent", "-M",
@@ -260,15 +272,54 @@ public final class GitService {
      */
     public LogResult readLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
                                          CancellationToken token) throws GitException {
+        return readLogWithWarnings(repo, revisions, onCommit, token, STAGE2_TIMEOUT);
+    }
+
+    public LogResult readLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
+                                         CancellationToken token, Duration timeout) throws GitException {
+        return runLog(repo, revisions, LOG_OPTIONS, onCommit, token, timeout);
+    }
+
+    /**
+     * 阶段二全历史文件变更统计：使用 {@code --no-renames} 消除大重构提交的 O(D*A) 耗时，并允许更长超时。
+     */
+    public LogResult readStage2LogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
+                                               CancellationToken token) throws GitException {
+        return runLog(repo, revisions, STAGE2_LOG_OPTIONS, onCommit, token, STAGE2_TIMEOUT);
+    }
+
+    private LogResult runLog(Path repo, String revisions, List<String> options,
+                             Consumer<CommitRecord> onCommit, CancellationToken token, Duration timeout)
+            throws GitException {
         requireRevision(revisions, "revisions");
-        List<String> args = new ArrayList<>(LOG_OPTIONS.size() + 2);
+        List<String> args = new ArrayList<>(options.size() + 2);
         args.add(revisions);
-        args.addAll(LOG_OPTIONS);
+        args.addAll(options);
         args.add("--");
 
         List<CommitRecord> commits = new ArrayList<>();
         GitResult<Integer> result = runner.run(repo, GitCommand.of("log", args),
                 stdout -> GitLogParser.parse(stdout, commit -> {
+                    commits.add(commit);
+                    onCommit.accept(commit);
+                }), token, timeout).requireSuccess();
+        return new LogResult(commits, warningsFrom(result.stderr()));
+    }
+
+    /**
+     * 仅读取提交元数据（阶段一快速首屏，不触发 {@code --raw} / {@code --numstat} / {@code -M}）。
+     */
+    public LogResult readMetadataLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
+                                                 CancellationToken token) throws GitException {
+        requireRevision(revisions, "revisions");
+        List<String> args = new ArrayList<>(METADATA_LOG_OPTIONS.size() + 2);
+        args.add(revisions);
+        args.addAll(METADATA_LOG_OPTIONS);
+        args.add("--");
+
+        List<CommitRecord> commits = new ArrayList<>();
+        GitResult<Integer> result = runner.run(repo, GitCommand.of("log", args),
+                stdout -> GitLogParser.parseMetadata(stdout, commit -> {
                     commits.add(commit);
                     onCommit.accept(commit);
                 }), token).requireSuccess();

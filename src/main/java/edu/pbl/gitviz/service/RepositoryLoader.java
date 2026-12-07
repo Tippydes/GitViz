@@ -100,13 +100,21 @@ public final class RepositoryLoader {
      */
     public RepositorySession load(Path repoPath, CancellationToken token, LoadListener listener)
             throws OpenFailure {
-        return read(repoPath, token, true, listener);
+        return read(repoPath, token, true, false, listener);
     }
 
     /** 同 {@link #load(Path, CancellationToken, LoadListener)}，但用于刷新（F5、T22）：不算一次打开。 */
     public RepositorySession loadForRefresh(Path repoPath, CancellationToken token, LoadListener listener)
             throws OpenFailure {
-        return read(repoPath, token, false, listener);
+        return read(repoPath, token, false, false, listener);
+    }
+
+    /**
+     * 两阶段加载的阶段一：未命中缓存时仅读取提交元数据并立即返回，供界面快速首屏渲染。
+     */
+    public RepositorySession loadStage1(Path repoPath, CancellationToken token, boolean countsAsOpen,
+                                        LoadListener listener) throws OpenFailure {
+        return read(repoPath, token, countsAsOpen, true, listener);
     }
 
     /**
@@ -127,7 +135,7 @@ public final class RepositoryLoader {
     }
 
     private RepositorySession read(Path repoPath, CancellationToken token, boolean countsAsOpen,
-                                   LoadListener listener) throws OpenFailure {
+                                   boolean twoStage, LoadListener listener) throws OpenFailure {
         Objects.requireNonNull(token, "token");
         Objects.requireNonNull(listener, "listener");
         Path path = repoPath.toAbsolutePath().normalize();
@@ -202,6 +210,17 @@ public final class RepositoryLoader {
             }
             if (commits == null) {
                 listener.onProgress(LoadProgress.starting(LoadStep.READ_COMMITS));
+                if (twoStage) {
+                    GitService.LogResult log = readMetadataCommitsFromGit(root, head.hash(), token, listener);
+                    commits = sortedByAuthorTime(log.commits());
+                    warnings = log.warnings();
+                    String rootHash = rootCommitHash(commits);
+                    RepositoryRecord record = prepareRecord(root, rootHash, commits.size(), countsAsOpen);
+                    CacheStatus stage1Status = (cache == null || !cache.isEnabled())
+                            ? CacheStatus.disabled()
+                            : CacheStatus.none();
+                    return new RepositorySession(root, head, commits, warnings, record, stage1Status, false);
+                }
                 GitService.LogResult log = readCommitsFromGit(root, head.hash(), false, token, listener);
                 commits = log.commits();
                 warnings = log.warnings();
@@ -214,7 +233,7 @@ public final class RepositoryLoader {
 
             listener.onProgress(LoadProgress.starting(LoadStep.WRITE_CACHE));
             CacheStatus status = updateCache(record, head, environment, commits, plan, token);
-            return new RepositorySession(root, head, commits, warnings, record, status);
+            return new RepositorySession(root, head, commits, warnings, record, status, true);
         } catch (GitException e) {
             throw OpenFailure.from(e, root);
         }
@@ -235,6 +254,59 @@ public final class RepositoryLoader {
         } catch (GitException e) {
             throw OpenFailure.from(e, root);
         }
+    }
+
+    /**
+     * 阶段二：在后台为阶段一返回的会话补齐全量文件变更统计。
+     */
+    public RepositorySession completeFullStats(RepositorySession stage1Session, CancellationToken token)
+            throws OpenFailure {
+        Objects.requireNonNull(stage1Session, "stage1Session");
+        Objects.requireNonNull(token, "token");
+        if (stage1Session.statsReady() || stage1Session.head().isEmpty()) {
+            return stage1Session;
+        }
+        Path root = stage1Session.repoRoot();
+        HeadInfo head = stage1Session.head().get();
+        try {
+            GitService.LogResult log = git.readStage2LogWithWarnings(root, head.hash(), commit -> {}, token);
+            List<CommitRecord> fullCommits = sortedByAuthorTime(log.commits());
+            return stage1Session.withStatsReady(fullCommits, log.warnings(), stage1Session.cacheStatus());
+        } catch (GitException e) {
+            throw OpenFailure.from(e, root);
+        }
+    }
+
+    /**
+     * 阶段二完成后在后台写入 AnalysisCache（原子写入，meta.json 最后落盘）。
+     */
+    public CacheStatus writeCacheForSession(RepositorySession fullSession, CancellationToken token)
+            throws OpenFailure {
+        Objects.requireNonNull(fullSession, "fullSession");
+        Objects.requireNonNull(token, "token");
+        if (cache == null || !cache.isEnabled() || fullSession.head().isEmpty()) {
+            return CacheStatus.disabled();
+        }
+        HeadInfo head = fullSession.head().get();
+        try {
+            GitEnvironment environment = git.environment(token);
+            return updateCache(fullSession.record(), head, environment, fullSession.commits(),
+                    CachePlan.fullBuild(false), token);
+        } catch (GitException e) {
+            throw OpenFailure.from(e, fullSession.repoRoot());
+        }
+    }
+
+    /** 阶段一纯元数据读取：跳过 --raw / --numstat / -M，快速产出可交互的提交列表。 */
+    private GitService.LogResult readMetadataCommitsFromGit(Path root, String revisions,
+                                                            CancellationToken token, LoadListener listener)
+            throws GitException {
+        long total = git.countCommits(root, revisions, token);
+        listener.onProgress(LoadProgress.counting(LoadStep.READ_COMMITS, total));
+        AtomicLong read = new AtomicLong();
+        return git.readMetadataLogWithWarnings(root, revisions,
+                commit -> listener.onProgress(new LoadProgress(LoadStep.READ_COMMITS, read.incrementAndGet(), total)),
+                token);
     }
 
     /** 按指定版本范围读取提交：先数总数再流式读 log，保证进度分母与读取结果锁定在同一个范围上。 */

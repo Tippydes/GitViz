@@ -167,9 +167,21 @@ public final class GitRunner {
      */
     public <T> GitResult<T> run(Path workDir, GitCommand command, StdoutReader<T> reader,
                                 CancellationToken token) throws GitException {
+        return run(workDir, command, reader, token, this.timeout);
+    }
+
+    /**
+     * 同 {@link #run(Path, GitCommand, StdoutReader, CancellationToken)}，但允许为长耗时任务指定超时时间。
+     */
+    public <T> GitResult<T> run(Path workDir, GitCommand command, StdoutReader<T> reader,
+                                CancellationToken token, Duration commandTimeout) throws GitException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(reader, "reader");
         Objects.requireNonNull(token, "token");
+        Objects.requireNonNull(commandTimeout, "commandTimeout");
+        if (commandTimeout.isNegative() || commandTimeout.isZero()) {
+            throw new IllegalArgumentException("commandTimeout 必须为正: " + commandTimeout);
+        }
         List<String> commandLine = commandLine(workDir, command);
         if (token.isCancelled()) {
             throw GitException.cancelled(commandLine);
@@ -196,7 +208,7 @@ public final class GitRunner {
                 timedOut.set(true);
                 destroyTree(process);
             }
-        }, timeout.toMillis(), TimeUnit.MILLISECONDS);
+        }, commandTimeout.toMillis(), TimeUnit.MILLISECONDS);
         StderrCollector stderr = StderrCollector.start(process.getErrorStream());
 
         try {

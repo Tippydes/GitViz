@@ -30,6 +30,7 @@ public final class RepositorySession {
     private final List<String> warnings;
     private final RepositoryRecord record;
     private final CacheStatus cacheStatus;
+    private final boolean statsReady;
 
     /**
      * @param commits     已按显示顺序（作者时间倒序）排好的提交
@@ -39,11 +40,17 @@ public final class RepositorySession {
      */
     public RepositorySession(Path repoRoot, HeadInfo head, List<CommitRecord> commits, List<String> warnings,
                              RepositoryRecord record, CacheStatus cacheStatus) {
-        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus);
+        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus, true);
+    }
+
+    public RepositorySession(Path repoRoot, HeadInfo head, List<CommitRecord> commits, List<String> warnings,
+                             RepositoryRecord record, CacheStatus cacheStatus, boolean statsReady) {
+        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus, statsReady);
     }
 
     private RepositorySession(Path repoRoot, Optional<HeadInfo> head, List<CommitRecord> commits,
-                              List<String> warnings, RepositoryRecord record, CacheStatus cacheStatus) {
+                              List<String> warnings, RepositoryRecord record, CacheStatus cacheStatus,
+                              boolean statsReady) {
         this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot");
         this.head = head.orElse(null);
         this.commits = List.copyOf(commits);
@@ -58,6 +65,7 @@ public final class RepositorySession {
         this.warnings = List.copyOf(warnings);
         this.record = Objects.requireNonNull(record, "record");
         this.cacheStatus = Objects.requireNonNull(cacheStatus, "cacheStatus");
+        this.statsReady = statsReady;
     }
 
     private RepositorySession(RepositorySession base, RepositoryRecord newRecord) {
@@ -69,6 +77,7 @@ public final class RepositorySession {
         this.warnings = base.warnings;
         this.record = Objects.requireNonNull(newRecord, "newRecord");
         this.cacheStatus = base.cacheStatus;
+        this.statsReady = base.statsReady;
     }
 
     /** 这次打开对应的仓库记录；界面层在校验成功后把它交给 {@link RepositoryRegistry} 写盘。 */
@@ -81,12 +90,24 @@ public final class RepositorySession {
         return new RepositorySession(this, record.withLastActiveTab(tab));
     }
 
+    /** 阶段二文件变更统计是否已就绪（阶段一纯元数据首屏时为 false）。 */
+    public boolean statsReady() {
+        return statsReady;
+    }
+
+    /** 阶段二完成后，用完整文件变更数据构造新的不可变会话。 */
+    public RepositorySession withStatsReady(List<CommitRecord> fullCommits, List<String> newWarnings,
+                                            CacheStatus newCacheStatus) {
+        return new RepositorySession(repoRoot, Optional.ofNullable(head), fullCommits, newWarnings,
+                record, newCacheStatus, true);
+    }
+
     /**
      * 还没有任何提交的仓库（§2.3.2①）：新建的仓库没有 HEAD，许多 git 命令都会失败，
      * 所以不读取提交，直接构建一个空会话，由 P3 显示空状态。空仓库不建缓存（§3.4.6）。
      */
     public static RepositorySession empty(Path repoRoot, RepositoryRecord record) {
-        return new RepositorySession(repoRoot, Optional.empty(), List.of(), List.of(), record, CacheStatus.none());
+        return new RepositorySession(repoRoot, Optional.empty(), List.of(), List.of(), record, CacheStatus.none(), true);
     }
 
     /** 这次打开的数据是从缓存读的还是重新读取的，以及缓存是否写成功（§2.2.2⑦ 状态栏）。 */
