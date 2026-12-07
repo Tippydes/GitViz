@@ -83,11 +83,13 @@ public final class CommitDetailView extends VBox {
     private final ListView<FileChange> fileListView = new ListView<>();
 
     private final LoadSlot<String> bodyLoadSlot;
+    private final LoadSlot<List<FileChange>> fileChangesLoadSlot;
     private final DiffPane diffPane;
 
     private RepositorySession session;
     private CommitNavigation navigation;
     private CommitRecord currentCommit;
+    private List<FileChange> displayedChanges = List.of();
     private boolean updatingFileList;
 
     public CommitDetailView(DiffService diffService,
@@ -103,6 +105,7 @@ public final class CommitDetailView extends VBox {
         this.onCommitShown = Objects.requireNonNull(onCommitShown, "onCommitShown");
         this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.bodyLoadSlot = new LoadSlot<>(backgroundExecutor);
+        this.fileChangesLoadSlot = new LoadSlot<>(backgroundExecutor);
         this.diffPane = new DiffPane(diffService, backgroundExecutor, this::reloadSelectedDiff);
 
         getStyleClass().add("commit-detail-view");
@@ -127,11 +130,13 @@ public final class CommitDetailView extends VBox {
     /** 离开 P5 或切换仓库时取消后台读取并释放引用。 */
     public void clear() {
         bodyLoadSlot.cancel();
+        fileChangesLoadSlot.cancel();
         diffPane.clear();
         copyFeedbackTimer.stop();
         session = null;
         navigation = null;
         currentCommit = null;
+        displayedChanges = List.of();
         subjectLabel.setText("");
         metaPane.getChildren().clear();
         hideBody();
@@ -139,6 +144,27 @@ public final class CommitDetailView extends VBox {
         fileFilterField.clear();
         fileListView.getItems().clear();
         updatingFileList = false;
+    }
+
+    /** 阶段二后台统计完成后平滑同步会话引用，不中断当前提交浏览。 */
+    public void updateSessionStats(RepositorySession fullSession) {
+        if (this.session == null || !this.session.repoRoot().equals(fullSession.repoRoot())) {
+            return;
+        }
+        this.session = fullSession;
+        if (currentCommit == null || currentCommit.statsReady()) {
+            return;
+        }
+        fullSession.findCommit(currentCommit.hash()).ifPresent(updated -> {
+            if (!updated.statsReady()) {
+                return;
+            }
+            fileChangesLoadSlot.cancel();
+            currentCommit = updated;
+            renderHeaderMetadata(updated);
+            applyLoadedChanges(updated.fileChanges());
+            onCommitShown.accept(updated);
+        });
     }
 
     /**
@@ -298,6 +324,7 @@ public final class CommitDetailView extends VBox {
 
     private void renderCurrentCommit() {
         bodyLoadSlot.cancel();
+        fileChangesLoadSlot.cancel();
         diffPane.cancelLoad();
         if (session == null || navigation == null) {
             return;
@@ -408,6 +435,12 @@ public final class CommitDetailView extends VBox {
     }
 
     private static void addStatsItems(List<Node> items, CommitRecord commit) {
+        if (!commit.statsReady()) {
+            Label pending = new Label("文件变更读取中…");
+            pending.getStyleClass().add("muted");
+            items.add(pending);
+            return;
+        }
         items.add(new Label(commit.filesChanged() + " 个文件"));
         Label addLabel = new Label("+" + commit.additions());
         addLabel.getStyleClass().add("additions");
@@ -418,21 +451,61 @@ public final class CommitDetailView extends VBox {
     }
 
     private void renderChangedFiles(CommitRecord commit) {
-        fileCountLabel.setText("变更文件 (" + commit.filesChanged() + ")");
         if (commit.isMerge()) {
             String firstParentShort = UiSupport.shortHash(commit.parentHashes().get(0));
             diffPane.showMergeBanner(firstParentShort);
         } else {
             diffPane.hideMergeBanner();
         }
-
+        if (commit.statsReady()) {
+            applyLoadedChanges(commit.fileChanges());
+            return;
+        }
+        displayedChanges = List.of();
+        fileCountLabel.setText("变更文件 (读取中…)");
         updatingFileList = true;
         fileFilterField.clear();
-        List<FileChange> changes = commit.fileChanges();
-        fileListView.setItems(FXCollections.observableArrayList(changes));
+        fileListView.getItems().clear();
+        updatingFileList = false;
+        fileListView.setPlaceholder(new Label("正在读取变更文件…"));
+        diffPane.resetDiffArea("读取中…", "正在按需读取该提交的变更文件…");
+
+        Path root = session.repoRoot();
+        String targetHash = commit.hash();
+        fileChangesLoadSlot.start(
+                token -> diffService.readCommitFileChanges(root, targetHash, token),
+                changes -> {
+                    if (currentCommit == null || !currentCommit.hash().equals(targetHash)) {
+                        return;
+                    }
+                    CommitRecord enriched = new CommitRecord(
+                            currentCommit.hash(), currentCommit.parentHashes(),
+                            currentCommit.authorName(), currentCommit.authorEmail(),
+                            currentCommit.authorTime(), currentCommit.subject(), changes, true);
+                    currentCommit = enriched;
+                    renderHeaderMetadata(enriched);
+                    applyLoadedChanges(changes);
+                    onCommitShown.accept(enriched);
+                },
+                error -> {
+                    if (currentCommit == null || !currentCommit.hash().equals(targetHash)) {
+                        return;
+                    }
+                    fileCountLabel.setText("变更文件 (读取失败)");
+                    fileListView.setPlaceholder(new Label("未能读取变更文件列表"));
+                    diffPane.resetDiffArea("读取失败", "按需读取变更文件失败，请稍后重试或等待后台统计完成。");
+                });
+    }
+
+    private void applyLoadedChanges(List<FileChange> changes) {
+        displayedChanges = List.copyOf(changes);
+        fileCountLabel.setText("变更文件 (" + displayedChanges.size() + ")");
+        updatingFileList = true;
+        fileFilterField.clear();
+        fileListView.setItems(FXCollections.observableArrayList(displayedChanges));
         updatingFileList = false;
 
-        if (changes.isEmpty()) {
+        if (displayedChanges.isEmpty()) {
             fileListView.setPlaceholder(new Label("该提交没有变更文件"));
             diffPane.resetDiffArea("（无变更文件）", "该提交没有修改任何文件");
         } else {
@@ -446,7 +519,7 @@ public final class CommitDetailView extends VBox {
         if (updatingFileList || currentCommit == null) {
             return;
         }
-        List<FileChange> allChanges = currentCommit.fileChanges();
+        List<FileChange> allChanges = displayedChanges;
         if (allChanges.isEmpty()) {
             return;
         }

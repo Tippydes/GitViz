@@ -76,6 +76,7 @@ public final class MainWindow {
     private RepositorySession session;
     private LoadingDialog loadingDialog;
     private LoadAttempt inFlight;
+    private CancellationToken stage2Token;
     /** 上次浏览的目录，作为目录选择器的初始位置；退出时写入 settings.json 的 lastBrowseDir。 */
     private Path lastBrowsedDirectory;
     /** 是否已注册系统深浅色偏好监听（ADR-0001）。 */
@@ -989,6 +990,7 @@ public final class MainWindow {
      *                     下拉框重新选中同一个仓库，条件保留（T22）
      */
     private void showWorkspace(RepositorySession newSession, boolean resetFilters) {
+        cancelStage2();
         session = newSession;
         // 下次打开目录选择器时从这里开始：仓库根目录比用户输入的那一层更有用
         lastBrowsedDirectory = newSession.repoRoot();
@@ -997,6 +999,73 @@ public final class MainWindow {
         content.getChildren().setAll(workspaceView);
         String name = newSession.hasCommits() ? newSession.displayName() : newSession.displayName() + "（空仓库）";
         stage.setTitle(BASE_TITLE + " — " + name);
+        if (!newSession.statsReady()) {
+            startStage2Stats(newSession);
+        }
+    }
+
+    private void cancelStage2() {
+        if (stage2Token != null) {
+            stage2Token.cancel();
+            stage2Token = null;
+        }
+    }
+
+    private void startStage2Stats(RepositorySession stage1Session) {
+        final edu.pbl.gitviz.service.RepositoryLoader loader = context.repositoryLoader();
+        final CancellationToken token = new CancellationToken();
+        stage2Token = token;
+        Task<Void> stage2Task = new Task<>() {
+            @Override
+            protected Void call() throws Exception {
+                RepositorySession fullSession = loader.completeFullStats(stage1Session, token);
+                if (token.isCancelled()) {
+                    return null;
+                }
+                Platform.runLater(() -> {
+                    if (stage2Token != token || token.isCancelled() || session != stage1Session) {
+                        return;
+                    }
+                    session = fullSession;
+                    workspaceView.updateSessionStats(fullSession);
+                });
+
+                edu.pbl.gitviz.service.CacheStatus cacheStatus;
+                try {
+                    cacheStatus = loader.writeCacheForSession(fullSession, token);
+                } catch (OpenFailure failure) {
+                    if (failure.isCancellation() || token.isCancelled()) {
+                        return null;
+                    }
+                    cacheStatus = edu.pbl.gitviz.service.CacheStatus.writeFailed();
+                } catch (RuntimeException e) {
+                    if (token.isCancelled()) {
+                        return null;
+                    }
+                    cacheStatus = edu.pbl.gitviz.service.CacheStatus.writeFailed();
+                }
+                final edu.pbl.gitviz.service.CacheStatus finalStatus = cacheStatus;
+                Platform.runLater(() -> {
+                    if (stage2Token == token) {
+                        stage2Token = null;
+                        if (!token.isCancelled() && session == fullSession) {
+                            session = fullSession.withCacheStatus(finalStatus);
+                            workspaceView.updateCacheStatus(finalStatus);
+                        }
+                    }
+                });
+                return null;
+            }
+        };
+        stage2Task.setOnFailed(event -> clearStage2Token(token));
+        stage2Task.setOnCancelled(event -> clearStage2Token(token));
+        context.runInBackground(stage2Task);
+    }
+
+    private void clearStage2Token(CancellationToken token) {
+        if (stage2Token == token) {
+            stage2Token = null;
+        }
     }
 
     /** 目录选择器的初始位置：上次浏览的目录；它已不存在时回到用户主目录。 */
@@ -1023,6 +1092,7 @@ public final class MainWindow {
 
     /** T20 / T25：离开当前仓库回到首页或关闭窗口前，把内存中的当前子页写入 repositories.json。 */
     private void saveCurrentActiveTab() {
+        cancelStage2();
         if (session != null) {
             context.registry().updateLastActiveTab(session.record().repoId(), workspaceView.activeTab());
         }

@@ -526,7 +526,7 @@ public final class RepositoryStore {
             return false;
         }
         records.remove(removed);
-        removePathIndex(removed);
+        removeRecordIndex(removed);
         save();
         return true;
     }

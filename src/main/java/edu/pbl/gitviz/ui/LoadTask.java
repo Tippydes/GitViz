@@ -67,9 +67,7 @@ final class LoadTask extends Task<RepositorySession> {
     @Override
     protected RepositorySession call() throws Exception {
         try {
-            return countsAsOpen
-                    ? loader.load(path, token, this::publish)
-                    : loader.loadForRefresh(path, token, this::publish);
+            return loader.loadStage1(path, token, countsAsOpen, this::publish);
         } catch (OpenFailure failure) {
             // 只有“路径不存在”才需要 P9 的“重新定位…”，这时才做一次真实路径预查。
             // 正常打开新仓库不做全表扫描：记录里可能有断开的网络盘，逐条 toRealPath() 会拖慢打开，

@@ -172,8 +172,9 @@ public final class CommitSummaryView extends VBox {
         items.add(UiSupport.dot());
         addParentItem(items, commit, visibleHashes);
         items.add(UiSupport.dot());
-        Label stats = new Label("变更 " + commit.filesChanged() + " 个文件 · +" + commit.additions()
-                + " −" + commit.deletions());
+        Label stats = new Label(commit.statsReady()
+                ? "变更 " + commit.filesChanged() + " 个文件 · +" + commit.additions() + " −" + commit.deletions()
+                : "文件变更：后台统计中…");
         stats.getStyleClass().add("summary-stats");
         items.add(stats);
         metaPane.getChildren().setAll(items);

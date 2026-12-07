@@ -20,9 +20,15 @@ import java.util.regex.Pattern;
  * @param fileChanges  文件变更；合并提交为相对第一父提交的变更，空提交为空列表
  */
 public record CommitRecord(String hash, List<String> parentHashes, String authorName, String authorEmail,
-                           Optional<AuthorTime> authorTime, String subject, List<FileChange> fileChanges) {
+                           Optional<AuthorTime> authorTime, String subject, List<FileChange> fileChanges,
+                           boolean statsReady) {
 
     private static final Pattern HASH = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
+
+    public CommitRecord(String hash, List<String> parentHashes, String authorName, String authorEmail,
+                        Optional<AuthorTime> authorTime, String subject, List<FileChange> fileChanges) {
+        this(hash, parentHashes, authorName, authorEmail, authorTime, subject, fileChanges, true);
+    }
 
     public CommitRecord {
         requireHash(hash, "hash");
