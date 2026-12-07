@@ -31,6 +31,7 @@ public final class RepositorySession {
     private final RepositoryRecord record;
     private final CacheStatus cacheStatus;
     private final boolean statsReady;
+    private final boolean cacheCorruptRebuild;
 
     /**
      * @param commits     已按显示顺序（作者时间倒序）排好的提交
@@ -40,17 +41,26 @@ public final class RepositorySession {
      */
     public RepositorySession(Path repoRoot, HeadInfo head, List<CommitRecord> commits, List<String> warnings,
                              RepositoryRecord record, CacheStatus cacheStatus) {
-        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus, true);
+        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus,
+                true, false);
     }
 
     public RepositorySession(Path repoRoot, HeadInfo head, List<CommitRecord> commits, List<String> warnings,
                              RepositoryRecord record, CacheStatus cacheStatus, boolean statsReady) {
-        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus, statsReady);
+        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus,
+                statsReady, false);
+    }
+
+    public RepositorySession(Path repoRoot, HeadInfo head, List<CommitRecord> commits, List<String> warnings,
+                             RepositoryRecord record, CacheStatus cacheStatus,
+                             boolean statsReady, boolean cacheCorruptRebuild) {
+        this(repoRoot, Optional.of(Objects.requireNonNull(head, "head")), commits, warnings, record, cacheStatus,
+                statsReady, cacheCorruptRebuild);
     }
 
     private RepositorySession(Path repoRoot, Optional<HeadInfo> head, List<CommitRecord> commits,
                               List<String> warnings, RepositoryRecord record, CacheStatus cacheStatus,
-                              boolean statsReady) {
+                              boolean statsReady, boolean cacheCorruptRebuild) {
         this.repoRoot = Objects.requireNonNull(repoRoot, "repoRoot");
         this.head = head.orElse(null);
         this.commits = List.copyOf(commits);
@@ -66,6 +76,7 @@ public final class RepositorySession {
         this.record = Objects.requireNonNull(record, "record");
         this.cacheStatus = Objects.requireNonNull(cacheStatus, "cacheStatus");
         this.statsReady = statsReady;
+        this.cacheCorruptRebuild = cacheCorruptRebuild;
     }
 
     private RepositorySession(RepositorySession base, RepositoryRecord newRecord) {
@@ -78,6 +89,7 @@ public final class RepositorySession {
         this.record = Objects.requireNonNull(newRecord, "newRecord");
         this.cacheStatus = base.cacheStatus;
         this.statsReady = base.statsReady;
+        this.cacheCorruptRebuild = base.cacheCorruptRebuild;
     }
 
     /** 这次打开对应的仓库记录；界面层在校验成功后把它交给 {@link RepositoryRegistry} 写盘。 */
@@ -95,11 +107,22 @@ public final class RepositorySession {
         return statsReady;
     }
 
+    /** 阶段一是否因旧缓存损坏而触发全量重建（用于阶段二写缓存后报告 REBUILT_CORRUPT）。 */
+    public boolean cacheCorruptRebuild() {
+        return cacheCorruptRebuild;
+    }
+
     /** 阶段二完成后，用完整文件变更数据构造新的不可变会话。 */
     public RepositorySession withStatsReady(List<CommitRecord> fullCommits, List<String> newWarnings,
                                             CacheStatus newCacheStatus) {
         return new RepositorySession(repoRoot, Optional.ofNullable(head), fullCommits, newWarnings,
-                record, newCacheStatus, true);
+                record, newCacheStatus, true, cacheCorruptRebuild);
+    }
+
+    /** 后台写缓存完成后，构造携带最终缓存状态的不可变会话。 */
+    public RepositorySession withCacheStatus(CacheStatus newCacheStatus) {
+        return new RepositorySession(repoRoot, Optional.ofNullable(head), commits, warnings,
+                record, newCacheStatus, statsReady, cacheCorruptRebuild);
     }
 
     /**
@@ -107,7 +130,8 @@ public final class RepositorySession {
      * 所以不读取提交，直接构建一个空会话，由 P3 显示空状态。空仓库不建缓存（§3.4.6）。
      */
     public static RepositorySession empty(Path repoRoot, RepositoryRecord record) {
-        return new RepositorySession(repoRoot, Optional.empty(), List.of(), List.of(), record, CacheStatus.none(), true);
+        return new RepositorySession(repoRoot, Optional.empty(), List.of(), List.of(),
+                record, CacheStatus.none(), true, false);
     }
 
     /** 这次打开的数据是从缓存读的还是重新读取的，以及缓存是否写成功（§2.2.2⑦ 状态栏）。 */

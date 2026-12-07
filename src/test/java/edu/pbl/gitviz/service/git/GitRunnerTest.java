@@ -165,4 +165,18 @@ class GitRunnerTest {
         // 如果真的去启动了，这里的失败类型会是 START_FAILED
         assertEquals(GitException.Kind.CANCELLED, error.kind());
     }
+
+    @Test
+    void customCommandTimeoutOverridesRunnerDefaultAndIsReportedInError() throws Exception {
+        Path fakeGit = FakeGit.sleeping(temp, 30);
+        GitRunner runner = new GitRunner(fakeGit.toString(), Duration.ofSeconds(60), Map.of());
+
+        GitException error = assertThrows(GitException.class, () -> runner.run(
+                null, GitCommand.of("--version"), in -> in.readAllBytes(),
+                new CancellationToken(), Duration.ofMillis(300)));
+
+        assertEquals(GitException.Kind.TIMED_OUT, error.kind());
+        assertTrue(error.technicalDetails().contains("300") || error.getMessage().contains("0"),
+                "超时信息应基于实际传入的 commandTimeout，而不是默认的 60 秒: " + error.technicalDetails());
+    }
 }

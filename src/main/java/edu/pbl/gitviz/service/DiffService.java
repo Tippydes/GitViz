@@ -10,6 +10,7 @@ import edu.pbl.gitviz.service.git.GitService;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -29,6 +30,7 @@ public final class DiffService {
     /** 用 Supplier 而不是固定实例：设置页改了 git 可执行文件后，新的调用立即生效（#18）。 */
     private final Supplier<GitService> git;
     private final Map<BodyKey, String> bodyCache;
+    private final Map<BodyKey, List<FileChange>> fileChangesCache;
     private final Map<DiffKey, FileDiff> diffCache;
 
     public DiffService(GitService git) {
@@ -54,6 +56,7 @@ public final class DiffService {
         Objects.requireNonNull(git, "git");
         this.git = () -> Objects.requireNonNull(git.get(), "git.get()");
         this.bodyCache = lruCache(requirePositive(bodyCacheCapacity, "正文缓存容量"));
+        this.fileChangesCache = lruCache(requirePositive(bodyCacheCapacity, "变更文件缓存容量"));
         this.diffCache = lruCache(requirePositive(diffCacheCapacity, "差异缓存容量"));
     }
 
@@ -78,6 +81,30 @@ public final class DiffService {
             bodyCache.put(key, body);
         }
         return body;
+    }
+
+    /**
+     * 按需读取单条提交的文件变更列表（供阶段一后台统计尚未完成时在 P5 详情页使用）。
+     */
+    public List<FileChange> readCommitFileChanges(Path repoRoot, String commitHash, CancellationToken token)
+            throws GitException {
+        Objects.requireNonNull(repoRoot, "repoRoot");
+        Objects.requireNonNull(commitHash, "commitHash");
+        Objects.requireNonNull(token, "token");
+
+        BodyKey key = new BodyKey(repoRoot.toAbsolutePath().normalize(), commitHash);
+        synchronized (fileChangesCache) {
+            List<FileChange> cached = fileChangesCache.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+
+        List<FileChange> changes = List.copyOf(git.get().readCommitFileChanges(key.repoRoot(), commitHash, token));
+        synchronized (fileChangesCache) {
+            fileChangesCache.put(key, changes);
+        }
+        return changes;
     }
 
     /**

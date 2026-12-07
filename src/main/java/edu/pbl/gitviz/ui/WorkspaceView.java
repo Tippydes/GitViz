@@ -231,6 +231,32 @@ public final class WorkspaceView extends BorderPane {
         }
     }
 
+    /**
+     * 阶段二后台文件变更统计完成后平滑更新当前会话，不退出 P5 详情页、不清空选中与筛选状态。
+     */
+    public void updateSessionStats(RepositorySession fullSession) {
+        if (currentSession == null || !currentSession.repoRoot().equals(fullSession.repoRoot())) {
+            return;
+        }
+        currentSession = fullSession;
+        warningLabel.setText(String.join("；", fullSession.warnings()));
+        warningLabel.setTooltip(fullSession.warnings().isEmpty() ? null
+                : new Tooltip(String.join("\n", fullSession.warnings())));
+        historyView.updateSessionStats(fullSession);
+        commitDetailView.updateSessionStats(fullSession);
+        markStatsDirtyAndRefresh();
+        refreshStatusBar();
+    }
+
+    /** 阶段二后台缓存写盘完成后更新状态栏的缓存结论（如已写入 / 未能写入缓存）。 */
+    public void updateCacheStatus(edu.pbl.gitviz.service.CacheStatus cacheStatus) {
+        if (currentSession == null) {
+            return;
+        }
+        currentSession = currentSession.withCacheStatus(cacheStatus);
+        refreshStatusBar();
+    }
+
     /** 内存中记录的当前停留子页（T07、§3.6 ⑦⑧）；P5 详情页归属于 HISTORY。 */
     public ActiveTab activeTab() {
         return activeTab;
@@ -618,7 +644,7 @@ public final class WorkspaceView extends BorderPane {
         String scopeSummary = StatsService.describeScope(
                 result.dateRange(), result.criteria(), currentSession.authors());
         currentStatsReport = report;
-        statsView.update(report, scopeSummary, !currentSession.hasCommits(),
+        statsView.update(report, scopeSummary, !currentSession.hasCommits(), currentSession.statsReady(),
                 new StatsView.DateScope(result.dateRange(), result.criteria().from(), result.criteria().to()),
                 result.timeDisplay());
         statsDirty = false;
@@ -666,6 +692,9 @@ public final class WorkspaceView extends BorderPane {
         if (!cacheText.isEmpty()) {
             summary.append(" · ").append(cacheText);
         }
+        if (currentSession != null && !currentSession.statsReady()) {
+            summary.append(" · 提交列表已就绪，正在后台统计文件变更…");
+        }
         statusSummaryLabel.setText(summary.toString());
         shortcutsLabel.setText(HISTORY_SHORTCUTS);
     }
@@ -679,7 +708,11 @@ public final class WorkspaceView extends BorderPane {
         int total = currentSession == null ? 0 : currentSession.commitCount();
         int visible = currentStatsReport == null ? 0 : currentStatsReport.totalCommits();
         int authors = currentStatsReport == null ? 0 : currentStatsReport.authorCount();
-        statusSummaryLabel.setText("共 " + total + " 条提交 · 统计范围内 " + visible + " 条 · " + authors + " 位作者");
+        String text = "共 " + total + " 条提交 · 统计范围内 " + visible + " 条 · " + authors + " 位作者";
+        if (currentSession != null && !currentSession.statsReady()) {
+            text += " · 正在后台统计文件变更…";
+        }
+        statusSummaryLabel.setText(text);
         shortcutsLabel.setText(STATS_SHORTCUTS);
     }
 
@@ -730,8 +763,11 @@ public final class WorkspaceView extends BorderPane {
                 statusHintTimer.playFromStart();
                 return;
             }
+            String filePart = commit.statsReady()
+                    ? commit.filesChanged() + " 个文件"
+                    : "文件变更按需读取中";
             statusSummaryLabel.setText("提交 " + commit.shortHash()
-                    + " · " + commit.filesChanged() + " 个文件 · 文本差异按需读取");
+                    + " · " + filePart + " · 文本差异按需读取");
             shortcutsLabel.setText(DETAIL_SHORTCUTS);
         }
     }

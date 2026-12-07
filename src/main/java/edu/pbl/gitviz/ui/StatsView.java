@@ -141,6 +141,7 @@ public final class StatsView extends ScrollPane {
     private TimeDisplay currentTimeDisplay = TimeDisplay.defaults();
     private TimeGranularity manualGranularity;
     private DateScope lastDateScope;
+    private boolean statsReady = true;
     private boolean syncingGranularity;
     private Boolean compactCards;
     private Boolean compactCharts;
@@ -182,6 +183,14 @@ public final class StatsView extends ScrollPane {
      */
     public void update(StatsService.Report report, String scopeSummary, boolean emptyRepository,
                        DateScope dateScope, TimeDisplay timeDisplay) {
+        update(report, scopeSummary, emptyRepository, true, dateScope, timeDisplay);
+    }
+
+    /**
+     * 用最新统计结果刷新 P4（{@code statsReady} 为 false 时表示阶段二仍在后台统计文件变更）。
+     */
+    public void update(StatsService.Report report, String scopeSummary, boolean emptyRepository,
+                       boolean statsReady, DateScope dateScope, TimeDisplay timeDisplay) {
         Objects.requireNonNull(report, "report");
         Objects.requireNonNull(scopeSummary, "scopeSummary");
         Objects.requireNonNull(dateScope, "dateScope");
@@ -189,6 +198,7 @@ public final class StatsView extends ScrollPane {
 
         this.currentReport = report;
         this.currentTimeDisplay = timeDisplay;
+        this.statsReady = statsReady;
         if (!Objects.equals(dateScope, lastDateScope)) {
             manualGranularity = null;
         }
@@ -335,10 +345,16 @@ public final class StatsView extends ScrollPane {
         spanSub.setText(hasSpan ? report.spanStart() + " ~ " + report.spanEnd() : "");
         setNodeVisible(spanSub, hasSpan);
 
-        additionsValue.setText("+" + StatsChartFormat.formatInteger(report.totalAdditions()));
-        deletionsValue.setText("−" + StatsChartFormat.formatInteger(report.totalDeletions()));
-        filesChangedSub.setText(StatsChartFormat.formatFileChanges(
-                report.totalFilesChanged(), report.binaryFilesChanged()));
+        if (!statsReady) {
+            additionsValue.setText("统计中");
+            deletionsValue.setText("");
+            filesChangedSub.setText("正在后台统计文件变更…");
+        } else {
+            additionsValue.setText("+" + StatsChartFormat.formatInteger(report.totalAdditions()));
+            deletionsValue.setText("−" + StatsChartFormat.formatInteger(report.totalDeletions()));
+            filesChangedSub.setText(StatsChartFormat.formatFileChanges(
+                    report.totalFilesChanged(), report.binaryFilesChanged()));
+        }
     }
 
     private VBox createBarChartCard() {
@@ -483,13 +499,13 @@ public final class StatsView extends ScrollPane {
 
         TableColumn<StatsService.AuthorDetail, Long> additionsCol = new TableColumn<>("增加");
         additionsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().additions()));
-        additionsCol.setCellFactory(col -> numericCell(v -> "+" + StatsChartFormat.formatInteger(v), "additions"));
+        additionsCol.setCellFactory(col -> lineStatCell(v -> "+" + StatsChartFormat.formatInteger(v), "additions"));
         UiSupport.sizedColumn(additionsCol, 60, 78, 120);
         authorTableComparators.put(additionsCol, Comparator.comparingLong(StatsService.AuthorDetail::additions));
 
         TableColumn<StatsService.AuthorDetail, Long> deletionsCol = new TableColumn<>("删除");
         deletionsCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().deletions()));
-        deletionsCol.setCellFactory(col -> numericCell(v -> "−" + StatsChartFormat.formatInteger(v), "deletions"));
+        deletionsCol.setCellFactory(col -> lineStatCell(v -> "−" + StatsChartFormat.formatInteger(v), "deletions"));
         UiSupport.sizedColumn(deletionsCol, 60, 78, 120);
         authorTableComparators.put(deletionsCol, Comparator.comparingLong(StatsService.AuthorDetail::deletions));
 
@@ -556,6 +572,29 @@ public final class StatsView extends ScrollPane {
             }
             return true;
         });
+    }
+
+    private TableCell<StatsService.AuthorDetail, Long> lineStatCell(
+            Function<Long, String> formatter, String extraStyleClass) {
+        return new TableCell<>() {
+            {
+                getStyleClass().add("stats-table-num");
+                if (extraStyleClass != null) {
+                    getStyleClass().add(extraStyleClass);
+                }
+                setAlignment(Pos.CENTER_RIGHT);
+            }
+
+            @Override
+            protected void updateItem(Long value, boolean empty) {
+                super.updateItem(value, empty);
+                if (empty || value == null) {
+                    setText(null);
+                } else {
+                    setText(statsReady ? formatter.apply(value) : "统计中");
+                }
+            }
+        };
     }
 
     private static <T> TableCell<StatsService.AuthorDetail, T> numericCell(
@@ -751,6 +790,13 @@ public final class StatsView extends ScrollPane {
     }
 
     private void renderStackedBarChart(StatsService.Report report) {
+        if (!statsReady) {
+            stackedSubtitle.setText("堆叠条形图 · 后台统计中");
+            Label pending = new Label("正在后台统计各作者代码增删行数，完成后自动更新…");
+            pending.getStyleClass().add("muted");
+            stackedBarsBox.getChildren().setAll(pending);
+            return;
+        }
         List<StatsService.AuthorBar> bars = report.authorBars();
         boolean hasOther = bars.stream().anyMatch(StatsService.AuthorBar::other);
         stackedSubtitle.setText(hasOther ? "堆叠条形图 · 前 10 名，其余合并为“其他”" : "堆叠条形图 · 按提交数从多到少");

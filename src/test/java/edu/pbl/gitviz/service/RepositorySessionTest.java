@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import static edu.pbl.gitviz.service.TestCommits.commit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,5 +95,31 @@ class RepositorySessionTest {
         assertEquals(session.warnings(), updated.warnings());
         assertEquals(session.head(), updated.head());
         assertEquals(session.cacheStatus(), updated.cacheStatus());
+    }
+
+    @Test
+    void withStatsReadyAndWithCacheStatusProduceNewImmutableSessions() {
+        CommitRecord metaOnly = new CommitRecord(
+                "a000000000000000000000000000000000000001", List.of(), "李同学", "li@example.com",
+                java.util.Optional.empty(), "初始化", List.of(), false);
+        RepositoryRecord record = RepositoryRecord.firstOpened(UUID.randomUUID(), REPO,
+                metaOnly.hash(), 1, OffsetDateTime.parse("2026-11-30T09:00:00+08:00"));
+        RepositorySession stage1 = new RepositorySession(REPO,
+                new HeadInfo(metaOnly.hash(), "refs/heads/main"), List.of(metaOnly), List.of(), record,
+                CacheStatus.none(), false, true);
+
+        assertFalse(stage1.statsReady());
+        assertTrue(stage1.cacheCorruptRebuild());
+
+        CommitRecord fullCommit = commit(metaOnly.hash(), "李同学", "li@example.com", "初始化",
+                "2026-11-01T10:00:00+08:00");
+        RepositorySession stage2 = stage1.withStatsReady(List.of(fullCommit), List.of("w"), CacheStatus.none());
+        assertTrue(stage2.statsReady());
+        assertFalse(stage1.statsReady(), "原阶段一会话必须保持不可变");
+        assertTrue(stage2.cacheCorruptRebuild());
+
+        RepositorySession cached = stage2.withCacheStatus(CacheStatus.rebuilt());
+        assertEquals(CacheStatus.Kind.REBUILT_CORRUPT, cached.cacheStatus().kind());
+        assertEquals(CacheStatus.Kind.NONE, stage2.cacheStatus().kind());
     }
 }

@@ -277,7 +277,9 @@ public final class TimelineView extends VBox {
             }
             subjectLabel.setText(UiSupport.commitSubjectText(commit.subject(), bookmarked));
             authorLabel.setText(commit.authorName());
-            statsLabel.setText("+" + commit.additions() + " −" + commit.deletions());
+            statsLabel.setText(commit.statsReady()
+                    ? "+" + commit.additions() + " −" + commit.deletions()
+                    : "统计中");
 
             dot.getStyleClass().setAll(dotStyleClasses(commit));
             // 首尾行用透明占位保持圆点居中；相邻行的下段/上段相接，竖线连续（§2.2.2 ④）

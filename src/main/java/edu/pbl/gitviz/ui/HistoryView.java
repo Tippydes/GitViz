@@ -287,6 +287,26 @@ public final class HistoryView extends VBox {
         }
     }
 
+    /**
+     * 阶段二后台统计完成后平滑更新提交列表与摘要，不复位滚动位置、选中项与筛选条件。
+     */
+    public void updateSessionStats(RepositorySession session) {
+        if (!Objects.equals(sessionRoot, session.repoRoot())) {
+            return;
+        }
+        OptionalDouble prevScroll = tableScrollPosition();
+        allCommits = session.commits();
+        applyFilter();
+        if (prevScroll.isPresent() && listToggle.isSelected()) {
+            double pos = prevScroll.getAsDouble();
+            Platform.runLater(() -> {
+                if (table.lookup(".virtual-flow") instanceof VirtualFlow<?> flow) {
+                    flow.setPosition(pos);
+                }
+            });
+        }
+    }
+
     /** P10 保存前准备条件快照（T16）：先丢弃尚未满 300 ms 防抖的关键词输入，防止弹窗期间写回。 */
     public FilterSnapshot snapshotForPreset() {
         filterBar.discardPendingKeyword();

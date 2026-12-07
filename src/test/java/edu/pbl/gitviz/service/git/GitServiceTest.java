@@ -415,4 +415,28 @@ class GitServiceTest {
 
         assertFalse(git.isAncestor(temp, root, merge));
     }
+
+    @Test
+    void stage1MetadataStage2NoRenamesAndOnDemandShowFileChanges() throws GitException {
+        TestRepo repo = TestRepo.init(temp);
+        repo.write("a.txt", "一\n二\n三\n").commit("初始");
+        String renameHash = repo.rename("a.txt", "b.txt").write("b.txt", "一\n二\n三\n四\n").commit("改名并修改");
+
+        GitService git = repo.gitService();
+        GitService.LogResult meta = git.readMetadataLogWithWarnings(repo.root(), "HEAD", c -> {}, new CancellationToken());
+        assertEquals(2, meta.commits().size());
+        assertFalse(meta.commits().get(0).statsReady());
+        assertEquals(List.of(), meta.commits().get(0).fileChanges());
+
+        GitService.LogResult stage2 = git.readStage2LogWithWarnings(repo.root(), "HEAD", new CancellationToken());
+        assertEquals(2, stage2.commits().size());
+        assertTrue(stage2.commits().get(0).statsReady());
+        assertEquals(List.of(ChangeType.D, ChangeType.A),
+                stage2.commits().get(0).fileChanges().stream().map(FileChange::changeType).toList(),
+                "阶段二使用 --no-renames，不执行 O(D*A) 重命名相似度比对");
+
+        List<FileChange> detailChanges = git.readCommitFileChanges(repo.root(), renameHash, new CancellationToken());
+        assertEquals(List.of(new FileChange("b.txt", "a.txt", ChangeType.R, 1, 0, false)), detailChanges,
+                "单提交详情通过 git show -M 按需读取时仍保留准确重命名识别");
+    }
 }

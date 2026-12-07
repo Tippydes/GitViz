@@ -233,7 +233,7 @@ public final class GitRunner {
                 throw GitException.cancelled(commandLine);
             }
             if (timedOut.get()) {
-                throw GitException.timedOut(commandLine, timeout, errorText);
+                throw GitException.timedOut(commandLine, commandTimeout, errorText);
             }
             if (readFailure != null) {
                 // git 自己先失败了，输出不完整是结果而不是原因

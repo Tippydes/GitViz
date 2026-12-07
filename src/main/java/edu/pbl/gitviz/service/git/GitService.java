@@ -51,6 +51,10 @@ public final class GitService {
             "--format=", "--patch", "--diff-merges=first-parent", "-M",
             "--root", "--no-textconv", "--no-ext-diff", "--no-color", "--no-show-signature");
 
+    private static final List<String> SHOW_CHANGES_OPTIONS = List.of(
+            "--format=", "--raw", "--numstat", "-M", "-z", "--diff-merges=first-parent",
+            "--root", "--no-textconv", "--no-ext-diff", "--no-color", "--no-show-signature");
+
     private final GitRunner runner;
 
     /** 从 PATH 查找 git，超时 60 秒。 */
@@ -272,23 +276,26 @@ public final class GitService {
      */
     public LogResult readLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
                                          CancellationToken token) throws GitException {
-        return readLogWithWarnings(repo, revisions, onCommit, token, STAGE2_TIMEOUT);
-    }
-
-    public LogResult readLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
-                                         CancellationToken token, Duration timeout) throws GitException {
-        return runLog(repo, revisions, LOG_OPTIONS, onCommit, token, timeout);
+        return runLog(repo, revisions, LOG_OPTIONS, true, onCommit, token, null);
     }
 
     /**
      * 阶段二全历史文件变更统计：使用 {@code --no-renames} 消除大重构提交的 O(D*A) 耗时，并允许更长超时。
      */
-    public LogResult readStage2LogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
-                                               CancellationToken token) throws GitException {
-        return runLog(repo, revisions, STAGE2_LOG_OPTIONS, onCommit, token, STAGE2_TIMEOUT);
+    public LogResult readStage2LogWithWarnings(Path repo, String revisions, CancellationToken token)
+            throws GitException {
+        return runLog(repo, revisions, STAGE2_LOG_OPTIONS, true, commit -> {}, token, STAGE2_TIMEOUT);
     }
 
-    private LogResult runLog(Path repo, String revisions, List<String> options,
+    /**
+     * 仅读取提交元数据（阶段一快速首屏，不触发 {@code --raw} / {@code --numstat} / {@code -M}）。
+     */
+    public LogResult readMetadataLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
+                                                 CancellationToken token) throws GitException {
+        return runLog(repo, revisions, METADATA_LOG_OPTIONS, false, onCommit, token, null);
+    }
+
+    private LogResult runLog(Path repo, String revisions, List<String> options, boolean withStats,
                              Consumer<CommitRecord> onCommit, CancellationToken token, Duration timeout)
             throws GitException {
         requireRevision(revisions, "revisions");
@@ -298,32 +305,37 @@ public final class GitService {
         args.add("--");
 
         List<CommitRecord> commits = new ArrayList<>();
-        GitResult<Integer> result = runner.run(repo, GitCommand.of("log", args),
-                stdout -> GitLogParser.parse(stdout, commit -> {
+        GitRunner.StdoutReader<Integer> reader = stdout -> withStats
+                ? GitLogParser.parse(stdout, commit -> {
                     commits.add(commit);
                     onCommit.accept(commit);
-                }), token, timeout).requireSuccess();
+                })
+                : GitLogParser.parseMetadata(stdout, commit -> {
+                    commits.add(commit);
+                    onCommit.accept(commit);
+                });
+        GitResult<Integer> result = (timeout == null
+                ? runner.run(repo, GitCommand.of("log", args), reader, token)
+                : runner.run(repo, GitCommand.of("log", args), reader, token, timeout))
+                .requireSuccess();
         return new LogResult(commits, warningsFrom(result.stderr()));
     }
 
     /**
-     * 仅读取提交元数据（阶段一快速首屏，不触发 {@code --raw} / {@code --numstat} / {@code -M}）。
+     * 按需读取单条提交的文件变更列表（供阶段一后台统计尚未完成时在 P5 详情页即时展示）。
      */
-    public LogResult readMetadataLogWithWarnings(Path repo, String revisions, Consumer<CommitRecord> onCommit,
-                                                 CancellationToken token) throws GitException {
-        requireRevision(revisions, "revisions");
-        List<String> args = new ArrayList<>(METADATA_LOG_OPTIONS.size() + 2);
-        args.add(revisions);
-        args.addAll(METADATA_LOG_OPTIONS);
+    public List<FileChange> readCommitFileChanges(Path repo, String commitHash, CancellationToken token)
+            throws GitException {
+        Objects.requireNonNull(repo, "repo");
+        requireRevision(commitHash, "commitHash");
+        Objects.requireNonNull(token, "token");
+        List<String> args = new ArrayList<>(SHOW_CHANGES_OPTIONS.size() + 2);
+        args.addAll(SHOW_CHANGES_OPTIONS);
+        args.add(commitHash);
         args.add("--");
-
-        List<CommitRecord> commits = new ArrayList<>();
-        GitResult<Integer> result = runner.run(repo, GitCommand.of("log", args),
-                stdout -> GitLogParser.parseMetadata(stdout, commit -> {
-                    commits.add(commit);
-                    onCommit.accept(commit);
-                }), token).requireSuccess();
-        return new LogResult(commits, warningsFrom(result.stderr()));
+        GitResult<List<FileChange>> result = runner.run(repo, GitCommand.of("show", args),
+                GitLogParser::parseFileChanges, token).requireSuccess();
+        return result.stdout();
     }
 
     /**

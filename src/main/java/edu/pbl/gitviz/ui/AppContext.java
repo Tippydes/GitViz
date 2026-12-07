@@ -45,7 +45,7 @@ public final class AppContext {
 
     /** 随设置中的 git 可执行文件变化而替换；差异读取经 Supplier 在后台线程跟随（#18），volatile 保证跨线程可见性。 */
     private volatile GitService gitService;
-    private RepositoryLoader repositoryLoader;
+    private volatile RepositoryLoader repositoryLoader;
 
     private AppContext(GitService gitService, PersistenceService persistence,
                        RepositoryRegistry registry, SettingsService settingsService,

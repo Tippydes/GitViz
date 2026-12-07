@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -310,5 +311,34 @@ class GitLogParserTest {
             buffer[offset] = data[position++];
             return 1;
         }
+    }
+
+    @Test
+    void parseMetadataSetsStatsReadyFalseAndSkipsFileChanges() throws IOException {
+        byte[] output = bytes(
+                header(H1, H2, "张同学", "zhang@example.com", 1700000000L, "+0800", "纯元数据提交") + NUL);
+        List<CommitRecord> commits = new ArrayList<>();
+
+        int parsed = GitLogParser.parseMetadata(new ByteArrayInputStream(output), commits::add);
+
+        assertEquals(1, parsed);
+        assertEquals(1, commits.size());
+        CommitRecord commit = commits.get(0);
+        assertFalse(commit.statsReady(), "纯元数据解析的提交应标记为未就绪");
+        assertEquals(List.of(), commit.fileChanges());
+        assertEquals("张同学", commit.authorName());
+        assertEquals("纯元数据提交", commit.subject());
+    }
+
+    @Test
+    void parseFileChangesReadsRawAndNumstatFromGitShowOutput() throws IOException {
+        byte[] showOutput = bytes(
+                "\n:100644 100644 1111111 2222222 R100" + NUL + "old.txt" + NUL + "new.txt" + NUL
+                        + "3\t1\t" + NUL + "old.txt" + NUL + "new.txt" + NUL);
+
+        List<FileChange> changes = GitLogParser.parseFileChanges(new ByteArrayInputStream(showOutput));
+
+        assertEquals(List.of(new FileChange("new.txt", "old.txt", ChangeType.R, 3, 1, false)), changes);
+        assertEquals(List.of(), GitLogParser.parseFileChanges(new ByteArrayInputStream(new byte[0])));
     }
 }

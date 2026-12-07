@@ -1012,49 +1012,60 @@ public final class MainWindow {
     }
 
     private void startStage2Stats(RepositorySession stage1Session) {
-        CancellationToken token = new CancellationToken();
+        final edu.pbl.gitviz.service.RepositoryLoader loader = context.repositoryLoader();
+        final CancellationToken token = new CancellationToken();
         stage2Token = token;
-        Task<RepositorySession> statsTask = new Task<>() {
+        Task<Void> stage2Task = new Task<>() {
             @Override
-            protected RepositorySession call() throws Exception {
-                return context.repositoryLoader().completeFullStats(stage1Session, token);
-            }
-        };
-        statsTask.setOnSucceeded(event -> {
-            if (stage2Token != token || token.isCancelled() || session != stage1Session) {
-                return;
-            }
-            stage2Token = null;
-            RepositorySession fullSession = statsTask.getValue();
-            session = fullSession;
-            workspaceView.setSession(fullSession,
-                    context.registry().recentRepositories(context.settings().maxRecentRepos()), false);
-            context.runInBackground(new Task<Void>() {
-                @Override
-                protected Void call() {
+            protected Void call() throws Exception {
+                RepositorySession fullSession = loader.completeFullStats(stage1Session, token);
+                if (token.isCancelled()) {
+                    return null;
+                }
+                Platform.runLater(() -> {
+                    if (stage2Token != token || token.isCancelled() || session != stage1Session) {
+                        return;
+                    }
+                    session = fullSession;
+                    workspaceView.updateSessionStats(fullSession);
+                });
+
+                edu.pbl.gitviz.service.CacheStatus cacheStatus;
+                try {
+                    cacheStatus = loader.writeCacheForSession(fullSession, token);
+                } catch (OpenFailure failure) {
+                    if (failure.isCancellation() || token.isCancelled()) {
+                        return null;
+                    }
+                    cacheStatus = edu.pbl.gitviz.service.CacheStatus.writeFailed();
+                } catch (RuntimeException e) {
                     if (token.isCancelled()) {
                         return null;
                     }
-                    try {
-                        context.repositoryLoader().writeCacheForSession(fullSession, token);
-                    } catch (Exception ignored) {
-                        // 后台缓存写入失败不影响当前已就绪的会话
-                    }
-                    return null;
+                    cacheStatus = edu.pbl.gitviz.service.CacheStatus.writeFailed();
                 }
-            });
-        });
-        statsTask.setOnFailed(event -> {
-            if (stage2Token == token) {
-                stage2Token = null;
+                final edu.pbl.gitviz.service.CacheStatus finalStatus = cacheStatus;
+                Platform.runLater(() -> {
+                    if (stage2Token == token) {
+                        stage2Token = null;
+                        if (!token.isCancelled() && session == fullSession) {
+                            session = fullSession.withCacheStatus(finalStatus);
+                            workspaceView.updateCacheStatus(finalStatus);
+                        }
+                    }
+                });
+                return null;
             }
-        });
-        statsTask.setOnCancelled(event -> {
-            if (stage2Token == token) {
-                stage2Token = null;
-            }
-        });
-        context.runInBackground(statsTask);
+        };
+        stage2Task.setOnFailed(event -> clearStage2Token(token));
+        stage2Task.setOnCancelled(event -> clearStage2Token(token));
+        context.runInBackground(stage2Task);
+    }
+
+    private void clearStage2Token(CancellationToken token) {
+        if (stage2Token == token) {
+            stage2Token = null;
+        }
     }
 
     /** 目录选择器的初始位置：上次浏览的目录；它已不存在时回到用户主目录。 */
