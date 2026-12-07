@@ -447,7 +447,7 @@
     -fx-text-fill: -gv-muted;
 }
 
-.summary-view-diff {
+.summary-actions .button {
     -fx-font-size: 0.857em;
 }
 

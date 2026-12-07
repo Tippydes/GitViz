@@ -118,7 +118,6 @@ public final class CommitSummaryView extends VBox {
         hashRow.getChildren().addAll(hashLabel, copyButton);
 
         Button viewDiff = new Button("查看差异");
-        viewDiff.getStyleClass().add("summary-view-diff");
         viewDiff.setTooltip(UiSupport.tooltip("进入提交详情与差异页（双击提交或按 Enter 也可进入）"));
         viewDiff.setOnAction(event -> {
             if (current != null) {
@@ -133,6 +132,7 @@ public final class CommitSummaryView extends VBox {
                 onEditBookmark.accept(current);
             }
         });
+        actionBar.getStyleClass().add("summary-actions");
         actionBar.getChildren().addAll(viewDiff, editNote);
         actionBar.setAlignment(Pos.CENTER_LEFT);
 
