@@ -284,10 +284,10 @@ class RepositoryRemovalServiceTest {
         return registry.findById(record.repoId()).orElseThrow();
     }
 
-    private static RepositoryRecord recordAt(String name, int dayOffset, boolean pinned) {
+    private RepositoryRecord recordAt(String name, int dayOffset, boolean pinned) {
         OffsetDateTime openedAt = OffsetDateTime.now(CLOCK).minusDays(100 - dayOffset);
         return new RepositoryRecord(UUID.randomUUID().toString(),
-                Path.of("C:\\pbl\\" + name).toString(), name, "a".repeat(40),
+                temp.resolve("repos").resolve(name).toAbsolutePath().normalize().toString(), name, "a".repeat(40),
                 openedAt, openedAt, 1, 5, pinned, false, ActiveTab.HISTORY, null);
     }
 
