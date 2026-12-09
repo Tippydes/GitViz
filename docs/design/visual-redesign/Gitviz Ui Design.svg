@@ -1,0 +1,534 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 2260" width="1600" height="2260">
+  <defs>
+    <filter id="winShadow" x="-4%" y="-4%" width="108%" height="110%">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#0F172A" flood-opacity="0.10"/>
+    </filter>
+    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.05"/>
+    </filter>
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="areaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0.02"/>
+    </linearGradient>
+    <clipPath id="clipP3"><rect x="40" y="276" width="1520" height="780" rx="14"/></clipPath>
+    <clipPath id="clipP1"><rect x="40" y="1116" width="740" height="532" rx="14"/></clipPath>
+    <clipPath id="clipP5"><rect x="820" y="1116" width="740" height="532" rx="14"/></clipPath>
+    <clipPath id="clipP4"><rect x="40" y="1708" width="740" height="512" rx="14"/></clipPath>
+    <clipPath id="clipP6"><rect x="820" y="1708" width="740" height="512" rx="14"/></clipPath>
+  </defs>
+
+  <!-- Presentation Board Background -->
+  <rect width="1600" height="2260" fill="#EEF2F6"/>
+
+
+  <!-- Top Header Banner -->
+  <rect x="40" y="28" width="1520" height="192" rx="16" fill="#FFFFFF" stroke="#DCE3EC" stroke-width="1" filter="url(#cardShadow)"/>
+  <!-- Brand Icon -->
+  <rect x="68" y="56" width="52" height="52" rx="13" fill="url(#brandGrad)"/>
+  <circle cx="86" cy="72" r="4.5" fill="#FFFFFF"/>
+  <circle cx="86" cy="94" r="4.5" fill="#FFFFFF"/>
+  <circle cx="104" cy="83" r="4.5" fill="#93C5FD"/>
+  <line x1="86" y1="76.5" x2="86" y2="89.5" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M 86 76 C 86 83, 100 83, 100 83" fill="none" stroke="#93C5FD" stroke-width="2.5" stroke-linecap="round"/>
+
+  <text x="136" y="79" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="26" font-weight="700" fill="#0F172A">GitViz UI 视觉设计方案</text>
+  <text x="136" y="106" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" fill="#475569">严守现有三层架构与 P1–P10 页面结构 · 仅通过 JavaFX CSS（-gv-* 语义变量）与视觉层次升级 · 100% 只读安全浏览</text>
+
+  <!-- Architecture Compliance Badges -->
+  <rect x="68" y="132" width="138" height="26" rx="13.0" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/><text x="137.0" y="148.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#1D4ED8">MainWindow 1280×800</text>
+  <rect x="216" y="132" width="146" height="26" rx="13.0" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/><text x="289.0" y="148.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#334155">BorderPane 工作区外壳</text>
+  <rect x="372" y="132" width="128" height="26" rx="13.0" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="436.0" y="148.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#15803D">纯 JavaFX CSS 驱动</text>
+  <rect x="510" y="132" width="118" height="26" rx="13.0" fill="#FAF5FF" stroke="#E9D5FF" stroke-width="1"/><text x="569.0" y="148.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#7E22CE">浅色 / 深色双主题</text>
+
+  <!-- Token Swatches: Light & Dark -->
+  <rect x="760" y="48" width="376" height="152" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="778" y="72" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">浅色主题语义变量（gitviz.css .root）</text>
+
+<rect x="778" y="84" width="18" height="18" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/><text x="803" y="97" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-surface</text><text x="944" y="97" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#F8FAFC</text>
+<rect x="958" y="84" width="18" height="18" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/><text x="983" y="97" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-card</text><text x="1124" y="97" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#FFFFFF</text>
+<rect x="778" y="111" width="18" height="18" rx="5" fill="#2563EB"/><text x="803" y="124" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-accent</text><text x="944" y="124" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#2563EB</text>
+<rect x="958" y="111" width="18" height="18" rx="5" fill="#16A34A"/><text x="983" y="124" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-addition</text><text x="1124" y="124" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#16A34A</text>
+<rect x="778" y="138" width="18" height="18" rx="5" fill="#DC2626"/><text x="803" y="151" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-deletion</text><text x="944" y="151" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#DC2626</text>
+<rect x="958" y="138" width="18" height="18" rx="5" fill="#D97706"/><text x="983" y="151" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-warning</text><text x="1124" y="151" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#D97706</text>
+<rect x="778" y="165" width="18" height="18" rx="5" fill="#0F172A"/><text x="803" y="178" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-text</text><text x="944" y="178" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#0F172A</text>
+<rect x="958" y="165" width="18" height="18" rx="5" fill="#64748B"/><text x="983" y="178" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#334155">-gv-muted</text><text x="1124" y="178" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#64748B">#64748B</text>
+
+  <rect x="1156" y="48" width="376" height="152" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+  <text x="1174" y="72" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#F8FAFC">深色主题语义变量（gitviz.css .dark）</text>
+
+<rect x="1174" y="84" width="18" height="18" rx="5" fill="#0B1120" stroke="#334155" stroke-width="1"/><text x="1199" y="97" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-surface</text><text x="1340" y="97" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#0B1120</text>
+<rect x="1354" y="84" width="18" height="18" rx="5" fill="#162032" stroke="#334155" stroke-width="1"/><text x="1379" y="97" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-card</text><text x="1520" y="97" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#162032</text>
+<rect x="1174" y="111" width="18" height="18" rx="5" fill="#3B82F6"/><text x="1199" y="124" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-accent</text><text x="1340" y="124" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#3B82F6</text>
+<rect x="1354" y="111" width="18" height="18" rx="5" fill="#22C55E"/><text x="1379" y="124" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-addition</text><text x="1520" y="124" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#22C55E</text>
+<rect x="1174" y="138" width="18" height="18" rx="5" fill="#F87171"/><text x="1199" y="151" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-deletion</text><text x="1340" y="151" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#F87171</text>
+<rect x="1354" y="138" width="18" height="18" rx="5" fill="#FBBF24"/><text x="1379" y="151" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-warning</text><text x="1520" y="151" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#FBBF24</text>
+<rect x="1174" y="165" width="18" height="18" rx="5" fill="#F1F5F9"/><text x="1199" y="178" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-text</text><text x="1340" y="178" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#F1F5F9</text>
+<rect x="1354" y="165" width="18" height="18" rx="5" fill="#94A3B8"/><text x="1379" y="178" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#E2E8F0">-gv-muted</text><text x="1520" y="178" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">#94A3B8</text>
+
+  <!-- Section 1 Label -->
+  <text x="44" y="260" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#0F172A">01 / P3 提交历史（主工作区 · 浅色主题）</text>
+  <text x="1556" y="260" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" fill="#64748B">WorkspaceView（BorderPane）+ HistoryView（FilterBar / TimelineView / CommitSummaryView）</text>
+
+  <!-- P3 Window Shell -->
+  <rect x="40" y="276" width="1520" height="780" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" filter="url(#winShadow)"/>
+  <g clip-path="url(#clipP3)">
+    <!-- Top Toolbar (WorkspaceView Top, height 54) -->
+    <rect x="40" y="276" width="1520" height="54" fill="#FFFFFF"/>
+    <line x1="40" y1="330" x2="1560" y2="330" stroke="#E2E8F0" stroke-width="1"/>
+
+    <!-- Window traffic lights / title area -->
+    <circle cx="64" cy="303" r="5.5" fill="#FCA5A5"/>
+    <circle cx="82" cy="303" r="5.5" fill="#FCD34D"/>
+    <circle cx="100" cy="303" r="5.5" fill="#86EFAC"/>
+
+    <!-- Home button -->
+    <rect x="124" y="288" width="76" height="30" rx="8" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="162" y="307" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#334155">⌂ 首页</text>
+
+    <!-- Repo Switcher Dropdown -->
+    <rect x="212" y="288" width="236" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <circle cx="229" cy="303" r="5" fill="#2563EB"/>
+    <text x="242" y="307" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">GitViz</text>
+    <text x="292" y="307" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#64748B">~/projects/GitViz</text>
+    <text x="434" y="307" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">▾</text>
+
+    <!-- HEAD Status Pill -->
+    <rect x="462" y="289" width="214" height="28" rx="14" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/>
+    <circle cx="477" cy="303" r="4" fill="#16A34A"/>
+    <text x="488" y="307" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#166534">HEAD → main</text>
+    <text x="596" y="307" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#15803D">· 8f3a21c</text>
+
+    <!-- Read-only indicator -->
+    <rect x="686" y="290" width="90" height="26" rx="13.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/><text x="731.0" y="306.9" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#475569">只读浏览模式</text>
+
+    <!-- Right Toolbar Actions: Refresh & Settings -->
+    <rect x="1352" y="288" width="84" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1394" y="307" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="500" fill="#334155">↻ 刷新</text>
+    <rect x="1446" y="288" width="90" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1491" y="307" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="500" fill="#334155">⚙ 设置</text>
+
+    <!-- Left Navigation Sidebar (WorkspaceView Left, width 200) -->
+    <rect x="40" y="330" width="200" height="692" fill="#F1F5F9"/>
+    <line x1="240" y1="330" x2="240" y2="1022" stroke="#E2E8F0" stroke-width="1"/>
+
+    <text x="60" y="360" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#64748B">工作区视图</text>
+
+    <!-- Nav Item 1: Active (提交历史) -->
+    <rect x="52" y="372" width="176" height="40" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+    <rect x="52" y="381" width="4" height="22" rx="2" fill="#2563EB"/>
+    <text x="72" y="397" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#1D4ED8">◷  提交历史</text>
+    <text x="216" y="396" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#60A5FA">Ctrl+1</text>
+
+    <!-- Nav Item 2: Inactive (贡献统计) -->
+    <rect x="52" y="420" width="176" height="40" rx="10" fill="transparent"/>
+    <text x="72" y="445" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="500" fill="#334155">◔  贡献统计</text>
+    <text x="216" y="444" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#94A3B8">Ctrl+2</text>
+
+    <!-- Nav Item 3: Inactive (书签笔记) -->
+    <rect x="52" y="468" width="176" height="40" rx="10" fill="transparent"/>
+    <text x="72" y="493" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="500" fill="#334155">★  书签笔记</text>
+    <text x="216" y="492" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#94A3B8">Ctrl+3</text>
+
+    <!-- Sidebar bottom repo quick summary card -->
+    <rect x="54" y="886" width="172" height="118" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="68" y="909" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">仓库概览</text>
+    <text x="68" y="932" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">总提交记录</text>
+    <text x="212" y="932" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="600" fill="#0F172A">1,284</text>
+    <text x="68" y="955" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">贡献者人数</text>
+    <text x="212" y="955" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="600" fill="#0F172A">5</text>
+    <text x="68" y="978" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">已存书签</text>
+    <text x="212" y="978" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" font-weight="600" fill="#2563EB">12</text>
+    <line x1="68" y1="989" x2="212" y2="989" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="68" y="1001" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#16A34A">● 缓存已同步（CSV）</text>
+
+    <!-- Center Content Area (x=240..1560, y=330..1022) -->
+    <!-- FilterBar Card -->
+    <rect x="260" y="346" width="1280" height="58" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" filter="url(#cardShadow)"/>
+
+    <!-- Search input -->
+    <rect x="276" y="359" width="320" height="32" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="292" y="379" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94A3B8">⌕  搜索提交说明、哈希值或文件路径...</text>
+
+    <!-- Author dropdown -->
+    <rect x="608" y="359" width="146" height="32" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="622" y="379" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#334155">作者：全部</text>
+    <text x="740" y="379" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">▾</text>
+
+    <!-- Time Range dropdown -->
+    <rect x="766" y="359" width="154" height="32" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="780" y="379" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#334155">时间：近 30 天</text>
+    <text x="906" y="379" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">▾</text>
+
+    <!-- Filter Preset dropdown -->
+    <rect x="932" y="359" width="188" height="32" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+    <text x="946" y="379" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600" fill="#1D4ED8">方案：默认·近月开发</text>
+    <text x="1106" y="379" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#2563EB">▾</text>
+
+    <!-- Save Preset & Reset buttons -->
+    <rect x="1132" y="359" width="94" height="32" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1179" y="379" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#334155">保存方案</text>
+
+    <rect x="1236" y="359" width="64" height="32" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="1268" y="379" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#64748B">重置</text>
+
+    <text x="1524" y="379" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">匹配 142 / 1,284 条</text>
+
+    <!-- Left Pane: TimelineView (x=260, y=420, w=760, h=584) -->
+    <rect x="260" y="420" width="760" height="584" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" filter="url(#cardShadow)"/>
+    <!-- Timeline Header -->
+    <rect x="260" y="420" width="760" height="38" rx="12" fill="#F8FAFC"/>
+    <rect x="260" y="446" width="760" height="12" fill="#F8FAFC"/>
+    <line x1="260" y1="458" x2="1020" y2="458" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="280" y="444" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#475569">提交时间线（TimelineView · 虚拟化列表）</text>
+    <text x="1002" y="444" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">按提交时间倒序 · 点击查看右侧摘要，双击进入差异</text>
+
+    <!-- Vertical Timeline Rail -->
+    <line x1="292" y1="484" x2="292" y2="972" stroke="#CBD5E1" stroke-width="2"/>
+
+<rect x="268" y="466" width="744" height="69" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/><rect x="268" y="476" width="4" height="49" rx="2" fill="#2563EB"/>
+<circle cx="292" cy="490" r="6" fill="#2563EB" stroke="#2563EB" stroke-width="2.2"/>
+<text x="314" y="492" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">feat(ui): 优化提交时间线虚拟化滚动与两阶段加载</text>
+<rect x="314" y="504" width="94" height="20" rx="6" fill="#DCFCE7" stroke="#86EFAC" stroke-width="1"/><text x="361.0" y="517.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#166534">HEAD → main</text>
+<rect x="416" y="504" width="66" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="449.0" y="517.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#334155">8f3a21c</text>
+<text x="492" y="518" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">Tippydes  ·  2 小时前</text>
+<rect x="862" y="504" width="52" height="20" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="888.0" y="517.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#15803D">+142</text>
+<rect x="920" y="504" width="46" height="20" rx="6" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="943.0" y="517.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#DC2626">-28</text>
+<text x="988" y="519" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#F59E0B">★</text>
+<line x1="312" y1="613" x2="1004" y2="613" stroke="#F1F5F9" stroke-width="1"/>
+<circle cx="292" cy="565" r="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2"/>
+<text x="314" y="567" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">perf(cache): 异步写入 AnalysisCache CSV 避免阻塞首屏</text>
+<rect x="314" y="579" width="58" height="20" rx="6" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/><text x="343.0" y="592.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#92400E">v0.4.0</text>
+<rect x="380" y="579" width="66" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="413.0" y="592.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#334155">c41d90b</text>
+<text x="456" y="593" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">Tippydes  ·  昨天 21:14</text>
+<rect x="862" y="579" width="52" height="20" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="888.0" y="592.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#15803D">+218</text>
+<rect x="920" y="579" width="46" height="20" rx="6" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="943.0" y="592.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#DC2626">-64</text>
+<text x="988" y="594" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#F59E0B">★</text>
+<line x1="312" y1="688" x2="1004" y2="688" stroke="#F1F5F9" stroke-width="1"/>
+<circle cx="292" cy="640" r="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2"/>
+<text x="314" y="642" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">fix(git): 兼容 1970 年前异常提交时间戳的解析回退</text>
+<rect x="314" y="654" width="66" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="347.0" y="667.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#334155">9a72e54</text>
+<text x="390" y="668" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">LinChen  ·  3 天前</text>
+<rect x="862" y="654" width="52" height="20" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="888.0" y="667.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#15803D">+36</text>
+<rect x="920" y="654" width="46" height="20" rx="6" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="943.0" y="667.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#DC2626">-12</text>
+<text x="988" y="669" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#CBD5E1">☆</text>
+<line x1="312" y1="763" x2="1004" y2="763" stroke="#F1F5F9" stroke-width="1"/>
+<circle cx="292" cy="715" r="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2"/>
+<text x="314" y="717" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">feat(preset): 支持仓库默认筛选方案与相对时间每日重算</text>
+<rect x="314" y="729" width="66" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="347.0" y="742.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#334155">5b18c03</text>
+<text x="390" y="743" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">ZhouYi  ·  5 天前</text>
+<rect x="862" y="729" width="52" height="20" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="888.0" y="742.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#15803D">+185</text>
+<rect x="920" y="729" width="46" height="20" rx="6" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="943.0" y="742.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#DC2626">-19</text>
+<text x="988" y="744" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#F59E0B">★</text>
+<line x1="312" y1="838" x2="1004" y2="838" stroke="#F1F5F9" stroke-width="1"/>
+<circle cx="292" cy="790" r="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2"/>
+<text x="314" y="792" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">docs(design): 同步更新 system-design.md 缓存完整性机制</text>
+<rect x="314" y="804" width="66" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="347.0" y="817.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#334155">2e94f11</text>
+<text x="390" y="818" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">Tippydes  ·  6 天前</text>
+<rect x="862" y="804" width="52" height="20" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="888.0" y="817.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#15803D">+74</text>
+<rect x="920" y="804" width="46" height="20" rx="6" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="943.0" y="817.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#DC2626">-15</text>
+<text x="988" y="819" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#CBD5E1">☆</text>
+<line x1="312" y1="913" x2="1004" y2="913" stroke="#F1F5F9" stroke-width="1"/>
+<circle cx="292" cy="865" r="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2"/>
+<text x="314" y="867" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">feat(bookmark): 历史重写后自动标记失效书签并保留快照</text>
+<rect x="314" y="879" width="66" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="347.0" y="892.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#334155">7d03a88</text>
+<text x="390" y="893" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">WangHao  ·  1 周前</text>
+<rect x="862" y="879" width="52" height="20" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="888.0" y="892.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#15803D">+163</text>
+<rect x="920" y="879" width="46" height="20" rx="6" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="943.0" y="892.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#DC2626">-41</text>
+<text x="988" y="894" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#CBD5E1">☆</text>
+<circle cx="292" cy="940" r="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.2"/>
+<text x="314" y="942" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">refactor(service): 统一经由 GitRunner 白名单执行只读命令</text>
+<rect x="314" y="954" width="66" height="20" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="347.0" y="967.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#334155">1c65b29</text>
+<text x="390" y="968" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">LinChen  ·  2 周前</text>
+<rect x="862" y="954" width="52" height="20" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/><text x="888.0" y="967.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#15803D">+92</text>
+<rect x="920" y="954" width="46" height="20" rx="6" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/><text x="943.0" y="967.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#DC2626">-108</text>
+<text x="988" y="969" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#CBD5E1">☆</text>
+
+    <rect x="1038" y="420" width="502" height="584" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" filter="url(#cardShadow)"/>
+    <rect x="1038" y="420" width="502" height="38" rx="12" fill="#F8FAFC"/>
+    <rect x="1038" y="446" width="502" height="12" fill="#F8FAFC"/>
+    <line x1="1038" y1="458" x2="1540" y2="458" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="1058" y="444" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#475569">提交摘要（CommitSummaryView）</text>
+    <rect x="1448" y="429" width="76" height="20" rx="10.0" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/><text x="1486.0" y="442.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#B45309">已加书签 ★</text>
+
+    <!-- Selected Commit Title -->
+    <text x="1058" y="488" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15.5" font-weight="700" fill="#0F172A">feat(ui): 优化提交时间线虚拟化滚动与</text>
+    <text x="1058" y="510" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15.5" font-weight="700" fill="#0F172A">两阶段加载</text>
+
+    <!-- Metadata Grid Box -->
+    <rect x="1058" y="528" width="462" height="106" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="1074" y="551" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">完整哈希</text>
+    <text x="1146" y="551" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#0F172A">8f3a21c9d04e77b12a6c4e98b3f1</text>
+    <rect x="1466" y="536" width="42" height="20" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/><text x="1487.0" y="549.5" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="500" fill="#475569">复制</text>
+
+    <text x="1074" y="576" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">提交作者</text>
+    <text x="1146" y="576" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#0F172A">Tippydes &lt;tippy@example.com&gt;</text>
+
+    <text x="1074" y="600" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">提交时间</text>
+    <text x="1146" y="600" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" fill="#334155">2026-12-07 15:08:22 (+0800)</text>
+
+    <text x="1074" y="623" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">父级提交</text>
+    <rect x="1146" y="609" width="68" height="20" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/><text x="1180.0" y="622.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">c41d90b</text>
+
+    <!-- Beginner-friendly summary callout -->
+    <rect x="1058" y="648" width="462" height="54" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+    <text x="1074" y="670" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600" fill="#1E40AF">变更概览：共涉及 4 个文件</text>
+    <text x="1074" y="690" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#3B82F6">新增 142 行代码，删除 28 行代码（含 1 个新增文件、1 个删除文件）</text>
+
+    <!-- Changed Files Preview List -->
+    <text x="1058" y="728" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#334155">变更文件列表（点击跳转差异）</text>
+
+<rect x="1058" y="740" width="462" height="38" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/><rect x="1068" y="749" width="22" height="20" rx="5" fill="#FEF3C7"/><text x="1079.0" y="762.9" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="700" fill="#B45309">M</text><text x="1100" y="763" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" fill="#1E293B">src/.../ui/HistoryView.java</text><text x="1474" y="763" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#16A34A">+68</text><text x="1508" y="763" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#DC2626">-14</text>
+<rect x="1058" y="784" width="462" height="38" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/><rect x="1068" y="793" width="22" height="20" rx="5" fill="#FEF3C7"/><text x="1079.0" y="806.9" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="700" fill="#B45309">M</text><text x="1100" y="807" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" fill="#1E293B">src/.../ui/gitviz.css</text><text x="1474" y="807" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#16A34A">+42</text><text x="1508" y="807" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#DC2626">-8</text>
+<rect x="1058" y="828" width="462" height="38" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/><rect x="1068" y="837" width="22" height="20" rx="5" fill="#DCFCE7"/><text x="1079.0" y="850.9" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="700" fill="#15803D">A</text><text x="1100" y="851" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" fill="#1E293B">src/.../service/TwoStageLoader.java</text><text x="1474" y="851" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#16A34A">+32</text><text x="1508" y="851" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#DC2626">-0</text>
+<rect x="1058" y="872" width="462" height="38" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/><rect x="1068" y="881" width="22" height="20" rx="5" fill="#FEE2E2"/><text x="1079.0" y="894.9" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="700" fill="#DC2626">D</text><text x="1100" y="895" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" fill="#1E293B">src/.../ui/LegacyListHelper.java</text><text x="1474" y="895" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#16A34A">+0</text><text x="1508" y="895" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#DC2626">-6</text>
+
+    <rect x="1058" y="936" width="290" height="44" rx="10" fill="#2563EB"/>
+    <text x="1203" y="963" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#FFFFFF">查看完整差异与技术详情 →</text>
+
+    <rect x="1360" y="936" width="160" height="44" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1440" y="963" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="#334155">★ 编辑书签</text>
+
+    <!-- Bottom Status Bar (WorkspaceView Bottom, height 34) -->
+    <rect x="40" y="1022" width="1520" height="34" fill="#FFFFFF"/>
+    <line x1="40" y1="1022" x2="1560" y2="1022" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="60" y="1043" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">共 1,284 条提交 · 当前筛选显示 142 条</text>
+    <circle cx="696" cy="1039" r="4" fill="#16A34A"/>
+    <text x="706" y="1043" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#15803D">命中缓存（CSV · 18ms）</text>
+    <text x="1540" y="1043" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">Ctrl+1/2/3 切换视图  ·  Ctrl+D 书签  ·  F5 刷新</text>
+  </g>
+
+
+  <text x="44" y="1100" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#0F172A">02 / P1 欢迎页（WelcomeView + RecentReposView）</text>
+  <rect x="40" y="1116" width="740" height="532" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" filter="url(#winShadow)"/>
+  <g clip-path="url(#clipP1)">
+    <!-- Minimal top bar -->
+    <rect x="40" y="1116" width="740" height="44" fill="#FFFFFF"/>
+    <line x1="40" y1="1160" x2="780" y2="1160" stroke="#E2E8F0" stroke-width="1"/>
+    <circle cx="62" cy="1138" r="5" fill="#FCA5A5"/>
+    <circle cx="78" cy="1138" r="5" fill="#FCD34D"/>
+    <circle cx="94" cy="1138" r="5" fill="#86EFAC"/>
+    <text x="410" y="1142" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#475569">GitViz · 本地 Git 仓库可视化</text>
+    <rect x="698" y="1125" width="66" height="26" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="731" y="1142" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#334155">⚙ 设置</text>
+
+    <!-- Hero Brand & Tagline -->
+    <rect x="80" y="1182" width="44" height="44" rx="11" fill="url(#brandGrad)"/>
+    <circle cx="95" cy="1196" r="3.8" fill="#FFFFFF"/>
+    <circle cx="95" cy="1214" r="3.8" fill="#FFFFFF"/>
+    <circle cx="110" cy="1205" r="3.8" fill="#93C5FD"/>
+    <line x1="95" y1="1200" x2="95" y2="1210" stroke="#FFFFFF" stroke-width="2.2"/>
+    <path d="M 95 1199 C 95 1205, 106 1205, 106 1205" fill="none" stroke="#93C5FD" stroke-width="2.2"/>
+
+    <text x="138" y="1202" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" font-weight="700" fill="#0F172A">欢迎使用 GitViz</text>
+    <text x="138" y="1223" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#64748B">面向初学者的本地 Git 历史与贡献可视化工具 · 全程只读，绝不修改仓库</text>
+
+    <!-- Drag & Drop + Path Input Card -->
+    <rect x="80" y="1244" width="660" height="142" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" filter="url(#cardShadow)"/>
+    <rect x="96" y="1258" width="628" height="66" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="410" y="1287" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600" fill="#1D4ED8">将本地 Git 仓库文件夹拖放到此处，或点击下方选择目录</text>
+    <text x="410" y="1308" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">支持包含 .git 目录的任意本地项目 · 首次打开自动生成 CSV 加速缓存</text>
+
+    <!-- Path Input Row -->
+    <rect x="96" y="1338" width="430" height="34" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="110" y="1359" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" fill="#475569">D:\workspace\GitViz</text>
+    <rect x="536" y="1338" width="88" height="34" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="580" y="1359" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="500" fill="#334155">选择目录</text>
+    <rect x="634" y="1338" width="90" height="34" rx="8" fill="#2563EB"/>
+    <text x="679" y="1359" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#FFFFFF">打开仓库</text>
+
+    <!-- Recent Repos Section -->
+    <text x="80" y="1416" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">最近打开的仓库</text>
+    <text x="740" y="1416" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">右键支持：置顶 / 重命名 / 重新定位 / 移除</text>
+
+<rect x="80" y="1430" width="660" height="58" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/><rect x="94" y="1442" width="34" height="34" rx="8" fill="#EFF6FF"/><text x="111" y="1464" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#2563EB">G</text><text x="142" y="1456" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">GitViz</text><text x="142" y="1475" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#64748B">D:\workspace\GitViz</text>
+<rect x="202" y="1442" width="46" height="19" rx="5" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/><text x="225.0" y="1455.0" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#B45309">★ 置顶</text>
+<rect x="524" y="1448" width="94" height="22" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="571.0" y="1462.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" font-weight="500" fill="#475569">root: a1b2c3d</text>
+<text x="698" y="1463" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94A3B8">2 分钟前</text><text x="724" y="1463" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" fill="#94A3B8">⋯</text>
+<rect x="80" y="1496" width="660" height="58" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/><rect x="94" y="1508" width="34" height="34" rx="8" fill="#EFF6FF"/><text x="111" y="1530" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#2563EB">A</text><text x="142" y="1522" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">AlgoFlow-OpenHarmony</text><text x="142" y="1541" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#64748B">D:\projects\AlgoFlow</text>
+<rect x="524" y="1514" width="94" height="22" rx="6" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="571.0" y="1528.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" font-weight="500" fill="#475569">root: 9f04e12</text>
+<text x="698" y="1529" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94A3B8">昨天</text><text x="724" y="1529" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" fill="#94A3B8">⋯</text>
+<rect x="80" y="1562" width="660" height="58" rx="10" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1"/><rect x="94" y="1574" width="34" height="34" rx="8" fill="#FEF3C7"/><text x="111" y="1596" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#D97706">s</text><text x="142" y="1588" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">spring-mall-backend</text><text x="142" y="1607" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#64748B">E:\archive\spring-mall</text>
+<rect x="492" y="1580" width="126" height="22" rx="6" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/><text x="555.0" y="1594.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#B45309">路径失效 · 可重定位</text>
+<text x="698" y="1595" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94A3B8">5 天前</text><text x="724" y="1595" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" fill="#94A3B8">⋯</text>
+  </g>
+
+
+  <text x="824" y="1100" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#0F172A">03 / P5 提交详情与差异（CommitDetailView · 深色主题预览）</text>
+  <rect x="820" y="1116" width="740" height="532" rx="14" fill="#0B1120" stroke="#1E293B" stroke-width="1.2" filter="url(#winShadow)"/>
+  <g clip-path="url(#clipP5)">
+    <!-- Dark Top Bar -->
+    <rect x="820" y="1116" width="740" height="48" fill="#111827"/>
+    <line x1="820" y1="1164" x2="1560" y2="1164" stroke="#1F2937" stroke-width="1"/>
+    <rect x="836" y="1126" width="122" height="28" rx="8" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+    <text x="897" y="1144" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600" fill="#E2E8F0">← 返回提交历史</text>
+    <text x="974" y="1145" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">feat(ui): 优化提交时间线虚拟化滚动</text>
+    <rect x="1446" y="1128" width="98" height="24" rx="6" fill="#1E293B" stroke="#334155" stroke-width="1"/><text x="1495.0" y="1143.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#93C5FD">技术详情 ▸</text>
+
+    <!-- Dark Commit Meta Strip -->
+    <rect x="836" y="1176" width="708" height="44" rx="10" fill="#162032" stroke="#263449" stroke-width="1"/>
+    <rect x="848" y="1187" width="72" height="22" rx="6" fill="#1E3A5F" stroke="#2563EB" stroke-width="1"/><text x="884.0" y="1201.8" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#60A5FA">8f3a21c</text>
+    <text x="932" y="1202" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#CBD5E1">Tippydes  ·  2026-12-07 15:08</text>
+    <rect x="1344" y="1187" width="56" height="22" rx="6" fill="#064E3B" stroke="#059669" stroke-width="1"/><text x="1372.0" y="1201.8" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#4ADE80">+142</text>
+    <rect x="1408" y="1187" width="48" height="22" rx="6" fill="#7F1D1D" stroke="#DC2626" stroke-width="1"/><text x="1432.0" y="1201.8" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#FCA5A5">-28</text>
+    <rect x="1464" y="1187" width="68" height="22" rx="6" fill="#451A03" stroke="#B45309" stroke-width="1"/><text x="1498.0" y="1201.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#FBBF24">★ 书签</text>
+
+    <!-- Left ChangedFileCell List (w=208) -->
+    <rect x="836" y="1232" width="208" height="400" rx="10" fill="#162032" stroke="#263449" stroke-width="1"/>
+    <text x="850" y="1256" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#94A3B8">变更文件（4）</text>
+    <line x1="836" y1="1266" x2="1044" y2="1266" stroke="#263449" stroke-width="1"/>
+
+<rect x="844" y="1274" width="192" height="46" rx="8" fill="#1E3A5F" stroke="#3B82F6" stroke-width="1"/>
+<rect x="852" y="1282" width="20" height="18" rx="4" fill="#451A03"/><text x="862.0" y="1294.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" font-weight="700" fill="#FBBF24">M</text><text x="878" y="1295" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="600" fill="#F8FAFC">HistoryView.java</text><text x="878" y="1312" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">+68 -14</text>
+<rect x="852" y="1334" width="20" height="18" rx="4" fill="#451A03"/><text x="862.0" y="1346.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" font-weight="700" fill="#FBBF24">M</text><text x="878" y="1347" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="400" fill="#CBD5E1">gitviz.css</text><text x="878" y="1364" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">+42 -8</text>
+<rect x="852" y="1386" width="20" height="18" rx="4" fill="#064E3B"/><text x="862.0" y="1398.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" font-weight="700" fill="#4ADE80">A</text><text x="878" y="1399" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="400" fill="#CBD5E1">TwoStageLoader.java</text><text x="878" y="1416" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">+32 -0</text>
+<rect x="852" y="1438" width="20" height="18" rx="4" fill="#7F1D1D"/><text x="862.0" y="1450.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" font-weight="700" fill="#FCA5A5">D</text><text x="878" y="1451" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" font-weight="400" fill="#CBD5E1">LegacyListHelper.java</text><text x="878" y="1468" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10" fill="#94A3B8">+0 -6</text>
+
+    <rect x="1056" y="1232" width="488" height="400" rx="10" fill="#111827" stroke="#263449" stroke-width="1"/>
+    <rect x="1056" y="1232" width="488" height="34" rx="10" fill="#162032"/>
+    <rect x="1056" y="1256" width="488" height="10" fill="#162032"/>
+    <line x1="1056" y1="1266" x2="1544" y2="1266" stroke="#263449" stroke-width="1"/>
+    <text x="1070" y="1253" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#E2E8F0">src/main/java/.../ui/HistoryView.java</text>
+    <rect x="1458" y="1239" width="74" height="20" rx="5" fill="#1E293B" stroke="#334155" stroke-width="1"/><text x="1495.0" y="1252.5" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="500" fill="#94A3B8">自动换行 ✓</text>
+
+<rect x="1057" y="1272" width="486" height="27" fill="#172554" fill-opacity="0.65"/>
+<text x="1082" y="1290" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><text x="1110" y="1290" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><line x1="1120" y1="1272" x2="1120" y2="1299" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1290" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#93C5FD">@@ -42,6 +42,9 @@ public final class HistoryView {</text>
+<text x="1082" y="1317" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">42</text><text x="1110" y="1317" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">42</text><line x1="1120" y1="1299" x2="1120" y2="1326" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1317" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#CBD5E1">  private final ListView&lt;CommitItem&gt; listView;</text>
+<text x="1082" y="1344" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">43</text><text x="1110" y="1344" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">43</text><line x1="1120" y1="1326" x2="1120" y2="1353" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1344" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#CBD5E1">  private final CommitSummaryView summaryView;</text>
+<rect x="1057" y="1353" width="486" height="27" fill="#450A0A" fill-opacity="0.65"/>
+<text x="1082" y="1371" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">44</text><text x="1110" y="1371" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><line x1="1120" y1="1353" x2="1120" y2="1380" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1371" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#FCA5A5">- listView.setItems(loadAllSync(repo));</text>
+<rect x="1057" y="1380" width="486" height="27" fill="#064E3B" fill-opacity="0.65"/>
+<text x="1082" y="1398" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><text x="1110" y="1398" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">44</text><line x1="1120" y1="1380" x2="1120" y2="1407" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1398" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#86EFAC">+ listView.setFixedCellSize(72.0);</text>
+<rect x="1057" y="1407" width="486" height="27" fill="#064E3B" fill-opacity="0.65"/>
+<text x="1082" y="1425" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><text x="1110" y="1425" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">45</text><line x1="1120" y1="1407" x2="1120" y2="1434" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1425" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#86EFAC">+ loader.loadTwoStageAsync(repo,</text>
+<rect x="1057" y="1434" width="486" height="27" fill="#064E3B" fill-opacity="0.65"/>
+<text x="1082" y="1452" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><text x="1110" y="1452" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">46</text><line x1="1120" y1="1434" x2="1120" y2="1461" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1452" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#86EFAC">+     batch -&gt; Platform.runLater(() -&gt; append(batch)));</text>
+<text x="1082" y="1479" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">45</text><text x="1110" y="1479" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">47</text><line x1="1120" y1="1461" x2="1120" y2="1488" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1479" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#CBD5E1">  listView.getSelectionModel().selectedItemProperty()</text>
+<text x="1082" y="1506" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">46</text><text x="1110" y="1506" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">48</text><line x1="1120" y1="1488" x2="1120" y2="1515" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1506" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#CBD5E1">      .addListener((obs, oldV, item) -&gt; {</text>
+<rect x="1057" y="1515" width="486" height="27" fill="#450A0A" fill-opacity="0.65"/>
+<text x="1082" y="1533" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">47</text><text x="1110" y="1533" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><line x1="1120" y1="1515" x2="1120" y2="1542" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1533" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#FCA5A5">-       summaryView.renderBlocking(item);</text>
+<rect x="1057" y="1542" width="486" height="27" fill="#064E3B" fill-opacity="0.65"/>
+<text x="1082" y="1560" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B"></text><text x="1110" y="1560" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">49</text><line x1="1120" y1="1542" x2="1120" y2="1569" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1560" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#86EFAC">+       summaryView.showCommit(item);</text>
+<text x="1082" y="1587" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">48</text><text x="1110" y="1587" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">50</text><line x1="1120" y1="1569" x2="1120" y2="1596" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1587" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#CBD5E1">      });</text>
+<text x="1082" y="1614" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">49</text><text x="1110" y="1614" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" fill="#64748B">51</text><line x1="1120" y1="1596" x2="1120" y2="1623" stroke="#1E293B" stroke-width="1"/><text x="1130" y="1614" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11" fill="#CBD5E1">}</text>
+  </g>
+
+
+  <text x="44" y="1692" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#0F172A">04 / P4 贡献统计（StatsView）</text>
+  <rect x="40" y="1708" width="740" height="512" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" filter="url(#winShadow)"/>
+  <g clip-path="url(#clipP4)">
+    <!-- Scope Filter Bar -->
+    <rect x="60" y="1726" width="700" height="44" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="76" y="1752" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">统计范围</text>
+    <rect x="144" y="1736" width="76" height="24" rx="12.0" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="182.0" y="1751.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#475569">近 30 天</text>
+    <rect x="228" y="1736" width="76" height="24" rx="12.0" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/><text x="266.0" y="1751.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="700" fill="#1D4ED8">近 90 天</text>
+    <rect x="312" y="1736" width="76" height="24" rx="12.0" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="350.0" y="1751.8" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#475569">全部历史</text>
+    <text x="744" y="1752" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">基于 CSV 缓存实时聚合</text>
+
+    <!-- 4 KPI Cards -->
+
+<rect x="60" y="1782" width="164" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/><text x="74" y="1803" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">总提交数</text><text x="74" y="1829" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="19" font-weight="700" fill="#2563EB">348</text><text x="74" y="1847" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#94A3B8">+18% 较上周期</text>
+<rect x="239" y="1782" width="164" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/><text x="253" y="1803" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">活跃作者</text><text x="253" y="1829" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="19" font-weight="700" fill="#7C3AED">5 人</text><text x="253" y="1847" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#94A3B8">核心贡献集中</text>
+<rect x="418" y="1782" width="164" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/><text x="432" y="1803" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">累计新增行</text><text x="432" y="1829" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="19" font-weight="700" fill="#16A34A">+12,480</text><text x="432" y="1847" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#94A3B8">有效代码增长</text>
+<rect x="597" y="1782" width="164" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/><text x="611" y="1803" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#64748B">累计删除行</text><text x="611" y="1829" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="19" font-weight="700" fill="#DC2626">-3,190</text><text x="611" y="1847" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#94A3B8">重构清理占比 20%</text>
+
+    <!-- Left Chart: Weekly Commit Trend Line Chart -->
+    <rect x="60" y="1870" width="342" height="176" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="76" y="1894" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">每周提交趋势（折线图）</text>
+    <!-- Grid lines -->
+    <line x1="84" y1="1916" x2="384" y2="1916" stroke="#F1F5F9" stroke-width="1"/>
+    <line x1="84" y1="1950" x2="384" y2="1950" stroke="#F1F5F9" stroke-width="1"/>
+    <line x1="84" y1="1984" x2="384" y2="1984" stroke="#F1F5F9" stroke-width="1"/>
+    <line x1="84" y1="2018" x2="384" y2="2018" stroke="#E2E8F0" stroke-width="1"/>
+    <!-- Area & Line -->
+    <path d="M 88 2002 L 136 1982 L 184 1988 L 232 1944 L 280 1956 L 328 1924 L 376 1934 L 376 2018 L 88 2018 Z" fill="url(#areaGrad)"/>
+    <path d="M 88 2002 L 136 1982 L 184 1988 L 232 1944 L 280 1956 L 328 1924 L 376 1934" fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="232" cy="1944" r="4" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/>
+    <circle cx="328" cy="1924" r="4.5" fill="#2563EB"/>
+    <text x="88" y="2034" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="9.5" fill="#94A3B8">W42</text>
+    <text x="184" y="2034" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="9.5" fill="#94A3B8">W44</text>
+    <text x="280" y="2034" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="9.5" fill="#94A3B8">W46</text>
+    <text x="360" y="2034" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="9.5" fill="#94A3B8">W48</text>
+
+    <!-- Right Chart: Stacked Bar Chart (Author Additions vs Deletions) -->
+    <rect x="418" y="1870" width="342" height="176" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="434" y="1894" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">作者代码增删对比（堆叠条形图）</text>
+    <rect x="650" y="1884" width="10" height="10" rx="2" fill="#22C55E"/>
+    <text x="665" y="1893" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#64748B">新增</text>
+    <rect x="700" y="1884" width="10" height="10" rx="2" fill="#F87171"/>
+    <text x="715" y="1893" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#64748B">删除</text>
+
+<text x="434" y="1930" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#334155">Tippydes</text><rect x="508" y="1919" width="172" height="15" rx="4" fill="#22C55E"/><rect x="683" y="1919" width="46" height="15" rx="4" fill="#F87171"/>
+<text x="434" y="1961" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#334155">LinChen</text><rect x="508" y="1950" width="122" height="15" rx="4" fill="#22C55E"/><rect x="633" y="1950" width="34" height="15" rx="4" fill="#F87171"/>
+<text x="434" y="1992" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#334155">ZhouYi</text><rect x="508" y="1981" width="96" height="15" rx="4" fill="#22C55E"/><rect x="607" y="1981" width="22" height="15" rx="4" fill="#F87171"/>
+<text x="434" y="2023" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#334155">WangHao</text><rect x="508" y="2012" width="74" height="15" rx="4" fill="#22C55E"/><rect x="585" y="2012" width="28" height="15" rx="4" fill="#F87171"/>
+
+    <rect x="60" y="2060" width="700" height="142" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <rect x="60" y="2060" width="700" height="32" rx="10" fill="#F8FAFC"/>
+    <rect x="60" y="2082" width="700" height="10" fill="#F8FAFC"/>
+    <line x1="60" y1="2092" x2="760" y2="2092" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="78" y="2081" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#475569">作者明细表</text>
+    <text x="310" y="2081" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#475569">提交数</text>
+    <text x="420" y="2081" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#475569">提交占比</text>
+    <text x="580" y="2081" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#475569">新增 / 删除</text>
+    <text x="742" y="2081" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#475569">最近活跃</text>
+
+<text x="78" y="2114" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600" fill="#0F172A">Tippydes</text><text x="310" y="2114" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" fill="#334155">164</text><text x="420" y="2114" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" fill="#2563EB">47.1%</text><text x="580" y="2114" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#16A34A">+6,420</text><text x="642" y="2114" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#DC2626">-1,410</text><text x="742" y="2114" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">2 小时前</text>
+<line x1="76" y1="2127" x2="744" y2="2127" stroke="#F1F5F9" stroke-width="1"/>
+<text x="78" y="2147" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600" fill="#0F172A">LinChen</text><text x="310" y="2147" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" fill="#334155">82</text><text x="420" y="2147" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" fill="#2563EB">23.6%</text><text x="580" y="2147" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#16A34A">+2,980</text><text x="642" y="2147" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#DC2626">-860</text><text x="742" y="2147" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">3 天前</text>
+<line x1="76" y1="2160" x2="744" y2="2160" stroke="#F1F5F9" stroke-width="1"/>
+<text x="78" y="2180" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600" fill="#0F172A">ZhouYi</text><text x="310" y="2180" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" fill="#334155">58</text><text x="420" y="2180" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="12" fill="#2563EB">16.7%</text><text x="580" y="2180" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#16A34A">+1,840</text><text x="642" y="2180" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="11.5" font-weight="600" fill="#DC2626">-490</text><text x="742" y="2180" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">5 天前</text>
+  </g>
+
+
+  <text x="824" y="1692" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#0F172A">05 / P6 书签与笔记（BookmarksView）</text>
+  <rect x="820" y="1708" width="740" height="512" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" filter="url(#winShadow)"/>
+  <g clip-path="url(#clipP6)">
+    <!-- Top Search & Tag Filter Bar -->
+    <rect x="840" y="1726" width="700" height="86" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <rect x="854" y="1738" width="494" height="30" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="868" y="1757" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#94A3B8">⌕  搜索书签笔记内容或关联提交说明...</text>
+    <rect x="1360" y="1738" width="166" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="1374" y="1757" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#334155">排序：更新时间倒序 ▾</text>
+
+    <!-- Tag filter chips -->
+    <text x="856" y="1796" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#64748B">标签筛选：</text>
+    <rect x="918" y="1780" width="56" height="22" rx="11.0" fill="#2563EB"/><text x="946.0" y="1794.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#FFFFFF">全部 12</text>
+    <rect x="982" y="1780" width="68" height="22" rx="11.0" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="1016.0" y="1794.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="500" fill="#334155">#架构 4</text>
+    <rect x="1058" y="1780" width="86" height="22" rx="11.0" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="1101.0" y="1794.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="500" fill="#334155">#性能优化 5</text>
+    <rect x="1152" y="1780" width="74" height="22" rx="11.0" fill="#F1F5F9" stroke="#E2E8F0" stroke-width="1"/><text x="1189.0" y="1794.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="500" fill="#334155">#待复盘 3</text>
+    <rect x="1426" y="1780" width="100" height="22" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/><text x="1476.0" y="1794.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="500" fill="#475569">仅看有效书签</text>
+
+<rect x="840" y="1826" width="700" height="116" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+<rect x="856" y="1840" width="68" height="22" rx="6" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/><text x="890.0" y="1854.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">8f3a21c</text>
+<text x="936" y="1855" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0F172A">feat(ui): 优化提交时间线虚拟化滚动与两阶段加载</text>
+<text x="856" y="1885" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">重点复盘：首屏仅解析提交元数据，numstat 与 CSV 缓存后置到后台线程，万级提交首屏耗时</text><text x="856" y="1903" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">从 6.8s 降至 0.4s。</text>
+<rect x="856" y="1914" width="71" height="20" rx="5" fill="#F1F5F9"/><text x="891.5" y="1927.5" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#475569">#性能优化</text>
+<rect x="935" y="1914" width="49" height="20" rx="5" fill="#F1F5F9"/><text x="959.5" y="1927.5" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#475569">#架构</text>
+<text x="1340" y="1928" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94A3B8">更新于 今天 15:20</text>
+<rect x="1356" y="1910" width="80" height="24" rx="6" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/><text x="1396" y="1926" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#1D4ED8">跳转提交</text>
+<rect x="1444" y="1910" width="80" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/><text x="1484" y="1926" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#334155">编辑笔记</text>
+<rect x="840" y="1954" width="700" height="116" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+<rect x="856" y="1968" width="68" height="22" rx="6" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/><text x="890.0" y="1982.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#1D4ED8">5b18c03</text>
+<text x="936" y="1983" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#0F172A">feat(preset): 支持仓库默认筛选方案与相对时间每日重算</text>
+<text x="856" y="2013" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">相对时间范围（如近 30 天）在每次打开非空仓库时按当前日期重算，避免保存绝对时间戳导致筛选过期</text><text x="856" y="2031" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#475569">。</text>
+<rect x="856" y="2042" width="49" height="20" rx="5" fill="#F1F5F9"/><text x="880.5" y="2055.5" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#475569">#架构</text>
+<text x="1340" y="2056" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94A3B8">更新于 5 天前</text>
+<rect x="1356" y="2038" width="80" height="24" rx="6" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/><text x="1396" y="2054" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#1D4ED8">跳转提交</text>
+<rect x="1444" y="2038" width="80" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/><text x="1484" y="2054" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#334155">编辑笔记</text>
+<rect x="840" y="2082" width="700" height="116" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1"/>
+<rect x="856" y="2096" width="152" height="22" rx="6" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/><text x="932.0" y="2110.7" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="700" fill="#B45309">⚠ 已失效 · 历史已重写</text>
+<rect x="1016" y="2096" width="68" height="22" rx="6" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/><text x="1050.0" y="2110.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace" font-size="10.5" font-weight="600" fill="#92400E">3a91e04</text>
+<text x="1094" y="2111" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700" fill="#78350F">wip: 实验性重写历史前的缓存索引原型（快照保留）</text>
+<text x="856" y="2141" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#78350F">该提交因 rebase 重写历史已不在当前仓库中，但书签笔记与提交标题快照仍完整保留，可供回溯参</text><text x="856" y="2159" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#78350F">考。</text>
+<rect x="856" y="2170" width="60" height="20" rx="5" fill="#FEF3C7"/><text x="886.0" y="2183.5" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#92400E">#待复盘</text>
+<text x="1340" y="2184" text-anchor="end" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#94A3B8">更新于 2 周前</text>
+<rect x="1356" y="2166" width="80" height="24" rx="6" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/><text x="1396" y="2182" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#B45309">查看快照</text>
+<rect x="1444" y="2166" width="80" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/><text x="1484" y="2182" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="500" fill="#334155">编辑笔记</text>
+  </g>
+
+</svg>
