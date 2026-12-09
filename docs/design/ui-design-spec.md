@@ -1,0 +1,335 @@
+# GitViz 前端视觉规格（令牌 · 样式类 · 断点）
+
+> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，自本轮视觉改版起生效。
+> **基线**：`docs/design/visual-redesign/` 下的 `gitviz-m3-ui-design-spec.md` 与 `Gitviz Ui Design.svg`。
+> **分工**：架构、页面职责、交互跳转、持久化字段仍以 `docs/design/system-design.md` 为准；本文件不重复、也不修改它。
+
+## 0. 怎么用这份文件
+
+- 改配色、字号、圆角、间距、控件外观、状态效果：只读本文件。
+- 改页面结构、跳转、`~/.gitviz` 下的文件字段：只读 `system-design.md` 的对应小节。
+- 两者冲突时，**视觉看本文件**，结构看 `system-design.md`。
+- `docs/design/visual-redesign/` 的两份原稿**降级为视觉参考草稿**：它们描述的是设计意图与图面效果，其中的类名、断点、行高、Hex 与本仓库实际不符（第 6 节逐条列出）。**冲突时一律以本文件为准，不得以原稿为依据改代码。**
+
+本文件面向 AI 编程助手与协作者，力求可逐条核对；每节的约束都能落到具体文件或具体令牌上。
+
+## 1. 令牌的两层结构
+
+`gitviz.css` 只在 `.root`（浅色）与 `.root.dark`（深色）两处定义令牌，其余样式一律引用令牌名，不得出现色值。
+
+- **语义层 `-md-sys-color-*`**：唯一事实源。按 Material Design 3 的颜色角色命名，取值由种子色经 HCT（Hue 色相、Chroma 彩度、Tone 明度）计算得出。
+- **兼容层 `-gv-*`**：现有 **26 个**全局令牌名全部保留，值改为对语义层的引用（如 `-gv-accent: -md-sys-color-primary;`）。
+
+保留而不是重命名为 `-md-sys-*`，原因有两条：这 26 个名字已被全文大量引用，重命名等于把每个控件都改一遍，"截图比对、视觉零回归"的验收方式随之失效；而 JavaFX 的查找色允许令牌引用令牌（现有的 `-fx-accent: -gv-accent;` 正是如此），别名不带来运行时开销。
+
+`-gv-row-bg` **不在** 26 个之内：它不是全局令牌，而是差异区单元格内部覆盖 `-gv-card` 的**局部别名**（`gitviz.css` 中只在 `.diff-lines-list .list-cell` 及其 `.diff-line-*` 变体里定义），用于按行类型切换整行底色。
+
+## 2. 26 个令牌与 M3 角色的映射
+
+Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的一次采样**，用于评审与截图核对；**规格是角色与 Tone，不是 Hex**——换种子色后 Hex 全部改变，而 Tone 差值保证的对比度不变。"派生档"指某角色的弱化、加深或描边档，由种子色计算得出，不单独固定 Hex。
+
+| 令牌 | 对应 M3 角色 | Tone（浅/深） | 默认浅色 | 默认深色 | 用途 |
+| --- | --- | :---: | --- | --- | --- |
+| `-gv-text` | `on-surface` | 10 / 90 | `#0F172A` | `#F1F5F9` | 标题、正文、代码主文字 |
+| `-gv-muted` | `on-surface-variant` | 30 / 80 | `#475569` | `#94A3B8` | 作者名、相对时间、快捷键提示 |
+| `-gv-gutter-text` | `on-surface-variant` 弱化档 | 40 / 70 | 派生档 | 派生档 | 差异区行号，比正文浅一档以免抢占注意力 |
+| `-gv-border` | `outline-variant` | 80 / 30 | `#E2E8F0` | `#263449` | 卡片细边框、分隔线、表格网格线 |
+| `-gv-neutral` | `outline` | 50 / 60 | `#94A3B8` | `#475569` | 加载中胶囊底色、图表"其他"中性柱、失效书签的虚线边框 |
+| `-gv-surface` | `surface` | 98 / 6 | `#F8FAFC` | `#0B1120` | 主内容区画布底色 |
+| `-gv-card` | `surface-container-lowest` | 100 / 4 | `#FFFFFF` | `#0F172A` | 卡片、列表行、对话框内容面 |
+| `-gv-hover` | `surface-container-highest` | 90 / 22 | `#DCE4EE` | `#263449` | 悬停底色。独立成令牌，是因为深色下用 `derive()` 会算出接近白或接近黑 |
+| `-gv-accent` | `primary` | 40 / 80 | `#2563EB` | `#93C5FD` | 主按钮、选中时间线节点、链接 |
+| `-gv-on-accent` | `on-primary` | 100 / 20 | `#FFFFFF` | `#0F295C` | 主按钮上的文字与图标 |
+| `-gv-accent-soft` | `primary-container` | 90 / 30 | `#DBEAFE` | `#1E3A8A` | 选中的提交行、激活的导航项、筛选方案高亮 |
+| `-gv-nav-selected` | `primary-container` + `on-primary-container` | 90 / 30 | 派生档 | 派生档 | 当前导航项。现状浅色是深色实心胶囊、深色改用强调色，属两种写法，实施时统一为容器色 + 容器前景色 |
+| `-gv-info` | `primary` 加深档 | 30 / 90 | 派生档 | 派生档 | 提示性文字的强调色。M3 无"信息"角色，归入 `primary` 家族，不自造非标准角色 |
+| `-gv-info-bg` | `primary-container` | 90 / 30 | `#DBEAFE` | `#1E3A8A` | 提示条、教学气泡底色 |
+| `-gv-info-border` | `primary-container` 描边档 | 80 / 40 | 派生档 | 派生档 | 提示条描边 |
+| `-gv-addition` | 领域语义色 `addition` | 35 / 65 | `#16A34A` | `#4ADE80` | `+142`、新增折线与柱状图、缓存命中绿点 |
+| `-gv-add-bg` | `addition-container` | 90 / 25 | `#DCFCE7` | `rgba(34,197,94,0.16)` | 差异 `+` 行底色 |
+| `-gv-add-border` | `addition-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 新增徽章描边、`HEAD` 正常态胶囊描边 |
+| `-gv-add-gutter-bg` | `addition-container` 加深档 | 80 / 30 | 派生档 | 派生档 | 差异区 `+` 行行号列底色，比代码底色略深以便分隔 |
+| `-gv-deletion` | 领域语义色 `deletion` | 40 / 70 | `#DC2626` | `#F87171` | `-28`、删除柱状图、危险按钮文字 |
+| `-gv-del-bg` | `deletion-container` | 90 / 25 | `#FEE2E2` | `rgba(248,113,113,0.16)` | 差异 `-` 行底色、错误提示条底色 |
+| `-gv-del-border` | `deletion-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 删除徽章描边 |
+| `-gv-del-gutter-bg` | `deletion-container` 加深档 | 80 / 30 | 派生档 | 派生档 | 差异区 `-` 行行号列底色 |
+| `-gv-warning` | 领域语义色 `warning` | 45 / 75 | `#D97706` | `#FBBF24` | 分离头指针提示、失效书签边框与星标 |
+| `-gv-warning-bg` | `warning-container` | 90 / 25 | `#FEF3C7` | `rgba(251,191,36,0.15)` | 失效书签卡片（目标态）、路径失效仓库徽章 |
+| `-gv-warning-border` | `warning-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 警告描边 |
+
+**核对方式**：`gitviz.css` 的 `.root` 块中 `-gv-*` 定义条数必须恰好为 26，且与上表逐行同名。多一个或少一个都视为违规。
+
+## 3. 默认钴蓝浅/深色板与领域语义色
+
+### 3.1 默认种子色
+
+默认种子色 **`#2563EB`（钴蓝工坊）**。第 2 节表中未覆盖、但样式可能需要引用的 M3 角色取值如下（同一套钴蓝采样）：
+
+| M3 角色 | Tone（浅/深） | 默认浅色 | 默认深色 |
+| --- | :---: | --- | --- |
+| `secondary` | 40 / 80 | `#475569` | `#CBD5E1` |
+| `on-secondary` | 100 / 20 | `#FFFFFF` | `#1E293B` |
+| `secondary-container` | 90 / 30 | `#E2E8F0` | `#263449` |
+| `on-secondary-container` | 10 / 90 | `#1E293B` | `#E2E8F0` |
+| `tertiary` | 40 / 80 | `#6D28D9` | `#DDD6FE` |
+| `tertiary-container` | 90 / 30 | `#EDE9FE` | `#4C1D95` |
+| `on-tertiary-container` | 10 / 90 | `#3B0764` | `#EDE9FE` |
+| `error` | 40 / 80 | `#DC2626` | `#FCA5A5` |
+| `error-container` | 90 / 30 | `#FEE2E2` | `#7F1D1D` |
+| `on-error-container` | 10 / 90 | `#7F1D1D` | `#FEE2E2` |
+| `surface-container-low` | 96 / 10 | `#F1F5F9` | `#111827` |
+| `surface-container` | 94 / 12 | `#EEF2F6` | `#162032` |
+| `surface-container-high` | 92 / 17 | `#E6ECF3` | `#1E293B` |
+| `surface-dim` / `surface-bright` | 87 / 98 | `#E2E8F0` | `#1E293B` |
+| `inverse-surface` | 20 / 90 | `#1E293B` | `#E2E8F0` |
+| `inverse-on-surface` | 95 / 20 | `#F8FAFC` | `#0F172A` |
+| `scrim` | 0（32% / 52%） | `rgba(15,23,42,0.32)` | `rgba(0,0,0,0.52)` |
+
+**`-gv-*` 与 `-md-sys-*` 的取值关系**：现有 `.root` 里的 GitHub 采样值（`#0969da`、`#1f2328`、`#d0d7de` 等）是本规格生效前的历史值。切换到钴蓝种子后，浅色 `primary` 取 T40 得 `#2563EB`，深色取 T80 得 `#93C5FD`，与上表一致；实施时以 Token 计算结果为准，采样值仅用于比对。
+
+### 3.2 领域语义色不可漂移
+
+**绿色表示新增、红色表示删除、琥珀色表示警告，这条不随种子色改变。** 它们是阅读 Diff 的基本约定，若跟着种子色跑到别的色相，用户会读错。
+
+三个语义色族只做两件事：
+
+1. **色相朝种子色微调**，偏移量不超过 15°，避免与冷色/暖色种子割裂。
+2. **Tone 锁定不动**，对比度由 Tone 差保证。
+
+其余角色（`primary`、`secondary`、`tertiary`、`neutral`）允许随种子色整体旋转色相。**任何情况下不得**把 `addition` 改成红橙、把 `deletion` 改成绿青。
+
+### 3.3 对比度等级
+
+由 Tone 差决定，三档：
+
+| 等级 | 关键 Tone 差 | 等效对比度 | 用途 |
+| --- | :---: | :---: | --- |
+| 标准 | ≥ 40 | ≈ 3:1 | 图形、大字、UI 组件边界（WCAG AA 大文本） |
+| 中 | ≥ 50 | ≈ 4.5:1 | 正文与正文级信息（WCAG AA） |
+| 高 | ≥ 70 | ≈ 7:1 | 投影演示、弱视用户（WCAG AAA） |
+
+## 4. 字号、间距、圆角与海拔
+
+### 4.1 字号：只用 `em`，`px` 只允许出现在根节点
+
+- 根节点 `.root` 的 `-fx-font-size` **是唯一的 `px` 字号**，取设置里的界面字号（12～20，见 `system-design.md` 表 9）。
+- 其余所有字号一律写成 `em` 相对值。当前 `gitviz.css` 中 87 处字号全部是 `em`，这条约定必须保持：改根字号即整窗等比缩放，不需要逐处改样式。
+- **新写的样式不得出现 `px` 字号**；审查时用 `grep -n "font-size: *[0-9]*px" gitviz.css`，命中数必须为 1（仅 `.root`）。
+- 差异区字号在 `em` 基础上再乘用户选择的差异字号比例，换算规则见 `system-design.md` §2.2.7 ③。
+
+字体栈：
+
+- 界面：`"PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif`
+- 哈希 / 路径 / 差异代码：`"JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace`
+
+### 4.2 间距：4px 基准，用 `px` 不用 `em`
+
+4、8、12、16、20、24 六档。间距不用 `em` 是有意的——间距不需要随字号缩放，用 `em` 会让大字号下的卡片内边距跟着膨胀，把内容挤出可视区。
+
+### 4.3 圆角：六档 + 胶囊
+
+| 档位 | 值 | 用途 |
+| --- | :---: | --- |
+| 无 | `0` | 工具栏底边、状态栏、分隔线 |
+| xs | `4` | 文件状态徽章（`M/A/D`）、代码行选区、行内小标签 |
+| sm | `8` | 输入框、下拉框、哈希胶囊、次级按钮 |
+| md | `12` | 卡片（时间线行、提交摘要、书签卡、KPI 卡） |
+| lg | `16` | 拖放区、大图表卡片 |
+| xl | `24` | 模态对话框（P2、P7、P8、P9、P10） |
+| 胶囊 | `9999` | 导航激活项、`HEAD` 状态条、筛选标签 |
+
+现有样式表中另有 `2`、`3`、`5`、`10`、`15` 五种散值，属历史遗留，实施时向最近档位收敛，**不得新增**这五档之外的取值。
+
+### 4.4 海拔：深色主题不用阴影
+
+| 层级 | 浅色 | 深色 |
+| --- | --- | --- |
+| Level 0 主画布 | `surface`，无阴影 | 同 |
+| Level 1 页面内卡片 | `surface-container-lowest` + `1px` `outline-variant` 描边 + 极轻阴影 | **无阴影**，纯靠容器色调阶梯区分 |
+| Level 3 模态与弹出菜单 | `surface-container-high` + 遮罩 `scrim` + 较重阴影 | 同，阴影强度可减半 |
+
+层级靠 **Surface 5 级色调阶梯**表达，不靠重阴影：JavaFX 桌面端大量阴影会明显拖慢渲染，且深色下阴影几乎不可见。
+
+### 4.5 状态层
+
+叠加在当前容器底色之上，用透明度而非固定色：
+
+| 状态 | 叠加 | 备注 |
+| --- | :---: | --- |
+| Hover | `8%` | 前景色或 `primary` 叠加 |
+| Focus（键盘 Tab） | `10%` + `2px` 焦点环 | 焦点环用 `primary`，必须可见，供键盘用户定位 |
+| Pressed | `10%` | 与 Hover 同档，靠形变（若实现）区分 |
+| Disabled | 容器 `12%`、文字 `38%` | 不得只改文字色而不改容器，否则看起来仍可点 |
+
+## 5. JavaFX 实现边界
+
+这一节写的是**平台限制**，不是取舍偏好。实施时按此设计，不要照抄网页端的动效写法。
+
+### 5.1 CSS 没有 `transition`
+
+JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` 引起的颜色、圆角变化是**瞬时**的，不会自动补间。需要平滑过渡的地方必须在 Java 里用 `Timeline` + 自定义 `Interpolator` 驱动。
+
+由此产生一个必然后果：设计稿里"按压时胶囊收缩为圆角"这类**形状变形只能瞬时跳变**，做不出连续 morph。因此标准 / 高表现力两档的差别体现在**档位与形态**上（圆角大小、是否用胶囊形），而不是过渡是否顺滑。**任何验收项都不能要求"形状平滑变形"。**
+
+### 5.2 虚拟化列表红线
+
+`TimelineView`、`DiffPane`、提交列表 `TableView` 都是虚拟化列表，滚动时复用单元格。以下三条为红线：
+
+1. **不得**在 `updateItem`（或 `ListCell` / `TableRow` 的重用回调）里挂阴影、创建 `Timeline` 或每帧重算配色。
+2. **不得**让滚动触发动画：单元格滚动时只允许**即时换色**。
+3. 行高由常量单点控制（提交列表见 `HistoryView` 的行高常量，差异区见 `DiffPane`）。**不得在样式表里对单元格写 `-fx-pref-height`**——虚拟化列表按固定行高计算滚动位置，样式与常量不一致会出现跳动和空白行。
+
+### 5.3 换肤方式
+
+`Appearance` 按（明暗模式、风格模式、种子色、对比度）算出一整块变量声明，**一次性**写到 `MainWindow` 根 `StackPane` 的 `style` 属性，同时在根节点挂风格类。就地换肤，不重建场景图、不重载样式表，因此不闪烁。
+
+现状与目标态的差异：
+
+- 明暗：现状由 `Appearance` 给根节点加 `dark` 类（`Appearance.DARK_CLASS`），CSS 用 `.root.dark` 选择器；本规格若改用 `.gv-dark`，必须同步改选择器，**不能两套并存**。
+- 风格模式与种子色：现状尚未实现，本规格要求根节点额外挂 `.gv-m3-standard` / `.gv-m3-expressive`，配色相关的类只允许出现在根节点，不得散落到子控件。
+
+字号与变量块**合并写入同一处**，避免两次 `setStyle` 互相覆盖——现状 `Appearance` 用 `setStyle("-fx-font-size: …")` 单独写字号，扩充后必须并入同一串，否则后一次调用会覆盖前一次。
+
+### 5.4 不动的东西
+
+- 不引入 FXML / SceneBuilder，不破坏 `MainWindow`、`WorkspaceView extends BorderPane` 的现有继承关系。
+- 不拆分多窗口，不改左侧三页签结构，不破坏 P5 原地替换 P3 并保留滚动位置的行为。
+- 不改 `ui -> service -> persistence` 单向依赖；`service` 层不得出现 `javafx.scene.Node`，`ui` 层不得直接读写 `~/.gitviz`。
+- 不在 Java 代码里写内联色值（`setStyle` 里出现 `#` 开头的色值即为违规）。
+
+## 6. 组件样式类契约
+
+### 6.1 类名规则
+
+组件使用 **`.gv-*`** 前缀的语义类名。下表"现有类名"列是迁移前的实际类名，供实施时定位；**迁移时先加新类、再删旧类，一次只动一个页面**，避免整表重命名导致截图比对失效。标"新增"的表示当前无对应类。
+
+状态变体用 `.is-*`：`.is-detached`（分离头指针）、`.is-active`（拖放悬停）、`.is-invalidated`（失效书签）、`.is-add` / `.is-del` / `.is-hunk` / `.is-context`（差异行）。
+
+### 6.2 工作区外壳
+
+| 目标类 | 现有类名 | 要点 |
+| --- | --- | --- |
+| `.gv-toolbar` | `.workspace-toolbar` | 含首页、仓库下拉、`HEAD` 胶囊、只读提示、刷新、设置 |
+| `.gv-head-pill` / `.is-detached` | `.head-label` | 正常态用 `addition-container` + 绿点；分离头指针切 `.is-detached` 用 `warning-container`，并配初学者可读的悬浮说明 |
+| `.gv-nav-rail` | `.workspace-nav` | **宽 170px**（不是设计稿的 200px），底色 `surface-container-low` |
+| `.gv-nav-item` | `.workspace-nav .toggle-button` | 选中态：容器色填充 + 左侧 4px `primary` 指示条 + 快捷键提示右对齐（`Ctrl+1/2/3`） |
+| `.gv-status-bar` | `.status-bar` | 左：提交总数与筛选后条数；中：缓存状态点（绿=命中、蓝=全量构建、琥珀=重建）；右：快捷键提示 |
+| `.gv-view-switch` | `.view-switch` | 列表 / 时间线切换，属 P3 视图内控件，不影响导航 |
+
+### 6.3 P1 欢迎页 / P2 加载 / P9 消息
+
+| 目标类 | 现有类名 | 要点 |
+| --- | --- | --- |
+| `.gv-welcome-view` | `.welcome-view` | 居中，内容区最大宽度约 760px |
+| `.gv-welcome-title` | `.welcome-title` | 品牌标题，配一句"全程只读"的定位说明 |
+| `.gv-drop-zone` / `.is-active` | `.drop-zone` / `.drop-zone-active` | 虚线描边；拖入时切 `.is-active` 用 `primary-container` 高亮 |
+| `.gv-recent-list` / `.gv-recent-item` | `.recent-list` / `.recent-panel` | 每条含名称、路径、根哈希胶囊、最近打开时间 |
+| `.gv-badge-invalid` | `.recent-warning` | 路径失效时显示琥珀徽章"路径失效 · 可重定位"，不得静默隐藏该条 |
+| `.gv-dialog` | `.loading-dialog` / `.message-dialog` / `.bookmark-dialog` / `.preset-dialog` | 四个弹窗各自有外壳类，需补一个共同基类 `.gv-dialog` 统一圆角与遮罩；圆角 `24`，底色 `surface-container-high`，遮罩 `scrim` |
+| `.gv-step-list` / `.gv-step-active` | `.loading-step-*` / `.step-active` | 加载步骤清单，当前步高亮，已完成为勾选态 |
+| `.gv-technical-details` | `.technical-details` | 面向初学者的默认折叠区，git 原始输出只放这里 |
+
+### 6.4 P3 提交历史
+
+| 目标类 | 现有类名 | 要点 |
+| --- | --- | --- |
+| `.gv-filter-bar` | `.filter-bar` | 搜索框、作者/时间/方案下拉、保存方案、重置、右侧匹配计数 |
+| `.gv-commit-list` | `.commit-table` | 虚拟化 `TableView`，遵循 5.2 红线 |
+| `.gv-timeline-view` | `.timeline-view` / `.timeline-list` | 按日期分组：`.timeline-line` 竖线、`.timeline-dot` 圆点、`.timeline-spacer` 占位 |
+| `.gv-commit-cell` | `.timeline-subject` / `.timeline-hash` / `.timeline-author` / `.timeline-stats` | 主行标题，副行分支与标签胶囊、等宽短哈希、作者与相对时间，右侧 `+N/-M` 与书签星标 |
+| `.gv-summary-card` | `.commit-summary-view` / `.summary-body-box` | 完整哈希可复制、作者/时间/父提交、变更概览条（`primary-container` 浅底）、文件列表、底部主次按钮 |
+| `.gv-chip` | `.git-pill` | 分支 / 标签胶囊，圆角 `9999`，`label` 级字号 |
+
+### 6.5 P4 贡献统计
+
+| 目标类 | 现有类名 | 要点 |
+| --- | --- | --- |
+| `.gv-stats-view` | `.stats-view` | 顶部范围条 → KPI 卡 → 图表网格 → 作者明细表 |
+| `.gv-scope-bar` | `.stats-scope-card` / `.stats-scope-text` | **显示 P3 当前筛选条件**，不提供独立的固定三档（见 7.1） |
+| `.gv-kpi-card` | `.stats-overview-card` / `.stats-card` | 数值用强调色区分增删；副标题写口径而非形容词 |
+| `.gv-btn-group` | `.stats-granularity-bar` | 粒度切换（按日/周/月），属分段控件；**不是**统计范围切换 |
+| `.gv-chart` | `.stats-line-chart` / `.stats-bar-chart` / `.stats-stacked-*` | 折线用 `primary` + 渐变面积；堆叠条用 `addition` / `deletion`；图例必须同时有色块与文字 |
+| `.gv-author-table` | `.stats-author-table` | 数字列等宽右对齐，便于纵向比对 |
+
+### 6.6 P5 提交详情与差异
+
+| 目标类 | 现有类名 | 要点 |
+| --- | --- | --- |
+| `.gv-commit-detail` | `.commit-detail-view` | 面包屑返回 + 标题 + 折叠的技术详情 + 紧凑元信息条 |
+| `.gv-file-cell` | `.changed-files-list` + `.change-type-*` | 状态徽章现状：`A` 用 `addition` 族，`M`/`R`/`C`/`T` 用 `info` 族，`D` 用 `deletion` 族。设计稿要求 `M` 改琥珀，属可选调整——若改，必须同时更新文件状态图例（`.file-legend`）与差异区的行语义，不得出现"列表说修改、差异区按新增配色"的矛盾。路径等宽、超长中间省略，右侧增删行数 |
+| `.gv-diff-line` + `.is-add` / `.is-del` / `.is-hunk` / `.is-context` | `.diff-line-add` / `.diff-line-del` / `.diff-line-hunk` / `.diff-line-context` | 行底色严格用 `-gv-add-bg` / `-gv-del-bg` / `-gv-info-bg`；禁止自造色值 |
+| `.gv-diff-gutter` | `.diff-gutter` | 旧/新双列行号右对齐，用 `-gv-gutter-text`，`+` 行用 `-gv-add-gutter-bg` |
+| `.gv-diff-note` | `.diff-line-note` / `.merge-diff-notice` | 二进制文件、合并提交等无法逐行比对时的说明，不用红色错误样式 |
+
+### 6.7 P6 / P7 / P8 / P10
+
+| 目标类 | 现有类名 | 要点 |
+| --- | --- | --- |
+| `.gv-bookmarks-view` | `.bookmarks-view` | 搜索 + 排序 + 标签筛选胶囊行 + "仅看有效书签"开关 |
+| `.gv-bookmark-card` / `.is-invalidated` | `.bookmark-card` / `.dangling` / `.bookmark-dangling-badge` | 失效书签（历史被 rebase/reset 重写）：现状是 `-gv-surface` 底 + `-gv-neutral` 灰色虚线边框，刻意与有效卡片区分（`system-design.md` §2.2.5 ②）；本规格目标态改为 `warning-container` 浅底 + `warning` 边框 + "已失效"徽章。两种写法的共同要求是**保留快照入口**，不得自动删除书签 |
+| `.gv-tag` | `.bookmark-tag` | 标签胶囊 + 可移除的叉号，`label` 级字号 |
+| `.gv-bookmark-dialog` | `.bookmark-dialog` | 关联提交只读摘要 + 标签输入 + 多行笔记 + 右下角取消/保存 |
+| `.gv-settings-dialog` | 新增（现仅 `.settings-scroll`） | 四个分组：常规、Git 环境、差异显示、缓存与数据；分组标题与说明用 `body` 级字号 |
+| `.gv-form-hint` / `.is-error` | `.form-hint` / `.form-hint-error` | 校验失败时同时标红边框与说明文字，不能只变色不给原因（初学者文案要求见 `AGENTS.md`） |
+| `.gv-preset-dialog` | `.preset-dialog` | 方案名输入 + 当前条件只读回显 + "设为仓库默认方案"复选，并说明相对时间每日重算 |
+
+## 7. 响应式断点
+
+断点按**内容区宽度**判断，不是窗口宽度——左侧导航固定 170px 会吃掉一截，按窗口算会差出 170px。窗口本身最小 `960 × 640`，默认 `1280 × 800`。
+
+| 断点 | 判定位置 | 行为 |
+| --- | :---: | --- |
+| 内容区 `< 860px` | `HistoryView.SIDE_BY_SIDE_MIN_WIDTH` | P3 右侧摘要区改为列表下方上下排列，分隔条恢复默认比例 |
+| 内容区 `< 860px` | `StatsView.CHARTS_WIDE_MIN_WIDTH` | P4 图表网格从两列改单列堆叠 |
+| 内容区 `< 760px` | `StatsView.CARDS_WIDE_MIN_WIDTH` | P4 的 KPI 卡片从 4 列改 2×2 |
+
+规则：
+
+- **不出现水平滚动条**是硬要求（`system-design.md` §2.1）。任何宽度下内容必须完整可读，允许纵向滚动。
+- 断点切换只改布局方向与网格列数，**不改内容与文案**；不得在窄屏隐藏关键信息（如筛选结果计数、缓存状态）。
+- 三个阈值是常量，改之前先确认 `system-design.md` §2.1 的描述仍成立。
+
+## 8. 明确不做
+
+### 8.1 P4 不引入固定"近 30 天 / 近 90 天 / 全部历史"三档按钮
+
+设计稿画了这组分段控件，但 P4 现有的统计范围条显示的是 **P3 当前的筛选条件**，并已按跨度自动切换按日 / 周 / 月粒度。改成固定三档会与 P3 筛选脱钩，出现"范围条说 90 天、列表筛的是 30 天"的二义，违反 `system-design.md` §1.2 的"统计口径透明"。
+
+若将来确需快捷范围，应做成**写入 P3 筛选条件**的快捷入口，而不是在 P4 另立一套范围。
+
+### 8.2 不新增任何写 Git 的操作入口
+
+视觉改版不改变只读原则。工具栏、右键菜单、详情页都不得因配色或布局调整而加入 `commit`、`push`、`checkout`、`rebase` 之类入口。白名单子命令清单见 `AGENTS.md` 的硬约束一节。
+
+### 8.3 不引入外部依赖，不改持久化字段
+
+- 本规格不要求引入 `material-color-utilities` 等第三方配色库；HCT 转换如需实现，写在 `edu.pbl.gitviz.ui.theme` 下的纯 JDK 数学代码里。
+- 本文件**不定义** `settings.json` 的新字段，也不改 `schemaVersion`。外观相关设置的持久化字段以 `system-design.md` 表 9 为准；若后续 issue 需要新增字段，须在同一个 PR 里同时更新表 9 与迁移说明，而不是只改本文件。
+- 不在仓库目录写入任何文件，不引入数据库。
+
+### 8.4 不照抄设计稿的图面细节
+
+`docs/design/visual-redesign/` 的两份原稿在以下四处与仓库实际不符，**实施时以下表为准**：
+
+| 原稿写法 | 实际情况 | 以谁为准 |
+| --- | --- | --- |
+| 左侧导航 200px | 170px（`.workspace-nav` 的 `-fx-pref-width`） | 本文件 |
+| 时间线固定行高 74px（SVG 内为 72） | 由 `HistoryView` 行高常量控制，现为 30 | 本文件 5.2：行高由常量单点控制，样式表不写死 |
+| 窗口 `≥1200px` 双栏 / `960–1199px` 紧凑 | 按内容区 `860` / `760` 判断 | 本文件第 7 节 |
+| 组件类 `.gv-toolbar` 等已存在 | 现有类名无前缀，见第 6 节迁移表 | 本文件第 6 节 |
+
+原稿中对"弹簧物理动效、形状平滑 morph"的描述同样按 5.1 处理：JavaFX CSS 不支持过渡，只能瞬时切换或用 `Timeline` 显式驱动。
+
+## 9. 自检清单
+
+改完视觉相关代码，逐条核对：
+
+- [ ] `gitviz.css` 的 `.root` 块内 `-gv-*` 定义恰好 26 条，与第 2 节同名同集合（第 2 节按语义分组排列，不要求与 `.root` 的物理顺序一致），无新增无遗漏。
+- [ ] 全文件无硬编码色值，除 `.root` / `.root.dark` 外不出现 `#` 开头的颜色字面量。
+- [ ] `grep -c "font-size: *[0-9]*px"` 结果为 1（仅 `.root`）。
+- [ ] 圆角取值只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中。
+- [ ] `TimelineView`、`DiffPane`、提交列表的重用回调里没有阴影、动画或配色计算。
+- [ ] 窗口缩到 `960 × 640` 时，P3、P4、P5、P6 均无水平滚动条、无文字截断。
+- [ ] 浅色与深色两套下，`addition` / `deletion` / `warning` 仍分别是绿 / 红 / 琥珀。
+- [ ] 没有新增写 Git 的入口，`ui -> service -> persistence` 依赖方向未变。
+- [ ] `./mvnw test`（Windows：`.\mvnw.cmd test`）全部通过。
