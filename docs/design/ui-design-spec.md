@@ -13,14 +13,13 @@
 
 本文件面向 AI 编程助手与协作者，力求可逐条核对；每节的约束都能落到具体文件或具体令牌上。
 
+**章节编号只指本文件。** `AGENTS.md` 约定裸写的 `§x.y` 一律指 `system-design.md` 的章节，所以本文件内部引用自己时一律带"本文件"或直接写节号（如"见 5.2"）；引用 `system-design.md` 时必定连文件名一起写。两者不要混用。
+
 ## 1. 令牌的两层结构
 
-令牌有两个来源，作用不同，不要混为一谈：
+令牌沿两个维度划分，不要混为一谈：**分层**（语义层 → 兼容层）与**写在哪**（样式表回退值 / 运行时注入）。
 
-- **`.root`（浅色）与 `.root.dark`（深色）**：样式表里的**回退默认值**。即使运行时注入失败（例如配色计算抛错），界面仍按这套值正常渲染，不会出现无颜色或黑块。
-- **运行时注入**：`Appearance` 把当前配置算出的变量声明写到根节点的内联 `style` 上，优先级高于样式表，因此覆盖 `.root` 的默认值（见 5.3）。
-
-除这两处，任何地方都只引用令牌名，不写色值。
+**分层**
 
 - **语义层 `-md-sys-color-*`**：唯一事实源。变量名为 `-md-sys-color-` 加 M3 角色名，角色名中的连字符保留，例如 `on-surface-variant` → `-md-sys-color-on-surface-variant`，`surface-container-highest` → `-md-sys-color-surface-container-highest`。
 - **兼容层 `-gv-*`**：现有 **26 个**全局令牌名全部保留，值改为对语义层的引用（如 `-gv-accent: -md-sys-color-primary;`）。
@@ -29,7 +28,22 @@
 
 `-gv-row-bg` **不在** 26 个之内：它不是全局令牌，而是差异区单元格内部覆盖 `-gv-card` 的**局部别名**（`gitviz.css` 中只在 `.diff-lines-list .list-cell` 及其 `.diff-line-*` 变体里定义），用于按行类型切换整行底色。
 
-**现存的一处例外**：`gitviz.css:135` 的 `.git-pill.pill-too-old` 直接写了 `#bc4c00`，是全文件中 `.root` / `.root.dark` 之外**唯一**一处硬编码色值（实测确认）。这是本规格生效前的遗留，实施时应收敛到 `warning` 族；收敛之后，"除根块外无色值"这条口径才真正成立。
+**写在哪**
+
+- **`.root`（浅色）与 `.root.dark`（深色）**：样式表里的**回退默认值**。即使运行时注入失败（例如配色计算抛错），界面仍按这套值正常渲染，不会出现无颜色或黑块。
+- **运行时注入**：`Appearance` 把当前配置算出的变量声明写到根节点的内联 `style` 上，优先级高于样式表，因此覆盖 `.root` 的默认值（见 5.3）。
+
+除这两处，任何地方都只引用令牌名，不写色值。现存三处例外，都是本规格生效前的遗留，实施时一并收敛：
+
+| 位置 | 现值 | 收敛目标 |
+| --- | --- | --- |
+| `.git-pill.pill-too-old`（`gitviz.css:135`） | `#bc4c00` HEX 字面量 | `-gv-warning` 族 |
+| `.git-pill`（`gitviz.css:119`） | `-fx-text-fill: white` | 按 `pill-*` 的底色取对应的 `on-*` 角色 |
+| `.dialog-icon`（`gitviz.css:610`） | `-fx-text-fill: white` | 同上；该处刻意不随主题变化，收敛后仍保持固定取值 |
+
+`transparent` 不算例外——它是"无填充"的关键字，不携带色相。
+
+顺带记一笔：`.git-pill.pill-checking` 是 `-gv-neutral`（T50）底 + 白字，对比度不足 3:1；收敛到 `on-*` 角色时一并处理，别把不达标的对比度带进新色板。
 
 ## 2. 26 个令牌与 M3 角色的映射
 
@@ -74,7 +88,7 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | 第 2 级 | `surface-container-high` | 92 / 17 | 模态对话框、下拉菜单 |
 | 第 1 级（最高） | `surface-container-highest` | 90 / 22 | 悬停底色、滚动条滑块 |
 
-`surface` 本身（T98 / T6）是画布底色，不属于容器阶梯；`surface-dim`（87 / 6）用于拖放区等沉降面，`surface-bright` 用于需要比画布更亮的一层。
+`surface` 本身（T98 / T6）是画布底色，不属于容器阶梯；`surface-dim`（87 / 6）用于拖放区等沉降面，`surface-bright`（100 / 24）用于需要比画布更亮的一层。原稿把 bright 的浅色 Tone 写成 98，与 `surface` 同值、失去"更亮"的语义，这里按角色语义取 100。
 
 **核对方式**：`gitviz.css` 的 `.root` 块中 `-gv-*` 定义条数必须恰好为 26，且与上表逐行同名。多一个或少一个都视为违规。
 
@@ -82,7 +96,7 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 
 ### 3.1 默认种子色
 
-默认种子色 **`#2563EB`（钴蓝工坊）**。第 2 节表中未覆盖、但样式可能需要引用的 M3 角色取值如下（同一套钴蓝采样）：
+默认种子色 **`#2563EB`（钴蓝工坊）**。第 2 节表中未覆盖、但样式可能需要引用的 M3 角色取值如下（同一套钴蓝采样）。这张表是**取值参考**，不是要求全部落地：实施时只把真正用到的角色写进 `.root`，没用到的不要提前定义——过早铺开 17 个角色既没有收益，也会让"`.root` 恰好 26 个 `-gv-*`"的自检口径变模糊。
 
 | M3 角色 | Tone（浅/深） | 默认浅色 | 默认深色 |
 | --- | :---: | --- | --- |
@@ -99,7 +113,8 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | `surface-container-low` | 96 / 10 | `#F1F5F9` | `#111827` |
 | `surface-container` | 94 / 12 | `#EEF2F6` | `#162032` |
 | `surface-container-high` | 92 / 17 | `#E6ECF3` | `#1E293B` |
-| `surface-dim` / `surface-bright` | 87 / 98 | `#E2E8F0` | `#1E293B` |
+| `surface-dim` | 87 / 6 | `#E2E8F0` | `#0B1120` |
+| `surface-bright` | 100 / 24 | `#FFFFFF` | `#1E293B` |
 | `inverse-surface` | 20 / 90 | `#1E293B` | `#E2E8F0` |
 | `inverse-on-surface` | 95 / 20 | `#F8FAFC` | `#0F172A` |
 | `scrim` | 0（32% / 52%） | `rgba(15,23,42,0.32)` | `rgba(0,0,0,0.52)` |
@@ -192,11 +207,25 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 
 ### 5.2 虚拟化列表红线
 
-真正的虚拟化列表只有三个：`TimelineView` 的 `list`、`DiffPane` 的 `diffListView`（两者都是 `ListView`）与 `HistoryView` 的 `table`（`TableView`）。**注意容器与控件的区分**：`TimelineView`、`DiffPane`、`HistoryView` 这三个外层类本身都 `extends VBox`，虚拟化与单元格复用发生在它们内部的列表控件上，约束要落到那个控件，而不是外层 `VBox`。以下三条为红线：
+仓库里带 `cellFactory` / `rowFactory` 的列表控件共 **7 个**，全部走虚拟化与单元格复用，三条红线对它们一视同仁：
+
+| 控件 | 类型 | 行高模型 |
+| --- | :---: | --- |
+| `HistoryView.table` | `TableView` | **固定** `ROW_HEIGHT`（`HistoryView.java:591` 的 `setFixedCellSize`） |
+| `StatsView.authorTable` | `TableView` | **固定** `28`（`StatsView.java:524`） |
+| `TimelineView.list` | `ListView` | 可变，由单元格内容与内边距决定 |
+| `DiffPane.diffListView` | `ListView` | 可变（开启自动换行时长行会折行） |
+| `CommitDetailView.fileListView` | `ListView` | 可变 |
+| `BookmarksView.list` | `ListView` | 可变 |
+| `RecentReposView.list` | `ListView` | 可变 |
+
+另有 `BookmarkDialog.suggestions`（`ListView<String>`，未设 `cellFactory`）与 `FilterBar.presetBox` 的下拉弹层——它们同样复用单元格，只是当前单元格很轻，保持现状即可，改它们时按同样的红线办。
+
+**注意容器与控件的区分**：表中涉及的六个外层类（`TimelineView`、`DiffPane`、`HistoryView`、`CommitDetailView`、`BookmarksView`、`RecentReposView`）**全部 `extends VBox`**，没有一个是列表控件；虚拟化发生在它们内部的列表字段上，约束要落到那个字段，不要落到外层容器。
 
 1. **不得**在 `updateItem`（或 `ListCell` / `TableRow` 的重用回调）里挂阴影、创建 `Timeline` 或每帧重算配色。
 2. **不得**让滚动触发动画：单元格滚动时只允许**即时换色**。
-3. 行高由**单一来源**决定，两种模型都不能混用。`HistoryView.table` 与 `StatsView.authorTable` 用 `setFixedCellSize` 固定行高（前者用 `HistoryView` 的 `ROW_HEIGHT` 常量，后者写死 `28`）；`TimelineView.list` 与 `DiffPane.diffListView` 是**可变行高**的 `ListView`（没有调用 `setFixedCellSize`，开启自动换行时长行会折行），行高由单元格内容与 `.diff-line-*` 的内边距共同决定。
+3. 行高由**单一来源**决定，上表两种模型不能混用。固定行高的两个列表由 `setFixedCellSize` 的实参决定（`HistoryView` 用 `ROW_HEIGHT` 常量，作者表写死 `28`）；其余 `ListView` 没有调用 `setFixedCellSize`，行高由单元格内容与 `.diff-line-*` 之类的内边距共同决定。
    - **不得**在样式表里对用 `setFixedCellSize` 的列表写 `-fx-pref-height`：虚拟化按固定行高算滚动位置，样式与常量不一致会出现跳动和空白行。
    - **不得**把差异区改成固定行高：那会让自动换行失效，长行被截断。
    - 视觉改造可以调整行高**常量**，但只改一处，且改完要在 `1280×800` 与 `960×640` 下确认没有空白行或半行。
@@ -352,7 +381,7 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 | 原稿写法 | 实际情况 | 以谁为准 |
 | --- | --- | --- |
 | 左侧导航 200px | 170px（`.workspace-nav` 的 `-fx-pref-width`） | 本文件 |
-| 时间线固定行高 74px（SVG 内为 72） | 由 `HistoryView` 行高常量控制，现为 30 | 本文件 5.2：行高由常量单点控制，样式表不写死 |
+| 时间线固定行高 74px（SVG 内为 72） | 时间线 `TimelineView.list` 是**可变行高**的 `ListView`，没有行高常量；`30` 是提交列表 `HistoryView.table` 的 `ROW_HEIGHT`，两者不是同一个控件 | 本文件 5.2：行高由单一来源决定，样式表不写死 |
 | 窗口 `≥1200px` 双栏 / `960–1199px` 紧凑 | 按内容区 `860` / `760` 判断，落成宽屏 / 中间档 / 最紧凑三档 | 本文件 7.1–7.2 |
 | 组件类 `.gv-toolbar` 等已存在 | 现有类名无前缀，见第 6 节迁移表 | 本文件第 6 节 |
 
@@ -363,10 +392,10 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 改完视觉相关代码，逐条核对：
 
 - [ ] `gitviz.css` 的 `.root` 块内 `-gv-*` 定义恰好 26 条，与第 2 节同名同集合（第 2 节按语义分组排列，不要求与 `.root` 的物理顺序一致），无新增无遗漏。
-- [ ] 除 `.root` / `.root.dark` 两个根块外，样式表里没有 `#` 开头的颜色字面量。**当前有一处历史遗留**：`.git-pill.pill-too-old` 的 `#bc4c00`（第 1 节已登记），收敛到 `warning` 族后这一项才算通过。
+- [ ] 除 `.root` / `.root.dark` 两个根块外，样式表里没有 HEX 字面量，也没有 `white` / `black` 这类命名色。**当前有 3 处历史遗留**（第 1 节的表里已登记）：`.git-pill.pill-too-old` 的 `#bc4c00`、`.git-pill` 与 `.dialog-icon` 的 `white`。三处收敛完这一项才算通过；`transparent` 不计。
 - [ ] `grep -c "font-size: *[0-9]*px"` 结果为 1（仅 `.root`）。
 - [ ] 圆角取值只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中；原先的 `2 / 3 / 5 / 6 / 10 / 15` 已按 4.3 节收敛完毕。
-- [ ] `TimelineView.list`、`DiffPane.diffListView`、`HistoryView.table` 的重用回调里没有阴影、动画或配色计算。
+- [ ] 5.2 表里那 7 个列表控件的重用回调里没有阴影、动画或配色计算；两个固定行高的列表没有在样式表里被写 `-fx-pref-height`。
 - [ ] 窗口缩到 `960 × 640` 时，P3、P4、P5、P6 均无水平滚动条、无文字截断；P3 摘要已下沉、P4 图表已单列（视口不足 760 时 KPI 转 2×2）。
 - [ ] 浅色与深色两套下，`addition` / `deletion` / `warning` 仍分别是绿 / 红 / 琥珀。
 - [ ] 没有新增写 Git 的入口，`ui -> service -> persistence` 依赖方向未变。

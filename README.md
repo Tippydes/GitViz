@@ -62,5 +62,6 @@ src/test/java/edu/pbl/gitviz/testutil/   临时目录里的测试仓库（TestRe
 ## 文档
 
 - [系统设计文档](docs/design/system-design.md)：页面原型、页面跳转、数据持久化设计
+- [前端视觉规格](docs/design/ui-design-spec.md)：令牌、配色、组件样式类与响应式断点（#61 起的目标态，不是当前实现）
 - [开题文档](docs/design/proposal.md)：项目目标、需求范围、验收标准
 - [AGENTS.md](AGENTS.md)：开发约定（同时供 coding agent 阅读）
