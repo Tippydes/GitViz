@@ -1,6 +1,6 @@
 # GitViz 前端视觉规格（令牌 · 样式类 · 断点）
 
-> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，自本轮视觉改版起生效。
+> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源。它描述的是**视觉改造（#61 及以后）的目标态**，不是当前代码的现状——当前 `gitviz.css` 仍是 GitHub 风格色值、无 `.gv-*` 类名、无 M3 令牌分层。读这一句时请按"应做成什么样"理解，核对现状请直接看代码。
 > **基线**：`docs/design/visual-redesign/` 下的 `gitviz-m3-ui-design-spec.md` 与 `Gitviz Ui Design.svg`。
 > **分工**：架构、页面职责、交互跳转、持久化字段仍以 `docs/design/system-design.md` 为准；本文件不重复、也不修改它。
 
@@ -192,11 +192,11 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 
 ### 5.2 虚拟化列表红线
 
-`TimelineView`、`DiffPane`、提交列表 `TableView` 都是虚拟化列表，滚动时复用单元格。以下三条为红线：
+真正的虚拟化列表只有三个：`TimelineView` 的 `list`、`DiffPane` 的 `diffListView`（两者都是 `ListView`）与 `HistoryView` 的 `table`（`TableView`）。**注意容器与控件的区分**：`TimelineView`、`DiffPane`、`HistoryView` 这三个外层类本身都 `extends VBox`，虚拟化与单元格复用发生在它们内部的列表控件上，约束要落到那个控件，而不是外层 `VBox`。以下三条为红线：
 
 1. **不得**在 `updateItem`（或 `ListCell` / `TableRow` 的重用回调）里挂阴影、创建 `Timeline` 或每帧重算配色。
 2. **不得**让滚动触发动画：单元格滚动时只允许**即时换色**。
-3. 行高由**单一来源**决定，两种模型都不能混用。提交列表与统计作者表用 `setFixedCellSize` 固定行高（`HistoryView` 的行高常量、`StatsView` 的作者表行高）；差异区 `DiffPane` 是**可变行高**的 `ListView`（开启自动换行时长行会折行），行高由单元格内容与 `.diff-line-*` 的内边距共同决定。
+3. 行高由**单一来源**决定，两种模型都不能混用。`HistoryView.table` 与 `StatsView.authorTable` 用 `setFixedCellSize` 固定行高（前者用 `HistoryView` 的 `ROW_HEIGHT` 常量，后者写死 `28`）；`TimelineView.list` 与 `DiffPane.diffListView` 是**可变行高**的 `ListView`（没有调用 `setFixedCellSize`，开启自动换行时长行会折行），行高由单元格内容与 `.diff-line-*` 的内边距共同决定。
    - **不得**在样式表里对用 `setFixedCellSize` 的列表写 `-fx-pref-height`：虚拟化按固定行高算滚动位置，样式与常量不一致会出现跳动和空白行。
    - **不得**把差异区改成固定行高：那会让自动换行失效，长行被截断。
    - 视觉改造可以调整行高**常量**，但只改一处，且改完要在 `1280×800` 与 `960×640` 下确认没有空白行或半行。
@@ -366,7 +366,7 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 - [ ] 除 `.root` / `.root.dark` 两个根块外，样式表里没有 `#` 开头的颜色字面量。**当前有一处历史遗留**：`.git-pill.pill-too-old` 的 `#bc4c00`（第 1 节已登记），收敛到 `warning` 族后这一项才算通过。
 - [ ] `grep -c "font-size: *[0-9]*px"` 结果为 1（仅 `.root`）。
 - [ ] 圆角取值只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中；原先的 `2 / 3 / 5 / 6 / 10 / 15` 已按 4.3 节收敛完毕。
-- [ ] `TimelineView`、`DiffPane`、提交列表的重用回调里没有阴影、动画或配色计算。
+- [ ] `TimelineView.list`、`DiffPane.diffListView`、`HistoryView.table` 的重用回调里没有阴影、动画或配色计算。
 - [ ] 窗口缩到 `960 × 640` 时，P3、P4、P5、P6 均无水平滚动条、无文字截断；P3 摘要已下沉、P4 图表已单列（视口不足 760 时 KPI 转 2×2）。
 - [ ] 浅色与深色两套下，`addition` / `deletion` / `warning` 仍分别是绿 / 红 / 琥珀。
 - [ ] 没有新增写 Git 的入口，`ui -> service -> persistence` 依赖方向未变。
