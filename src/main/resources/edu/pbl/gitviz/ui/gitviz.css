@@ -1,36 +1,79 @@
 /* GitViz 样式。颜色只在 .root 上定义一次，其余地方引用这些变量。 */
 
+/* 语义层 -md-sys-color-* 是颜色的唯一事实源；兼容层 -gv-* 只做别名引用。
+   色值为默认钴蓝种子的一次采样（见 docs/design/ui-design-spec.md §3），
+   运行时 Appearance 注入的变量块优先级高于这里的回退默认值。 */
+
 .root {
-    -gv-text: #1f2328;
-    -gv-muted: #656d76;
-    -gv-gutter-text: #6e7781;
-    -gv-border: #d0d7de;
-    -gv-surface: #f6f8fa;
-    -gv-card: #ffffff;
-    -gv-accent: #0969da;
-    -gv-info: #0550ae;
-    -gv-info-bg: #ddf4ff;
-    -gv-info-border: #b6e3ff;
-    -gv-addition: #1a7f37;
-    -gv-add-bg: #dafbe1;
-    -gv-add-border: #aceebb;
-    -gv-add-gutter-bg: #ccffd8;
-    -gv-deletion: #cf222e;
-    -gv-del-bg: #ffebe9;
-    -gv-del-border: #ffcecb;
-    -gv-del-gutter-bg: #ffd7d5;
-    -gv-warning: #9a6700;
-    -gv-warning-bg: #fff8c5;
-    -gv-warning-border: #d4a72c;
-    -gv-nav-selected: #24292f;
-    -gv-neutral: #8c959f;
-    -gv-on-accent: #ffffff;
-    /* 悬停底色与强调色的淡底：两套主题各自定义，避免用 derive() 在深色下算出接近白或接近黑 */
-    -gv-hover: #eaeef2;
-    -gv-accent-soft: #ddf4ff;
+    /* M3 语义层（浅色） */
+    -md-sys-color-on-surface: #0F172A;
+    -md-sys-color-on-surface-variant: #475569;
+    -md-sys-color-on-surface-variant-muted: #64748B;
+    -md-sys-color-outline: #94A3B8;
+    -md-sys-color-outline-variant: #E2E8F0;
+    -md-sys-color-surface: #F8FAFC;
+    -md-sys-color-surface-container-lowest: #FFFFFF;
+    -md-sys-color-surface-container-low: #F1F5F9;
+    -md-sys-color-surface-container: #EEF2F6;
+    -md-sys-color-surface-container-high: #E6ECF3;
+    -md-sys-color-surface-container-highest: #DCE4EE;
+    -md-sys-color-primary: #2563EB;
+    -md-sys-color-on-primary: #FFFFFF;
+    -md-sys-color-primary-container: #DBEAFE;
+    -md-sys-color-on-primary-container: #1E3A8A;
+    -md-sys-color-primary-strong: #1D4ED8;
+    -md-sys-color-primary-container-outline: #BFDBFE;
+    -md-sys-color-addition: #16A34A;
+    -md-sys-color-addition-container: #DCFCE7;
+    -md-sys-color-addition-container-outline: #86EFAC;
+    -md-sys-color-addition-container-strong: #BBF7D0;
+    -md-sys-color-deletion: #DC2626;
+    -md-sys-color-deletion-container: #FEE2E2;
+    -md-sys-color-deletion-container-outline: #FCA5A5;
+    -md-sys-color-deletion-container-strong: #FECACA;
+    -md-sys-color-warning: #B45309;
+    -md-sys-color-warning-container: #FEF3C7;
+    -md-sys-color-warning-container-outline: #FCD34D;
+    -md-sys-color-scrim: rgba(15, 23, 42, 0.32);
+    -md-sys-color-on-icon: #FFFFFF;
+    /* 交互状态叠加层：透明度叠加，不写死容器色 */
+    -md-sys-color-state-hover: rgba(15, 23, 42, 0.08);
+    -md-sys-color-state-focus: rgba(15, 23, 42, 0.10);
+    -md-sys-color-state-pressed: rgba(15, 23, 42, 0.10);
+    -md-sys-color-state-disabled-container: rgba(15, 23, 42, 0.12);
+    -md-sys-color-state-disabled-text: rgba(15, 23, 42, 0.38);
+
+    /* 兼容层：26 个 -gv-* 名字不变，值全部引用语义层 */
+    -gv-text: -md-sys-color-on-surface;
+    -gv-muted: -md-sys-color-on-surface-variant;
+    -gv-gutter-text: -md-sys-color-on-surface-variant-muted;
+    -gv-border: -md-sys-color-outline-variant;
+    -gv-neutral: -md-sys-color-outline;
+    -gv-surface: -md-sys-color-surface;
+    -gv-card: -md-sys-color-surface-container-lowest;
+    -gv-hover: -md-sys-color-surface-container-highest;
+    -gv-accent: -md-sys-color-primary;
+    -gv-on-accent: -md-sys-color-on-primary;
+    -gv-accent-soft: -md-sys-color-primary-container;
+    -gv-nav-selected: -md-sys-color-primary-container;
+    -gv-info: -md-sys-color-primary-strong;
+    -gv-info-bg: -md-sys-color-primary-container;
+    -gv-info-border: -md-sys-color-primary-container-outline;
+    -gv-addition: -md-sys-color-addition;
+    -gv-add-bg: -md-sys-color-addition-container;
+    -gv-add-border: -md-sys-color-addition-container-outline;
+    -gv-add-gutter-bg: -md-sys-color-addition-container-strong;
+    -gv-deletion: -md-sys-color-deletion;
+    -gv-del-bg: -md-sys-color-deletion-container;
+    -gv-del-border: -md-sys-color-deletion-container-outline;
+    -gv-del-gutter-bg: -md-sys-color-deletion-container-strong;
+    -gv-warning: -md-sys-color-warning;
+    -gv-warning-bg: -md-sys-color-warning-container;
+    -gv-warning-border: -md-sys-color-warning-container-outline;
 
     -fx-font-size: 14px;
-    -fx-base: #f3f4f6;
+    -fx-font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+    -fx-base: -md-sys-color-surface-container-low;
     -fx-accent: -gv-accent;
     -fx-focus-color: -gv-accent;
 }
@@ -38,39 +81,117 @@
 /* ---------- 深色主题（设置中的"深色"或"跟随系统"） ---------- */
 
 .root.dark {
-    -gv-text: #e6edf3;
-    -gv-muted: #9198a1;
-    -gv-gutter-text: #7d8590;
-    -gv-border: #30363d;
-    -gv-surface: #0d1117;
-    -gv-card: #161b22;
-    -gv-accent: #58a6ff;
-    -gv-info: #79c0ff;
-    -gv-info-bg: #0c2d6b;
-    -gv-info-border: #1f6feb;
-    -gv-addition: #3fb950;
-    -gv-add-bg: #12261e;
-    -gv-add-border: #238636;
-    -gv-add-gutter-bg: #1b4721;
-    -gv-deletion: #f85149;
-    -gv-del-bg: #25171c;
-    -gv-del-border: #6e2b28;
-    -gv-del-gutter-bg: #4c1f24;
-    -gv-warning: #d29922;
-    -gv-warning-bg: #2b2112;
-    -gv-warning-border: #9e6a03;
-    -gv-nav-selected: #58a6ff;
-    -gv-neutral: #6e7681;
-    -gv-on-accent: #0d1117;
-    -gv-hover: #21262d;
-    -gv-accent-soft: #12243b;
+    /* M3 语义层（深色） */
+    -md-sys-color-on-surface: #F1F5F9;
+    -md-sys-color-on-surface-variant: #94A3B8;
+    -md-sys-color-on-surface-variant-muted: #64748B;
+    -md-sys-color-outline: #475569;
+    -md-sys-color-outline-variant: #263449;
+    -md-sys-color-surface: #0B1120;
+    -md-sys-color-surface-container-lowest: #0F172A;
+    -md-sys-color-surface-container-low: #111827;
+    -md-sys-color-surface-container: #162032;
+    -md-sys-color-surface-container-high: #1E293B;
+    -md-sys-color-surface-container-highest: #263449;
+    -md-sys-color-primary: #93C5FD;
+    -md-sys-color-on-primary: #0F295C;
+    -md-sys-color-primary-container: #1E3A8A;
+    -md-sys-color-on-primary-container: #DBEAFE;
+    -md-sys-color-primary-strong: #BFDBFE;
+    -md-sys-color-primary-container-outline: #1E40AF;
+    -md-sys-color-addition: #4ADE80;
+    -md-sys-color-addition-container: rgba(34, 197, 94, 0.16);
+    -md-sys-color-addition-container-outline: #16A34A;
+    -md-sys-color-addition-container-strong: #14532D;
+    -md-sys-color-deletion: #F87171;
+    -md-sys-color-deletion-container: rgba(248, 113, 113, 0.16);
+    -md-sys-color-deletion-container-outline: #DC2626;
+    -md-sys-color-deletion-container-strong: #7F1D1D;
+    -md-sys-color-warning: #FBBF24;
+    -md-sys-color-warning-container: rgba(251, 191, 36, 0.15);
+    -md-sys-color-warning-container-outline: #B45309;
+    -md-sys-color-scrim: rgba(0, 0, 0, 0.52);
+    -md-sys-color-on-icon: #FFFFFF;
+    -md-sys-color-state-hover: rgba(248, 250, 252, 0.08);
+    -md-sys-color-state-focus: rgba(248, 250, 252, 0.10);
+    -md-sys-color-state-pressed: rgba(248, 250, 252, 0.10);
+    -md-sys-color-state-disabled-container: rgba(248, 250, 252, 0.12);
+    -md-sys-color-state-disabled-text: rgba(248, 250, 252, 0.38);
 
-    -fx-base: #21262d;
+    /* 兼容层：26 个别名在深色下指向同一组语义令牌，值随语义层切换 */
+    -gv-text: -md-sys-color-on-surface;
+    -gv-muted: -md-sys-color-on-surface-variant;
+    -gv-gutter-text: -md-sys-color-on-surface-variant-muted;
+    -gv-border: -md-sys-color-outline-variant;
+    -gv-neutral: -md-sys-color-outline;
+    -gv-surface: -md-sys-color-surface;
+    -gv-card: -md-sys-color-surface-container-lowest;
+    -gv-hover: -md-sys-color-surface-container-highest;
+    -gv-accent: -md-sys-color-primary;
+    -gv-on-accent: -md-sys-color-on-primary;
+    -gv-accent-soft: -md-sys-color-primary-container;
+    -gv-nav-selected: -md-sys-color-primary-container;
+    -gv-info: -md-sys-color-primary-strong;
+    -gv-info-bg: -md-sys-color-primary-container;
+    -gv-info-border: -md-sys-color-primary-container-outline;
+    -gv-addition: -md-sys-color-addition;
+    -gv-add-bg: -md-sys-color-addition-container;
+    -gv-add-border: -md-sys-color-addition-container-outline;
+    -gv-add-gutter-bg: -md-sys-color-addition-container-strong;
+    -gv-deletion: -md-sys-color-deletion;
+    -gv-del-bg: -md-sys-color-deletion-container;
+    -gv-del-border: -md-sys-color-deletion-container-outline;
+    -gv-del-gutter-bg: -md-sys-color-deletion-container-strong;
+    -gv-warning: -md-sys-color-warning;
+    -gv-warning-bg: -md-sys-color-warning-container;
+    -gv-warning-border: -md-sys-color-warning-container-outline;
+
+    -fx-base: -md-sys-color-surface-container;
     -fx-background: -gv-surface;
     -fx-control-inner-background: -gv-card;
     -fx-text-background-color: -gv-text;
     -fx-accent: -gv-accent;
     -fx-focus-color: -gv-accent;
+}
+
+/* ---------- M3 统一交互状态层（ui-design-spec.md §4.5）----------
+   通用基线放在各页面规则之前：已有的具体 hover（如 .preset-delete-button:hover）
+   特异性相同或更高但出现更晚，会自然覆盖这里，不破坏既有反馈。
+   叠加色令牌只在 .root / .root.dark 定义，这里纯引用、不写死色值。
+   JavaFX CSS 无 transition，状态切换为瞬时。 */
+
+/* Hover：8% 叠加 */
+.button:hover,
+.text-field:hover,
+.workspace-nav .toggle-button:hover,
+.list-cell:filled:hover {
+    -fx-background-color: -md-sys-color-state-hover, -fx-base;
+}
+
+/* Focus：键盘 Tab 焦点环，primary 色，浅深主题一致 */
+.button:focused,
+.text-field:focused,
+.toggle-button:focused,
+.list-cell:focused {
+    -fx-focus-color: -gv-accent;
+    -fx-faint-focus-color: -md-sys-color-primary-container;
+    -fx-background-color: -md-sys-color-state-focus, -fx-base;
+}
+
+/* Pressed：10% 叠加 */
+.button:pressed,
+.text-field:pressed,
+.toggle-button:pressed,
+.list-cell:pressed {
+    -fx-background-color: -md-sys-color-state-pressed, -fx-base;
+}
+
+/* Disabled：容器 12% + 文字 38%，文字与容器同时变化，避免看起来仍可点 */
+.button:disabled,
+.text-field:disabled,
+.toggle-button:disabled {
+    -fx-background-color: -md-sys-color-state-disabled-container, -fx-base;
+    -fx-text-fill: -md-sys-color-state-disabled-text;
 }
 
 .muted {
@@ -116,11 +237,13 @@
     -fx-padding: 4 10;
     -fx-background-radius: 12;
     -fx-font-size: 0.857em;
-    -fx-text-fill: white;
+    -fx-text-fill: -md-sys-color-on-primary;
 }
 
 .git-pill.pill-checking {
     -fx-background-color: -gv-neutral;
+    /* neutral 是 outline 底，白字对比不足，改用随主题翻转的 on-surface */
+    -fx-text-fill: -md-sys-color-on-surface;
 }
 
 .git-pill.pill-ready {
@@ -132,7 +255,7 @@
 }
 
 .git-pill.pill-too-old {
-    -fx-background-color: #bc4c00;
+    -fx-background-color: -gv-warning;
 }
 
 /* 打开区的虚线框：接收拖入的文件夹 */
@@ -336,7 +459,7 @@
 }
 
 .commit-table .hash-column {
-    -fx-font-family: "Monospaced";
+    -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
 }
 
 .commit-table .table-cell {
@@ -551,7 +674,7 @@
 }
 
 .loading-path {
-    -fx-font-family: "Monospaced";
+    -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
@@ -591,7 +714,7 @@
 }
 
 .technical-details {
-    -fx-font-family: "Monospaced";
+    -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
     -fx-font-size: 0.857em;
 }
 
@@ -599,7 +722,7 @@
     -fx-padding: 12;
 }
 
-/* 图标：带底色的圆形，字色固定为白色，不随主题变化 */
+/* 图标：带底色的圆形，字色固定为白色（语义令牌 on-icon 两套主题均为白），不随主题变化 */
 .dialog-icon {
     -fx-min-width: 30;
     -fx-min-height: 30;
@@ -607,7 +730,7 @@
     -fx-max-height: 30;
     -fx-background-radius: 15;
     -fx-alignment: center;
-    -fx-text-fill: white;
+    -fx-text-fill: -md-sys-color-on-icon;
     -fx-font-weight: bold;
     -fx-font-size: 1.143em;
 }
@@ -621,7 +744,7 @@
 }
 
 .dialog-path {
-    -fx-font-family: "Monospaced";
+    -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
@@ -634,7 +757,7 @@
 /* ---------- P5 提交详情与差异 ---------- */
 
 .mono {
-    -fx-font-family: "Monospaced";
+    -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
 }
 
 .commit-detail-view {
@@ -1432,7 +1555,7 @@
 }
 
 .bookmark-card-hash {
-    -fx-font-family: "Monospaced";
+    -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
@@ -1526,4 +1649,55 @@
 .preset-delete-button:hover {
     -fx-text-fill: -gv-deletion;
     -fx-background-color: -gv-del-bg;
+}
+
+/* ---------- 公共基础类骨架（供下游页面挂用，见 ui-design-spec.md §6） ---------- */
+
+/* Level 1 卡片：surface-container-lowest + outline-variant 描边；
+   浅色极轻阴影，深色主题去阴影、纯靠 Surface 阶梯区分层级 */
+.gv-card {
+    -fx-background-color: -md-sys-color-surface-container-lowest;
+    -fx-background-radius: 12;
+    -fx-border-color: -md-sys-color-outline-variant;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+}
+
+/* Level 3 模态：surface-container-high + outline-variant 描边；
+   scrim 遮罩由模态代码负责，阴影仅浅色使用 */
+.gv-dialog {
+    -fx-background-color: -md-sys-color-surface-container-high;
+    -fx-background-radius: 24;
+    -fx-border-color: -md-sys-color-outline-variant;
+    -fx-border-radius: 24;
+    -fx-border-width: 1;
+}
+
+/* 海拔：浅色卡片极轻阴影、模态较重阴影（唯一允许的 rgba 例外，见 §4.4） */
+.root .gv-card,
+.root .welcome-card,
+.root .recent-panel,
+.root .summary-body-box,
+.root .stats-card,
+.root .stats-overview-card,
+.root .commit-detail-header,
+.root .detail-card-pane {
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.05), 6, 0, 0, 2);
+}
+
+.root .gv-dialog {
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.18), 24, 0, 0, 8);
+}
+
+/* 深色主题全部去阴影，只靠容器色调阶梯与描边表达层级 */
+.root.dark .gv-card,
+.root.dark .gv-dialog,
+.root.dark .welcome-card,
+.root.dark .recent-panel,
+.root.dark .summary-body-box,
+.root.dark .stats-card,
+.root.dark .stats-overview-card,
+.root.dark .commit-detail-header,
+.root.dark .detail-card-pane {
+    -fx-effect: null;
 }
