@@ -34,6 +34,15 @@
     -md-sys-color-warning: #B45309;
     -md-sys-color-warning-container: #FEF3C7;
     -md-sys-color-warning-container-outline: #FCD34D;
+    /* 领域实心底上的前景色（M3 的 on-* 模式）：浅色三色底较深，配浅字 */
+    -md-sys-color-on-addition: #FFFFFF;
+    -md-sys-color-on-deletion: #FFFFFF;
+    -md-sys-color-on-warning: #FFFFFF;
+    /* addition 浅底 #16A34A 上白字仅 3.3:1，胶囊改用 on-surface 深字（5.4:1） */
+    -md-sys-color-on-addition-emphasis: #0F172A;
+    /* 对话框图标底：刻意不随主题变化（spec 1），固定深底配白字 */
+    -md-sys-color-icon-error: #B91C1C;
+    -md-sys-color-icon-info: #1D4ED8;
     -md-sys-color-scrim: rgba(15, 23, 42, 0.32);
     -md-sys-color-on-icon: #FFFFFF;
     /* 交互状态叠加层：透明度叠加，不写死容器色 */
@@ -84,7 +93,8 @@
     /* M3 语义层（深色） */
     -md-sys-color-on-surface: #F1F5F9;
     -md-sys-color-on-surface-variant: #94A3B8;
-    -md-sys-color-on-surface-variant-muted: #64748B;
+    /* 深色 gutter 用 T70 档，与浅色 T40 拉开两档；#64748B 在深色底仅 3.75:1 */
+    -md-sys-color-on-surface-variant-muted: #94A3B8;
     -md-sys-color-outline: #475569;
     -md-sys-color-outline-variant: #263449;
     -md-sys-color-surface: #0B1120;
@@ -110,6 +120,14 @@
     -md-sys-color-warning: #FBBF24;
     -md-sys-color-warning-container: rgba(251, 191, 36, 0.15);
     -md-sys-color-warning-container-outline: #B45309;
+    /* 深色三色底变亮，on-* 前景翻转为深色，保证 4.5:1（见 wcag 实算） */
+    -md-sys-color-on-addition: #0F295C;
+    -md-sys-color-on-deletion: #450A0A;
+    -md-sys-color-on-warning: #451A03;
+    -md-sys-color-on-addition-emphasis: #0F295C;
+    /* 图标底两套主题同值：刻意不随主题变化 */
+    -md-sys-color-icon-error: #B91C1C;
+    -md-sys-color-icon-info: #1D4ED8;
     -md-sys-color-scrim: rgba(0, 0, 0, 0.52);
     -md-sys-color-on-icon: #FFFFFF;
     -md-sys-color-state-hover: rgba(248, 250, 252, 0.08);
@@ -158,40 +176,62 @@
    通用基线放在各页面规则之前：已有的具体 hover（如 .preset-delete-button:hover）
    特异性相同或更高但出现更晚，会自然覆盖这里，不破坏既有反馈。
    叠加色令牌只在 .root / .root.dark 定义，这里纯引用、不写死色值。
-   JavaFX CSS 无 transition，状态切换为瞬时。 */
+   JavaFX CSS 无 transition，状态切换为瞬时。
 
-/* Hover：8% 叠加 */
+   JavaFX 的 -fx-background-color 是分层绘制：列表靠后的层绘制在上层。
+   因此半透明叠加层必须写在容器底色之后；写成"叠加, 底色"会让不透明的
+   底色盖住叠加，四态看起来没有区别。焦点环不能直接写成两层背景——那会
+   覆盖 modena 的焦点环层，令键盘 Tab 焦点不可见（见下方 :focused 说明）。 */
+
+/* Hover：8% 叠加。底色在前、叠加在后，叠加才可见 */
 .button:hover,
 .text-field:hover,
-.workspace-nav .toggle-button:hover,
-.list-cell:filled:hover {
-    -fx-background-color: -md-sys-color-state-hover, -fx-base;
-}
-
-/* Focus：键盘 Tab 焦点环，primary 色，浅深主题一致 */
-.button:focused,
-.text-field:focused,
-.toggle-button:focused,
-.list-cell:focused {
-    -fx-focus-color: -gv-accent;
-    -fx-faint-focus-color: -md-sys-color-primary-container;
-    -fx-background-color: -md-sys-color-state-focus, -fx-base;
+.toggle-button:hover,
+.list-cell:filled:hover,
+.table-row-cell:filled:hover {
+    -fx-background-color: -fx-base, -md-sys-color-state-hover;
 }
 
 /* Pressed：10% 叠加 */
 .button:pressed,
 .text-field:pressed,
 .toggle-button:pressed,
-.list-cell:pressed {
-    -fx-background-color: -md-sys-color-state-pressed, -fx-base;
+.list-cell:filled:pressed,
+.table-row-cell:filled:pressed {
+    -fx-background-color: -fx-base, -md-sys-color-state-pressed;
 }
 
-/* Disabled：容器 12% + 文字 38%，文字与容器同时变化，避免看起来仍可点 */
+/* Disabled：容器 12% + 文字 38%，文字与容器同时变化，避免看起来仍可点。
+   列表行/单元格用 :filled:disabled，让空行不跟着变灰 */
 .button:disabled,
 .text-field:disabled,
-.toggle-button:disabled {
-    -fx-background-color: -md-sys-color-state-disabled-container, -fx-base;
+.toggle-button:disabled,
+.list-cell:filled:disabled,
+.table-row-cell:filled:disabled {
+    -fx-background-color: -fx-base, -md-sys-color-state-disabled-container;
     -fx-text-fill: -md-sys-color-state-disabled-text;
+}
+
+/* Focus：键盘 Tab 焦点环，primary 色，2px 可见。
+   沿用 modena 已验证的 5 层焦点环结构（focus-color 在最外层、body-color 收尾），
+   仅把焦点色改为 primary，并把最外层 insets 从 -0.2 调到 -2 使环宽约 2px。
+   绝不能像 hover 那样只写两层背景——那会抹掉整套焦点环层。 */
+.button:focused,
+.toggle-button:focused {
+    -fx-focus-color: -gv-accent;
+    -fx-faint-focus-color: -md-sys-color-primary-container;
+    -fx-background-color: -fx-focus-color, -fx-inner-border, -fx-body-color, -fx-faint-focus-color, -fx-body-color;
+    -fx-background-insets: -2, 1, 2, -1.4, 2.6;
+    -fx-background-radius: 4, 2, 1, 4, 1;
+}
+
+/* 输入框与列表单元格沿用各自的原生焦点环层，只把焦点色换成 primary，
+   不覆盖其 background-color，避免在虚拟化单元格上引入额外绘制层 */
+.text-field:focused,
+.list-cell:focused,
+.table-row-cell:focused {
+    -fx-focus-color: -gv-accent;
+    -fx-faint-focus-color: -md-sys-color-primary-container;
 }
 
 .muted {
@@ -232,12 +272,12 @@
     -fx-font-weight: bold;
 }
 
-/* Git 环境状态胶囊（P1 右上角，四种状态） */
+/* Git 环境状态胶囊（P1 右上角，四种状态）。
+   文字色按底色取对应的 on-* 角色（spec 1），不再一律 on-primary */
 .git-pill {
     -fx-padding: 4 10;
     -fx-background-radius: 12;
     -fx-font-size: 0.857em;
-    -fx-text-fill: -md-sys-color-on-primary;
 }
 
 .git-pill.pill-checking {
@@ -248,14 +288,19 @@
 
 .git-pill.pill-ready {
     -fx-background-color: -gv-addition;
+    /* 浅色绿底白字仅 3.3:1，用 on-surface 深字（5.4:1）；
+       深色绿底较亮，用 on-addition 深蓝字（8.1:1） */
+    -fx-text-fill: -md-sys-color-on-addition-emphasis;
 }
 
 .git-pill.pill-missing {
     -fx-background-color: -gv-deletion;
+    -fx-text-fill: -md-sys-color-on-deletion;
 }
 
 .git-pill.pill-too-old {
     -fx-background-color: -gv-warning;
+    -fx-text-fill: -md-sys-color-on-warning;
 }
 
 /* 打开区的虚线框：接收拖入的文件夹 */
@@ -367,15 +412,24 @@
     -fx-padding: 8 12;
     -fx-background-color: transparent;
     -fx-background-radius: 6;
+    /* 预留左侧 4px 透明边框，选中时只改颜色，避免切换指示条时内容横向跳动 */
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 4;
+    -fx-border-radius: 6;
 }
 
+/* 用透明度叠加而非固定色（spec 4.5），与全局 hover 基线同一套令牌 */
 .workspace-nav .toggle-button:hover {
-    -fx-background-color: -gv-hover;
+    -fx-background-color: -fx-base, -md-sys-color-state-hover;
 }
 
+/* 选中态：primary-container 底 + on-primary-container 文字（对比度达标），
+   左侧 4px primary 指示条（spec 6.2）。不能配 on-accent——那是给 primary
+   实心底用的，配在浅色 primary-container 上只有约 1.2:1 */
 .workspace-nav .toggle-button:selected {
     -fx-background-color: -gv-nav-selected;
-    -fx-text-fill: -gv-on-accent;
+    -fx-text-fill: -md-sys-color-on-primary-container;
+    -fx-border-color: -md-sys-color-primary transparent transparent transparent;
     -fx-font-weight: bold;
 }
 
@@ -591,8 +645,9 @@
     -fx-border-color: transparent;
 }
 
+/* 时间线行 hover 用叠加层，不覆盖全局状态基线 */
 .timeline-list .list-cell:filled:hover {
-    -fx-background-color: -gv-surface;
+    -fx-background-color: -fx-base, -md-sys-color-state-hover;
 }
 
 .timeline-list .list-cell:filled:selected {
@@ -722,7 +777,9 @@
     -fx-padding: 12;
 }
 
-/* 图标：带底色的圆形，字色固定为白色（语义令牌 on-icon 两套主题均为白），不随主题变化 */
+/* 图标：圆形（30 直径 / radius 15），字色固定为白色，不随主题变化（spec 1）。
+   底色因此也固定为深红/深蓝——不能用随主题变亮的 -gv-deletion / -gv-accent，
+   否则深色下白字对比只有 2.77 / 1.80 */
 .dialog-icon {
     -fx-min-width: 30;
     -fx-min-height: 30;
@@ -736,11 +793,11 @@
 }
 
 .dialog-icon-error {
-    -fx-background-color: -gv-deletion;
+    -fx-background-color: -md-sys-color-icon-error;
 }
 
 .dialog-icon-question {
-    -fx-background-color: -gv-accent;
+    -fx-background-color: -md-sys-color-icon-info;
 }
 
 .dialog-path {
@@ -1188,7 +1245,7 @@
 .stats-granularity-button:selected {
     -fx-background-color: -gv-nav-selected;
     -fx-border-color: -gv-nav-selected;
-    -fx-text-fill: -gv-on-accent;
+    -fx-text-fill: -md-sys-color-on-primary-container;
     -fx-font-weight: bold;
 }
 
@@ -1507,11 +1564,11 @@
     -fx-background-color: -gv-hover;
 }
 
-/* 选中的标签用深色底，与左侧导航的选中项保持一致 */
+/* 选中的标签用 primary-container 底，与左侧导航的选中项保持一致 */
 .bookmark-tag-filter:selected {
     -fx-background-color: -gv-nav-selected;
     -fx-border-color: -gv-nav-selected;
-    -fx-text-fill: -gv-on-accent;
+    -fx-text-fill: -md-sys-color-on-primary-container;
 }
 
 .bookmark-list {
@@ -1664,13 +1721,16 @@
 }
 
 /* Level 3 模态：surface-container-high + outline-variant 描边；
-   scrim 遮罩由模态代码负责，阴影仅浅色使用 */
+   scrim 遮罩由模态代码负责（下游 #62 挂用时把 -md-sys-color-scrim 铺到遮罩层），
+   阴影仅浅色使用。padding/spacing 用 4px 基准网格，作为下游弹窗的共同骨架 */
 .gv-dialog {
     -fx-background-color: -md-sys-color-surface-container-high;
     -fx-background-radius: 24;
     -fx-border-color: -md-sys-color-outline-variant;
     -fx-border-radius: 24;
     -fx-border-width: 1;
+    -fx-padding: 24;
+    -fx-spacing: 12;
 }
 
 /* 海拔：浅色卡片极轻阴影、模态较重阴影（唯一允许的 rgba 例外，见 §4.4） */
