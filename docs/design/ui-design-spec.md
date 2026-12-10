@@ -179,10 +179,12 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | 层级 | 浅色 | 深色 |
 | --- | --- | --- |
 | Level 0 主画布 | `surface`，无阴影 | 同 |
-| Level 1 页面内卡片 | `surface-container-lowest` + `1px` `outline-variant` 描边 + 极轻阴影 | **无阴影**，纯靠容器色调阶梯区分 |
-| Level 3 模态与弹出菜单 | `surface-container-high` + 遮罩 `scrim` + 较重阴影 | 同，阴影强度可减半 |
+| Level 1 页面内卡片 | `surface-container-lowest` + `1px` `outline-variant` 描边 + 极轻阴影 `dropshadow(gaussian, rgba(15,23,42,0.05), 6, 0, 0, 2)` | **无阴影**，纯靠容器色调阶梯区分 |
+| Level 3 模态与弹出菜单 | `surface-container-high` + 遮罩 `scrim` + 较重阴影 `dropshadow(gaussian, rgba(15,23,42,0.18), 24, 0, 0, 8)` | **无阴影**，靠 `1px` `outline-variant` 描边区分 |
 
 层级靠 **Surface 5 级色调阶梯**表达，不靠重阴影：JavaFX 桌面端大量阴影会明显拖慢渲染，且深色下阴影几乎不可见。
+
+**颜色来源**：颜色只在 `gitviz.css` 的 `.root` / `.root.dark` 令牌块里出现；Java 代码与其余 CSS 规则只引用令牌，禁止硬编码 `#HEX` 或 `rgba(...)`。唯一例外是上表两组 `dropshadow` 的阴影色，只许原样用在对应层级的规则里。
 
 ### 4.5 状态层
 
