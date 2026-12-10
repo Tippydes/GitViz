@@ -34,12 +34,12 @@
     -md-sys-color-warning: #B45309;
     -md-sys-color-warning-container: #FEF3C7;
     -md-sys-color-warning-container-outline: #FCD34D;
-    /* 领域实心底上的前景色（M3 的 on-* 模式）：浅色三色底较深，配浅字 */
-    -md-sys-color-on-addition: #FFFFFF;
+    /* 领域实心底上的前景色（M3 的 on-* 模式），逐个按底色实算 WCAG：
+       addition #16A34A 上白字仅 3.30:1，必须用深字 #0F172A（5.42:1）；
+       deletion #DC2626 白字 4.83:1、warning #B45309 白字 5.02:1，均可留白 */
+    -md-sys-color-on-addition: #0F172A;
     -md-sys-color-on-deletion: #FFFFFF;
     -md-sys-color-on-warning: #FFFFFF;
-    /* addition 浅底 #16A34A 上白字仅 3.3:1，胶囊改用 on-surface 深字（5.4:1） */
-    -md-sys-color-on-addition-emphasis: #0F172A;
     /* 对话框图标底：刻意不随主题变化（spec 1），固定深底配白字 */
     -md-sys-color-icon-error: #B91C1C;
     -md-sys-color-icon-info: #1D4ED8;
@@ -120,11 +120,12 @@
     -md-sys-color-warning: #FBBF24;
     -md-sys-color-warning-container: rgba(251, 191, 36, 0.15);
     -md-sys-color-warning-container-outline: #B45309;
-    /* 深色三色底变亮，on-* 前景翻转为深色，保证 4.5:1（见 wcag 实算） */
-    -md-sys-color-on-addition: #0F295C;
+    /* 深色三色底变亮，on-* 前景翻转为深色，保证 4.5:1（实算见各值旁）：
+       addition #4ADE80 深字 10.25:1、deletion #F87171 5.84:1、warning #FBBF24 8.97:1。
+       addition 两套主题同取 #0F172A——两种绿底上它都达标，无需按主题分叉 */
+    -md-sys-color-on-addition: #0F172A;
     -md-sys-color-on-deletion: #450A0A;
     -md-sys-color-on-warning: #451A03;
-    -md-sys-color-on-addition-emphasis: #0F295C;
     /* 图标底两套主题同值：刻意不随主题变化 */
     -md-sys-color-icon-error: #B91C1C;
     -md-sys-color-icon-info: #1D4ED8;
@@ -212,26 +213,48 @@
     -fx-text-fill: -md-sys-color-state-disabled-text;
 }
 
-/* Focus：键盘 Tab 焦点环，primary 色，2px 可见。
-   沿用 modena 已验证的 5 层焦点环结构（focus-color 在最外层、body-color 收尾），
-   仅把焦点色改为 primary，并把最外层 insets 从 -0.2 调到 -2 使环宽约 2px。
+/* Focus：按 §4.5「10% 叠加 + 2px 焦点环」，两者都要有。
+   焦点环沿用 modena 已验证的多层结构（focus-color 在最底层、insets -2 外扩
+   2px），仅把焦点色改为 primary；10% 叠加作为最后一层（最上层）追加。
    绝不能像 hover 那样只写两层背景——那会抹掉整套焦点环层。 */
 .button:focused,
 .toggle-button:focused {
     -fx-focus-color: -gv-accent;
     -fx-faint-focus-color: -md-sys-color-primary-container;
-    -fx-background-color: -fx-focus-color, -fx-inner-border, -fx-body-color, -fx-faint-focus-color, -fx-body-color;
-    -fx-background-insets: -2, 1, 2, -1.4, 2.6;
-    -fx-background-radius: 4, 2, 1, 4, 1;
+    -fx-background-color:
+        -fx-focus-color, -fx-inner-border, -fx-body-color,
+        -fx-faint-focus-color, -fx-body-color, -md-sys-color-state-focus;
+    -fx-background-insets: -2, 1, 2, -1.4, 2.6, 2.6;
+    -fx-background-radius: 4, 2, 1, 4, 1, 1;
 }
 
-/* 输入框与列表单元格沿用各自的原生焦点环层，只把焦点色换成 primary，
-   不覆盖其 background-color，避免在虚拟化单元格上引入额外绘制层 */
-.text-field:focused,
-.list-cell:focused,
-.table-row-cell:focused {
+/* 输入框：modena 的 .text-input:focused 是 4 层，同样在最上层追加 10% 叠加，
+   并把最外层 insets 由 -0.2 改为 -2 让焦点环可见 2px */
+.text-field:focused {
     -fx-focus-color: -gv-accent;
     -fx-faint-focus-color: -md-sys-color-primary-container;
+    -fx-background-color:
+        -fx-focus-color,
+        -fx-control-inner-background,
+        -fx-faint-focus-color,
+        linear-gradient(from 0px 0px to 0px 5px, derive(-fx-control-inner-background, -9%), -fx-control-inner-background),
+        -md-sys-color-state-focus;
+    -fx-background-insets: -2, 1, -1.4, 3, 3;
+    -fx-background-radius: 3, 2, 4, 0, 2;
+}
+
+/* 列表单元格与表格行的原生背景里没有 focus-color 层（list-cell 只设 -fx-background，
+   table-row-cell 是 table-cell-border + -fx-background），所以只换 -fx-focus-color
+   不会有任何可见效果。这里显式写出「环 -> 底色 -> 10% 叠加」三层：focus-color 用
+   insets -2 外扩露边作 2px 环，叠加在最上层才可见。
+   选中且聚焦时，各列表自己的 :filled:selected 规则特异性更高（含外层类），
+   会保留选中底色，不会因为这条规则丢失选中高亮。 */
+.list-cell:filled:focused,
+.table-row-cell:filled:focused {
+    -fx-focus-color: -gv-accent;
+    -fx-background-color: -fx-focus-color, -fx-background, -md-sys-color-state-focus;
+    -fx-background-insets: -2, 0, 0;
+    -fx-background-radius: 4, 2, 2;
 }
 
 .muted {
@@ -288,9 +311,9 @@
 
 .git-pill.pill-ready {
     -fx-background-color: -gv-addition;
-    /* 浅色绿底白字仅 3.3:1，用 on-surface 深字（5.4:1）；
-       深色绿底较亮，用 on-addition 深蓝字（8.1:1） */
-    -fx-text-fill: -md-sys-color-on-addition-emphasis;
+    /* 浅色 addition 底上白字仅 3.30:1，深浅两套主题都改配深字 on-addition
+       （浅 5.42:1、深 10.25:1） */
+    -fx-text-fill: -md-sys-color-on-addition;
 }
 
 .git-pill.pill-missing {
