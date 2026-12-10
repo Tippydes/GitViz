@@ -11,6 +11,7 @@
 - 读写 `~/.gitviz` 下的文件：§3.4 字段表、§3.6 读写时机、§3.7 异常处理。
 - 错误提示：§2.2.6 表 3。测试要点：§3.8。
 - 需求范围与验收标准：`docs/design/proposal.md`（开题文档）。
+- 视觉、配色与 CSS 改版：读 `docs/design/ui-design-spec.md`（前端视觉唯一规格；`docs/design/visual-redesign/` 只是参考草稿，冲突时以它为准）。架构与业务交互仍读 `system-design.md`。
 
 实现必须偏离设计时，在同一个 PR 里修改设计文档，让文档始终描述真实的程序。
 
