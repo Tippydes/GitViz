@@ -74,7 +74,7 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | `-gv-del-bg` | `deletion-container` | 90 / 25 | `#FEE2E2` | `rgba(248,113,113,0.16)` | 差异 `-` 行底色、错误提示条底色 |
 | `-gv-del-border` | `deletion-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 删除徽章描边 |
 | `-gv-del-gutter-bg` | `deletion-container` 加深档 | 80 / 30 | 派生档 | 派生档 | 差异区 `-` 行行号列底色 |
-| `-gv-warning` | 领域语义色 `warning` | 45 / 75 | `#D97706` | `#FBBF24` | 分离头指针提示、失效书签边框与星标 |
+| `-gv-warning` | 领域语义色 `warning` | 45 / 75 | `#B45309` | `#FBBF24` | 分离头指针提示、失效书签边框与星标 |
 | `-gv-warning-bg` | `warning-container` | 90 / 25 | `#FEF3C7` | `rgba(251,191,36,0.15)` | 失效书签卡片（目标态）、路径失效仓库徽章 |
 | `-gv-warning-border` | `warning-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 警告描边 |
 
