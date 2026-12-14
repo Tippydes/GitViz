@@ -18,6 +18,7 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
@@ -36,6 +37,9 @@ import java.util.function.Function;
 public final class WelcomeView extends BorderPane {
 
     private static final String DROP_HINT = "请拖入文件夹";
+
+    /** 内容区最大宽度：宽窗口下居中成一块，而不是被拉成横跨整屏的稀疏两栏（spec 6.3）。 */
+    private static final double CONTENT_MAX_WIDTH = 760;
 
     private final TextField pathField = new TextField();
     private final Label dropHint = new Label();
@@ -66,19 +70,36 @@ public final class WelcomeView extends BorderPane {
         Objects.requireNonNull(onOpenDataDirectory, "onOpenDataDirectory");
         this.onOpenSettings = Objects.requireNonNull(onOpenSettings, "onOpenSettings");
         this.onOpenGitSettings = Objects.requireNonNull(onOpenGitSettings, "onOpenGitSettings");
-        getStyleClass().add("welcome-view");
+        getStyleClass().add("gv-welcome-view");
         this.recentRepos = new RecentReposView(Objects.requireNonNull(recentActions, "recentActions"), recentListing);
 
-        setTop(createHeader());
+        setTop(centered(createHeader(), false));
         noticeBox.setVisible(false);
         noticeBox.setManaged(false);
         HBox columns = createColumns(onOpen, onChooseFolder);
         VBox.setVgrow(columns, Priority.ALWAYS);
-        VBox center = new VBox(16, noticeBox, columns);
+        VBox centerBox = new VBox(16, noticeBox, columns);
+        HBox center = centered(centerBox, true);
         BorderPane.setMargin(center, new Insets(20, 0, 0, 0));
         setCenter(center);
-        setBottom(createFooter(dataDirectory, onOpenDataDirectory));
+        setBottom(centered(createFooter(dataDirectory, onOpenDataDirectory), false));
         setGitChecking();
+    }
+
+    /**
+     * 把一块内容放进居中的横向容器并限制最大宽度。
+     *
+     * @param fillHeight 中间区域要撑满可用高度，否则最近仓库列表不会随窗口变高；页眉与页脚保持首选高度
+     */
+    private static HBox centered(Region content, boolean fillHeight) {
+        content.setMaxWidth(CONTENT_MAX_WIDTH);
+        if (fillHeight) {
+            content.setMaxHeight(Double.MAX_VALUE);
+        }
+        HBox holder = new HBox(content);
+        holder.setAlignment(Pos.TOP_CENTER);
+        HBox.setHgrow(content, Priority.ALWAYS);
+        return holder;
     }
 
     /** 显示持久化异常恢复、高版本只读或只读模式提醒（不弹窗，提供"打开数据目录"）。 */
@@ -183,8 +204,8 @@ public final class WelcomeView extends BorderPane {
 
     private Pane createHeader() {
         Label title = new Label("Git 提交历史可视化与仓库分析工具");
-        title.getStyleClass().add("welcome-title");
-        Label subtitle = new Label("选择一个本地 Git 仓库，查看它的提交历史");
+        title.getStyleClass().add("gv-welcome-title");
+        Label subtitle = new Label("选择一个本地 Git 仓库，全程只读地查看提交历史与贡献统计");
         subtitle.getStyleClass().add("welcome-subtitle");
 
         gitPill.getStyleClass().add("git-pill");
@@ -243,10 +264,13 @@ public final class WelcomeView extends BorderPane {
         VBox recentPanel = recentRepos;
         recentPanel.setMinWidth(320);
         recentPanel.setPrefWidth(420);
+        // 允许纵向压缩：窗口只有 640 高时由列表自己滚动，而不是把内容顶出可视区
+        recentPanel.setMinHeight(0);
         HBox.setHgrow(recentPanel, Priority.ALWAYS);
 
         HBox columns = new HBox(28, openColumn, recentPanel);
         columns.setAlignment(Pos.TOP_LEFT);
+        columns.setMinHeight(0);
         return columns;
     }
 
@@ -264,7 +288,7 @@ public final class WelcomeView extends BorderPane {
 
         VBox dropZone = new VBox(8, prompt, chooseButton, dropHint);
         dropZone.setAlignment(Pos.CENTER);
-        dropZone.getStyleClass().add("drop-zone");
+        dropZone.getStyleClass().add("gv-drop-zone");
 
         dropZone.setOnDragOver(event -> {
             if (event.getDragboard().hasFiles()) {
@@ -273,15 +297,15 @@ public final class WelcomeView extends BorderPane {
             event.consume();
         });
         dropZone.setOnDragEntered(event -> {
-            dropZone.getStyleClass().add("drop-zone-active");
+            dropZone.getStyleClass().add("is-active");
             event.consume();
         });
         dropZone.setOnDragExited(event -> {
-            dropZone.getStyleClass().remove("drop-zone-active");
+            dropZone.getStyleClass().remove("is-active");
             event.consume();
         });
         dropZone.setOnDragDropped(event -> {
-            dropZone.getStyleClass().remove("drop-zone-active");
+            dropZone.getStyleClass().remove("is-active");
             String folder = folderFromDrag(event.getDragboard());
             // 拖入的是文件而不是文件夹时，只在虚线框内提示，不进入打开流程
             showDropHint(folder == null);

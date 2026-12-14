@@ -68,9 +68,10 @@ final class RecentReposView extends VBox {
         HBox header = new HBox(8, title, spacer, filterField);
         header.setAlignment(Pos.CENTER_LEFT);
 
-        list.getStyleClass().add("recent-list");
+        list.getStyleClass().add("gv-recent-list");
         list.setCellFactory(view -> new RecentRepoCell());
         list.setPlaceholder(emptyState());
+        list.setMinHeight(0);
         VBox.setVgrow(list, Priority.ALWAYS);
 
         countLabel.getStyleClass().add("muted");
@@ -115,17 +116,20 @@ final class RecentReposView extends VBox {
         return missingRepoIds.contains(record.repoId());
     }
 
-    /** 两行显示：名称 + 路径；右侧是最近打开时间与上次的提交数。失效时右侧换成"重新定位…"。 */
+    /**
+     * 两行显示：名称 + 路径；右侧是最近打开时间与上次的提交数。
+     * 失效时右侧换成琥珀徽章与"重新定位…"，名称与路径保持原样，该条不隐藏。
+     */
     private final class RecentRepoCell extends ListCell<RepositoryRecord> {
 
-        private final Label warning = new Label("⚠");
+        private final Label warning = new Label("⚠ 路径失效 · 可重定位");
         private final Label name = new Label();
         private final Label path = new Label();
         private final Label openedAt = new Label();
         private final Label commitCount = new Label();
         private final Button relocateButton = new Button("重新定位…");
         private final VBox left = new VBox(2, name, path);
-        private final VBox right = new VBox(2, openedAt, commitCount, relocateButton);
+        private final VBox right = new VBox(2, warning, openedAt, commitCount, relocateButton);
         private final HBox row;
 
         private final MenuItem openItem = new MenuItem("打开");
@@ -141,7 +145,7 @@ final class RecentReposView extends VBox {
             path.getStyleClass().addAll("muted", "recent-path");
             openedAt.getStyleClass().add("recent-meta");
             commitCount.getStyleClass().addAll("muted", "recent-meta");
-            warning.getStyleClass().add("recent-warning");
+            warning.getStyleClass().add("gv-badge-invalid");
             relocateButton.getStyleClass().add("recent-relocate");
             warning.setVisible(false);
             warning.setManaged(false);
@@ -163,9 +167,9 @@ final class RecentReposView extends VBox {
             Pane spacer = new Pane();
             HBox.setHgrow(spacer, Priority.ALWAYS);
             HBox.setHgrow(left, Priority.ALWAYS);
-            row = new HBox(8, warning, left, spacer, right);
+            row = new HBox(8, left, spacer, right);
             row.setAlignment(Pos.CENTER_LEFT);
-            row.getStyleClass().add("recent-row");
+            row.getStyleClass().add("gv-recent-item");
 
             setOnMouseClicked(event -> {
                 if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !isEmpty()) {
@@ -214,13 +218,17 @@ final class RecentReposView extends VBox {
             }
             boolean missing = isMissing(record);
             name.setText(record.pinned() ? "★ " + record.displayName() : record.displayName());
-            path.setText(missing ? record.path() + "（位置已失效）" : record.path());
+            // 路径保持原样：失效与否由旁边的琥珀徽章说明，不再往路径里塞括号备注
+            path.setText(record.path());
             openedAt.setText(OPENED_AT.format(record.lastOpenedAt()));
 
             warning.setVisible(missing);
             warning.setManaged(missing);
             relocateButton.setVisible(missing);
             relocateButton.setManaged(missing);
+            // 失效时右侧改挂徽章与"重新定位…"，时间与提交数让位，避免把名称挤到只剩几个字
+            openedAt.setVisible(!missing);
+            openedAt.setManaged(!missing);
             commitCount.setVisible(!missing);
             commitCount.setManaged(!missing);
             if (!missing) {

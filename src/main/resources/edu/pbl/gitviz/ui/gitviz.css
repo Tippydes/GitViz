@@ -268,12 +268,13 @@
 
 /* ---------- P1 欢迎页 ---------- */
 
-.welcome-view {
+/* 内容居中且限宽 760：宽窗口下不被拉成横跨整屏的稀疏两栏（spec 6.3） */
+.gv-welcome-view {
     -fx-background-color: -gv-surface;
-    -fx-padding: 48;
+    -fx-padding: 32;
 }
 
-.welcome-title {
+.gv-welcome-title {
     -fx-font-size: 1.857em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
@@ -285,9 +286,9 @@
 
 .welcome-card {
     -fx-background-color: -gv-card;
-    -fx-background-radius: 8;
+    -fx-background-radius: 12;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 8;
+    -fx-border-radius: 12;
     -fx-padding: 24;
 }
 
@@ -326,20 +327,21 @@
     -fx-text-fill: -md-sys-color-on-warning;
 }
 
-/* 打开区的虚线框：接收拖入的文件夹 */
-.drop-zone {
-    -fx-background-color: -gv-surface;
-    -fx-background-radius: 8;
-    -fx-border-color: -gv-border;
-    -fx-border-width: 1.5;
-    -fx-border-radius: 8;
+/* 打开区的虚线框：接收拖入的文件夹。无填充，靠 2px 虚线描边界定；
+   拖入时切 .is-active 用 primary-container 高亮（spec 6.3） */
+.gv-drop-zone {
+    -fx-background-color: transparent;
+    -fx-background-radius: 16;
+    -fx-border-color: -gv-neutral;
+    -fx-border-width: 2;
+    -fx-border-radius: 16;
     -fx-border-style: segments(6, 4) line-cap round;
     -fx-padding: 24;
 }
 
-.drop-zone-active {
-    -fx-border-color: -gv-accent;
+.gv-drop-zone.is-active {
     -fx-background-color: -gv-accent-soft;
+    -fx-border-color: -gv-accent;
 }
 
 .drop-zone-title {
@@ -354,9 +356,9 @@
 
 .recent-panel {
     -fx-background-color: -gv-card;
-    -fx-background-radius: 8;
+    -fx-background-radius: 12;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 8;
+    -fx-border-radius: 12;
     -fx-padding: 16;
 }
 
@@ -364,20 +366,21 @@
     -fx-pref-width: 180;
 }
 
-.recent-list {
+.gv-recent-list {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0;
 }
 
-.recent-list .list-cell {
+.gv-recent-list .list-cell {
     -fx-background-color: transparent;
     -fx-padding: 8 6;
     -fx-border-color: transparent transparent -gv-border transparent;
 }
 
-.recent-list .list-cell:hover {
-    -fx-background-color: derive(-gv-surface, -2%);
+/* 悬停只用 8% 叠加，不另算底色：与全局状态层同一套令牌（spec 4.5） */
+.gv-recent-list .list-cell:filled:hover {
+    -fx-background-color: -md-sys-color-state-hover;
 }
 
 .recent-name {
@@ -412,66 +415,175 @@
 
 /* ---------- 工作区外壳 ---------- */
 
-.workspace-toolbar {
-    -fx-padding: 6 12;
-    -fx-spacing: 12;
+/* 顶栏横跨整窗，最小窗口 960，因此不设断点：仓库下拉可压缩、HEAD 胶囊可截断、
+   空白吸收剩余宽度，靠弹性布局保证 960 下不溢出（spec 6.2、7.3） */
+.gv-toolbar {
+    -fx-min-height: 54;
+    -fx-pref-height: 54;
+    -fx-padding: 0 16;
+    -fx-spacing: 8;
     -fx-background-color: -gv-card;
     -fx-border-color: transparent transparent -gv-border transparent;
 }
 
-.head-label {
-    -fx-text-fill: -gv-muted;
+/* HEAD 胶囊：正常态新增绿底 + 绿点；分离头指针切 .is-detached 转警告琥珀（spec 6.2）。
+   文字用 on-surface，浅深两套主题下都远高于 4.5:1，不跟随容器色翻转 */
+.gv-head-pill {
+    -fx-padding: 4 10;
+    -fx-background-color: -gv-add-bg;
+    -fx-background-radius: 9999;
+    -fx-border-color: -gv-add-border;
+    -fx-border-radius: 9999;
+    -fx-border-width: 1;
 }
 
-.workspace-nav {
-    -fx-pref-width: 170;
-    -fx-padding: 12 8;
+.gv-head-pill-text {
+    -fx-text-fill: -gv-text;
+    -fx-font-size: 0.929em;
+}
+
+.gv-head-pill-dot {
+    -fx-min-width: 8;
+    -fx-min-height: 8;
+    -fx-max-width: 8;
+    -fx-max-height: 8;
+    -fx-background-color: -gv-addition;
+    -fx-background-radius: 9999;
+}
+
+.gv-head-pill.is-detached {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+}
+
+.gv-head-pill.is-detached .gv-head-pill-dot {
+    -fx-background-color: -gv-warning;
+}
+
+/* 只读徽章：常驻提示"不会写仓库"，避免用户以为程序能提交 */
+.gv-readonly-badge {
+    -fx-padding: 2 8;
     -fx-background-color: -gv-surface;
+    -fx-background-radius: 9999;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 9999;
+    -fx-text-fill: -gv-muted;
+    -fx-font-size: 0.786em;
+}
+
+.gv-nav-rail {
+    -fx-pref-width: 170;
+    -fx-min-width: 170;
+    -fx-padding: 12 8;
+    -fx-background-color: -md-sys-color-surface-container-low;
     -fx-border-color: transparent -gv-border transparent transparent;
 }
 
-.workspace-nav .toggle-button {
-    -fx-alignment: center-left;
+/* 导航项：胶囊底，选中时容器色填充 + 左侧 4px 主色指示条（spec 6.2）。
+   指示条是图形里的独立 4px 元素，不用 border——胶囊的左侧边框会跟着圆角弯成月牙。
+   边框预留给焦点环（透明 2px），切换焦点时内容不会横向跳动 */
+.gv-nav-item {
     -fx-padding: 8 12;
+    -fx-alignment: center-left;
     -fx-background-color: transparent;
-    -fx-background-radius: 6;
-    /* 预留左侧 4px 透明边框，选中时只改颜色，避免切换指示条时内容横向跳动 */
+    -fx-background-radius: 9999;
     -fx-border-color: transparent;
-    -fx-border-width: 0 0 0 4;
-    -fx-border-radius: 6;
+    -fx-border-width: 2;
+    -fx-border-radius: 9999;
 }
 
-/* 用透明度叠加而非固定色（spec 4.5），与全局 hover 基线同一套令牌 */
-.workspace-nav .toggle-button:hover {
-    -fx-background-color: -fx-base, -md-sys-color-state-hover;
+.gv-nav-item:hover {
+    -fx-background-color: -md-sys-color-state-hover;
 }
 
-/* 选中态：primary-container 底 + on-primary-container 文字（对比度达标），
-   左侧 4px primary 指示条（spec 6.2）。不能配 on-accent——那是给 primary
-   实心底用的，配在浅色 primary-container 上只有约 1.2:1 */
-.workspace-nav .toggle-button:selected {
+/* 键盘 Tab 焦点：全局 .toggle-button:focused 用六层背景画环，会把胶囊底色冲掉。
+   这里改成 2px 主色描边作焦点环，背景仍由 :selected 决定；同时清掉那套背景 insets/radius */
+.gv-nav-item:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 9999;
+    -fx-border-color: -gv-accent;
+}
+
+.gv-nav-item:selected {
     -fx-background-color: -gv-nav-selected;
+}
+
+.gv-nav-label {
+    -fx-text-fill: -gv-text;
+}
+
+.gv-nav-shortcut {
+    -fx-text-fill: -gv-muted;
+    -fx-font-size: 0.786em;
+}
+
+/* 选中态的前景只能配 on-primary-container：配 on-primary（白）在浅色 primary-container
+   上只有约 1.2:1（spec 2、6.2） */
+.gv-nav-item:selected .gv-nav-label,
+.gv-nav-item:selected .gv-nav-shortcut {
     -fx-text-fill: -md-sys-color-on-primary-container;
-    -fx-border-color: -md-sys-color-primary transparent transparent transparent;
+}
+
+.gv-nav-item:selected .gv-nav-label {
     -fx-font-weight: bold;
 }
 
-.status-bar {
-    -fx-padding: 4 12;
+.gv-nav-indicator {
+    -fx-min-width: 4;
+    -fx-pref-width: 4;
+    -fx-max-width: 4;
+    -fx-min-height: 16;
+    -fx-pref-height: 16;
+    -fx-max-height: 16;
+    -fx-background-color: transparent;
+    -fx-background-radius: 4;
+}
+
+.gv-nav-item:selected .gv-nav-indicator {
+    -fx-background-color: -gv-accent;
+}
+
+.gv-status-bar {
+    -fx-min-height: 32;
+    -fx-padding: 0 16;
+    -fx-spacing: 12;
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border transparent transparent transparent;
 }
 
-.status-bar .label {
+.gv-status-bar .label {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 0.857em;
 }
 
-.status-bar .status-warning {
+/* 缓存状态语义色：绿=命中、蓝=读了 Git（全量/增量）、琥珀=重建或写失败（spec 6.2）。
+   颜色不是唯一线索——圆点旁边始终有文字说明 */
+.gv-cache-dot {
+    -fx-min-width: 8;
+    -fx-min-height: 8;
+    -fx-max-width: 8;
+    -fx-max-height: 8;
+    -fx-background-radius: 9999;
+}
+
+.gv-cache-dot.is-hit {
+    -fx-background-color: -gv-addition;
+}
+
+.gv-cache-dot.is-build {
+    -fx-background-color: -gv-accent;
+}
+
+.gv-cache-dot.is-rebuild {
+    -fx-background-color: -gv-warning;
+}
+
+.gv-status-bar .status-warning {
     -fx-text-fill: -gv-warning;
 }
 
-.status-bar .status-info {
+.gv-status-bar .status-info {
     -fx-text-fill: -gv-accent;
 }
 
@@ -743,9 +855,7 @@
 
 /* ---------- P2 加载进度、P9 消息提示 ---------- */
 
-.loading-dialog {
-    -fx-padding: 12;
-}
+/* 外壳统一由 .gv-dialog 提供（底色、描边、圆角、4px 网格内边距），这里只写各自的内容 */
 
 .loading-body {
     -fx-padding: 4 4 0 4;
@@ -758,30 +868,30 @@
 }
 
 /* 标记列固定宽度，"✓ ▶ ○"三种符号才能对齐成一列 */
-.loading-step-marker {
+.gv-step-marker {
     -fx-min-width: 16;
     -fx-alignment: center;
     -fx-font-size: 0.929em;
 }
 
 /* 已完成 / 进行中 / 未开始：只换颜色，步骤行不会跟着跳动 */
-.step-done {
+.gv-step-done {
     -fx-text-fill: -gv-addition;
 }
 
-.step-active {
+.gv-step-active {
     -fx-text-fill: -gv-accent;
 }
 
-.step-pending {
+.gv-step-pending {
     -fx-text-fill: -gv-muted;
 }
 
-.loading-step-text {
+.gv-step-text {
     -fx-text-fill: -gv-text;
 }
 
-.loading-step-active {
+.gv-step-text.is-active {
     -fx-font-weight: bold;
 }
 
@@ -791,16 +901,12 @@
     -fx-text-fill: -gv-muted;
 }
 
-.technical-details {
+.gv-technical-details {
     -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
     -fx-font-size: 0.857em;
 }
 
-.message-dialog {
-    -fx-padding: 12;
-}
-
-/* 图标：圆形（30 直径 / radius 15），字色固定为白色，不随主题变化（spec 1）。
+/* 图标：30 直径的圆形（背景 radius 用胶囊 9999 直接得到正圆），字色固定为白色，不随主题变化（spec 1）。
    底色因此也固定为深红/深蓝——不能用随主题变亮的 -gv-deletion / -gv-accent，
    否则深色下白字对比只有 2.77 / 1.80 */
 .dialog-icon {
@@ -808,7 +914,7 @@
     -fx-min-height: 30;
     -fx-max-width: 30;
     -fx-max-height: 30;
-    -fx-background-radius: 15;
+    -fx-background-radius: 9999;
     -fx-alignment: center;
     -fx-text-fill: -md-sys-color-on-icon;
     -fx-font-weight: bold;
@@ -1152,14 +1258,21 @@
 
 /* ---------- P1 最近仓库：失效路径与右键菜单（§2.2.1 ③④） ---------- */
 
-.recent-list .list-cell.recent-missing .recent-name,
-.recent-list .list-cell.recent-missing .recent-path {
+.gv-recent-list .list-cell.recent-missing .recent-name,
+.gv-recent-list .list-cell.recent-missing .recent-path {
     -fx-text-fill: -gv-muted;
 }
 
-.recent-warning {
+/* 路径失效徽章：琥珀底 + 描边 + "可重定位"，该条不隐藏、右键与双击行为都不变（spec 6.3） */
+.gv-badge-invalid {
+    -fx-padding: 1 8;
+    -fx-background-color: -gv-warning-bg;
+    -fx-background-radius: 9999;
+    -fx-border-color: -gv-warning-border;
+    -fx-border-radius: 9999;
+    -fx-border-width: 1;
     -fx-text-fill: -gv-warning;
-    -fx-font-size: 1em;
+    -fx-font-size: 0.786em;
 }
 
 .recent-relocate {
@@ -1556,7 +1669,7 @@
 /* ---------- P9 不可撤销的选项（§2.2.6(c)） ---------- */
 
 /* "一并删除"与默认的"取消"在视觉上必须能一眼分开 */
-.message-dialog .danger-button {
+.gv-dialog .danger-button {
     -fx-text-fill: -gv-deletion;
 }
 
@@ -1754,6 +1867,13 @@
     -fx-border-width: 1;
     -fx-padding: 24;
     -fx-spacing: 12;
+}
+
+/* JavaFX 的 Dialog 是带装饰的原生窗口，DialogPane 的背景铺满整个窗口：
+   圆角 24 会让四角露出场景底色（深色下是一块白三角）。因此挂到 DialogPane 上时圆角归零，
+   层级改由底色 + 描边 + 浅色阴影表达；24 圆角留给自绘遮罩的容器（spec 5、6.3） */
+.dialog-pane.gv-dialog {
+    -fx-background-radius: 0;
 }
 
 /* 海拔：浅色卡片极轻阴影、模态较重阴影（唯一允许的 rgba 例外，见 §4.4） */
