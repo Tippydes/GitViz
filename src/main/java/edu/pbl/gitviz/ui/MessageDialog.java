@@ -333,7 +333,8 @@ final class MessageDialog {
         DialogPane pane = dialog.getDialogPane();
         // 对话框是独立场景：把当前主题与字号也套上，深色模式下不会弹出一个白底提示（#18）
         Appearance.style(pane);
-        pane.getStyleClass().add("message-dialog");
+        // 通用弹窗基类：底色、描边、圆角与 4px 网格内边距统一由 .gv-dialog 提供（spec 6.3）
+        pane.getStyleClass().add("gv-dialog");
         pane.setGraphic(icon(glyph, iconStyle));
         pane.setHeaderText(headerText);
         pane.setPrefWidth(prefWidth);
@@ -386,7 +387,7 @@ final class MessageDialog {
         area.setEditable(false);
         area.setWrapText(wrapText);
         area.setPrefRowCount(rowCount);
-        area.getStyleClass().add("technical-details");
+        area.getStyleClass().add("gv-technical-details");
         VBox.setVgrow(area, Priority.ALWAYS);
 
         VBox box = new VBox(8, area);

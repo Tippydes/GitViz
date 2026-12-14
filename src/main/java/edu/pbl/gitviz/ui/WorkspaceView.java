@@ -9,6 +9,7 @@ import edu.pbl.gitviz.model.HeadInfo;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.service.BookmarkEntry;
 import edu.pbl.gitviz.service.BookmarkService;
+import edu.pbl.gitviz.service.CacheStatus;
 import edu.pbl.gitviz.service.DiffService;
 import edu.pbl.gitviz.service.FilterPresetService;
 import edu.pbl.gitviz.service.FilterSnapshot;
@@ -19,6 +20,7 @@ import edu.pbl.gitviz.service.StatsService;
 import edu.pbl.gitviz.service.TimeDisplay;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -26,14 +28,15 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
@@ -63,31 +66,37 @@ public final class WorkspaceView extends BorderPane {
                     + "在这种状态下做的新提交不属于任何分支，切换走之后可能很难再找到。";
 
     private static final String HISTORY_SHORTCUTS =
-            "Enter 查看差异 · F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计 · Ctrl+3 书签笔记 · Ctrl+F 筛选";
-    private static final String STATS_SHORTCUTS =
-            "F5 刷新 · Ctrl+1 提交历史 · Ctrl+2 贡献统计 · Ctrl+3 书签笔记";
-    private static final String BOOKMARKS_SHORTCUTS =
-            "Ctrl+F 搜索 · Enter 编辑 · 双击查看提交 · Ctrl+1 提交历史 · Ctrl+2 贡献统计";
+            "Enter 查看差异 · F5 刷新 · Ctrl+1/2/3 切换 · Ctrl+F 筛选";
+    private static final String STATS_SHORTCUTS = "F5 刷新 · Ctrl+1/2/3 切换";
+    private static final String BOOKMARKS_SHORTCUTS = "Ctrl+F 搜索 · Enter 编辑 · Ctrl+1/2/3 切换";
     private static final String DETAIL_SHORTCUTS = "Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表";
     private static final String BOOKMARKS_STORAGE_HINT = "书签与笔记保存在本地 bookmarks.json，修改后立即保存";
 
     /** 下拉框最后一项：回到选择目录的流程（T21）。 */
     private static final RepoChoice OPEN_OTHER = new RepoChoice("打开其他…", null);
 
+    /** HEAD 胶囊：圆点 + 文字，正常态绿、分离头指针切 .is-detached 转琥珀（spec 6.2）。 */
+    private final Label headDot = new Label();
     private final Label headLabel = new Label();
+    private final HBox headPill = new HBox(8, headDot, headLabel);
     private final Tooltip headTooltip = new Tooltip();
     private final Label statusSummaryLabel = new Label();
+    /** 缓存状态：语义色圆点 + 服务层给的说明文字，P3 状态栏中部（spec 6.2）。 */
+    private final Label cacheDot = new Label();
+    private final Label cacheLabel = new Label();
+    private final HBox cacheStatusBox = new HBox(8, cacheDot, cacheLabel);
     private final Label warningLabel = new Label();
     private final Label persistenceLabel = new Label();
     private final Hyperlink openDataDirectoryLink = new Hyperlink("打开数据目录");
     private final Button dismissNoticeButton = new Button("×");
-    private final HBox persistenceStatusBox = new HBox(6, persistenceLabel, openDataDirectoryLink, dismissNoticeButton);
+    private final HBox persistenceStatusBox = new HBox(8, persistenceLabel, openDataDirectoryLink, dismissNoticeButton);
     private final Label shortcutsLabel = new Label();
     /** 临时提示显示几秒后恢复 §2.2.2 ⑦ 的统计，避免永久覆盖。 */
     private final PauseTransition statusHintTimer = new PauseTransition(Duration.seconds(4));
-    private final ToggleButton historyNav = new ToggleButton("提交历史");
-    private final ToggleButton statsNav = new ToggleButton("贡献统计");
-    private final ToggleButton bookmarksNav = new ToggleButton("书签笔记");
+    /** 导航项只放图形（标题 + 右侧快捷键提示），文字由 {@link #createNavItem} 组装。 */
+    private final ToggleButton historyNav = new ToggleButton();
+    private final ToggleButton statsNav = new ToggleButton();
+    private final ToggleButton bookmarksNav = new ToggleButton();
     private final ComboBox<RepoChoice> repoSelector = new ComboBox<>();
     private final StackPane contentHost = new StackPane();
     private final HistoryView historyView;
@@ -192,7 +201,8 @@ public final class WorkspaceView extends BorderPane {
 
         session.head().ifPresentOrElse(this::showHead, () -> {
             headLabel.setText("HEAD：还没有提交");
-            headLabel.setTooltip(null);
+            headPill.getStyleClass().remove("is-detached");
+            setHeadTooltip(null);
         });
         // git 的提示（例如重命名检测被跳过）：状态栏显示摘要，悬停显示全文
         warningLabel.setText(String.join("；", session.warnings()));
@@ -249,7 +259,7 @@ public final class WorkspaceView extends BorderPane {
     }
 
     /** 阶段二后台缓存写盘完成后更新状态栏的缓存结论（如已写入 / 未能写入缓存）。 */
-    public void updateCacheStatus(edu.pbl.gitviz.service.CacheStatus cacheStatus) {
+    public void updateCacheStatus(CacheStatus cacheStatus) {
         if (currentSession == null) {
             return;
         }
@@ -270,15 +280,39 @@ public final class WorkspaceView extends BorderPane {
         return tab == null ? ActiveTab.HISTORY : tab;
     }
 
+    /**
+     * HEAD 胶囊的文案与状态。分离头指针不仅要改文字，还要切 {@code .is-detached}
+     * 把底色从新增绿换成警告琥珀，并保留面向初学者的悬浮解释（spec 6.2）。
+     *
+     * <p>两种状态都挂 tooltip：胶囊限宽 320 且截断，长分支名（约 30 字以上）在 960 宽下会被省略，
+     * 没有 tooltip 就再也看不到全名，与 AC 第 3 条"无文字截断"冲突。分离头指针优先给解释，
+     * 解释里已经带上了分支名与短哈希。
+     */
     private void showHead(HeadInfo head) {
+        headLabel.setText(headPillText(head));
+        headPill.getStyleClass().remove("is-detached");
         if (head.detached()) {
-            headLabel.setText("HEAD：分离头指针 · " + head.shortHash());
-            headTooltip.setText(DETACHED_HEAD_HELP);
-            headLabel.setTooltip(headTooltip);
+            headPill.getStyleClass().add("is-detached");
+            setHeadTooltip(DETACHED_HEAD_HELP);
         } else {
-            headLabel.setText("HEAD：" + head.branchName() + " · " + head.shortHash());
-            headLabel.setTooltip(null);
+            setHeadTooltip(headPillText(head));
         }
+    }
+
+    /** 胶囊是 HBox，没有 {@code setTooltip}：用 {@link Tooltip#install} 挂到容器上。 */
+    private void setHeadTooltip(String text) {
+        if (text == null) {
+            Tooltip.uninstall(headPill, headTooltip);
+            return;
+        }
+        headTooltip.setText(text);
+        Tooltip.install(headPill, headTooltip);
+    }
+
+    static String headPillText(HeadInfo head) {
+        return head.detached()
+                ? "HEAD：分离头指针 · " + head.shortHash()
+                : "HEAD：" + head.branchName() + " · " + head.shortHash();
     }
 
     /**
@@ -672,10 +706,11 @@ public final class WorkspaceView extends BorderPane {
     }
 
     /**
-     * 状态栏（P3）：提交总数、当前显示数、作者数与缓存状态（§2.2.2 ⑦）。
+     * 状态栏（P3）：左侧提交总数、当前显示数与作者数，中部缓存状态（语义色圆点 + 说明文字），
+     * 右侧快捷键提示（spec 6.2、§2.2.2 ⑦）。
      *
-     * <p>缓存状态由服务层给成一句话（"已从本地缓存加载（构建于 …）"），这里只管拼接：
-     * 界面不需要知道"命中""重建""写失败"分别是哪种情况。
+     * <p>缓存结论由服务层给成一句话（"已从本地缓存加载（构建于 …）"），这里只负责选圆点的颜色：
+     * 界面不需要知道"命中""重建""写失败"分别是哪种情况，只按 {@link CacheStatus.Kind} 分类。
      */
     private void updateHistoryStatus() {
         statusHintTimer.stop();
@@ -688,14 +723,11 @@ public final class WorkspaceView extends BorderPane {
                 .append("提交 ").append(total)
                 .append(" · 显示 ").append(historyView.visibleCountProperty().get())
                 .append(" · 作者 ").append(authors);
-        String cacheText = currentSession == null ? "" : currentSession.cacheStatus().describe();
-        if (!cacheText.isEmpty()) {
-            summary.append(" · ").append(cacheText);
-        }
         if (currentSession != null && !currentSession.statsReady()) {
             summary.append(" · 提交列表已就绪，正在后台统计文件变更…");
         }
         statusSummaryLabel.setText(summary.toString());
+        showCacheStatus(currentSession == null ? null : currentSession.cacheStatus());
         shortcutsLabel.setText(HISTORY_SHORTCUTS);
     }
 
@@ -713,6 +745,7 @@ public final class WorkspaceView extends BorderPane {
             text += " · 正在后台统计文件变更…";
         }
         statusSummaryLabel.setText(text);
+        showCacheStatus(null);
         shortcutsLabel.setText(STATS_SHORTCUTS);
     }
 
@@ -723,7 +756,40 @@ public final class WorkspaceView extends BorderPane {
             return;
         }
         statusSummaryLabel.setText(BOOKMARKS_STORAGE_HINT);
+        showCacheStatus(null);
         shortcutsLabel.setText(BOOKMARKS_SHORTCUTS);
+    }
+
+    /**
+     * 缓存状态圆点的语义色（spec 6.2）：绿=命中；蓝=全量构建或增量更新（都读了 Git）；
+     * 琥珀=缓存损坏重建或写盘失败。没有缓存（空仓库、缓存关闭、只读跳过）不画圆点，只留文字。
+     *
+     * @return 圆点的样式类；不需要圆点时返回 {@code null}
+     */
+    static String cacheDotStyleClass(CacheStatus.Kind kind) {
+        return switch (kind) {
+            case HIT -> "is-hit";
+            case FULL_BUILD, INCREMENTAL -> "is-build";
+            case REBUILT_CORRUPT, WRITE_FAILED -> "is-rebuild";
+            case NONE, DISABLED, SKIPPED -> null;
+        };
+    }
+
+    /** 显示或收起缓存状态；文字始终留着（颜色不是唯一的信息来源），圆点只在有语义时出现。 */
+    private void showCacheStatus(CacheStatus status) {
+        String text = status == null ? "" : status.describe();
+        cacheDot.getStyleClass().removeAll("is-hit", "is-build", "is-rebuild");
+        cacheLabel.setText(text);
+        String dotClass = status == null ? null : cacheDotStyleClass(status.kind());
+        boolean showDot = !text.isEmpty() && dotClass != null;
+        if (showDot) {
+            cacheDot.getStyleClass().add(dotClass);
+        }
+        cacheDot.setVisible(showDot);
+        cacheDot.setManaged(showDot);
+        boolean show = !text.isEmpty();
+        cacheStatusBox.setVisible(show);
+        cacheStatusBox.setManaged(show);
     }
 
     /** 临时提示到期后，按当前所在的子页恢复状态栏，而不是一律回到 P3 的统计。 */
@@ -754,6 +820,8 @@ public final class WorkspaceView extends BorderPane {
 
     private void updateDetailStatus(CommitRecord commit) {
         if (showingDetail && commit != null) {
+            // 缓存状态只属于 P3 状态栏；进入 P5 就先收起，别等临时提示那 4 秒过去才消失
+            showCacheStatus(null);
             String hint = pendingDetailHint;
             pendingDetailHint = null;
             if (hint != null) {
@@ -814,14 +882,17 @@ public final class WorkspaceView extends BorderPane {
         repoSelector.getSelectionModel().select(index);
     }
 
-    private ToolBar createToolbar(Runnable onHome, Runnable onRefresh, Runnable onOpenSettings) {
+    private HBox createToolbar(Runnable onHome, Runnable onRefresh, Runnable onOpenSettings) {
         Button homeButton = new Button("⌂ 首页");
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
 
         repoSelector.getStyleClass().add("repo-selector");
         repoSelector.setTooltip(new Tooltip("切换最近打开的仓库"));
+        // 首选 220，窄窗口可压到 120：仓库名太长时优先压缩下拉框，不去挤右侧按钮
         repoSelector.setPrefWidth(220);
+        repoSelector.setMinWidth(120);
+        repoSelector.setMaxWidth(260);
         repoSelector.setConverter(new StringConverter<>() {
             @Override
             public String toString(RepoChoice choice) {
@@ -848,10 +919,21 @@ public final class WorkspaceView extends BorderPane {
             }
         });
 
-        headLabel.getStyleClass().add("head-label");
+        headPill.getStyleClass().add("gv-head-pill");
+        headDot.getStyleClass().add("gv-head-pill-dot");
+        headLabel.getStyleClass().add("gv-head-pill-text");
+        // 分支名可能很长：胶囊整体限宽、文字截断，不能把右侧的刷新与设置挤出去
+        headLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
+        headLabel.setMinWidth(0);
+        headPill.setMinWidth(0);
+        headPill.setMaxWidth(320);
         headTooltip.setShowDelay(Duration.millis(300));
         headTooltip.setWrapText(true);
         headTooltip.setMaxWidth(360);
+
+        Label readOnlyBadge = new Label("只读");
+        readOnlyBadge.getStyleClass().add("gv-readonly-badge");
+        readOnlyBadge.setTooltip(new Tooltip("GitViz 只读取提交历史，不会执行任何写操作"));
 
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -864,39 +946,72 @@ public final class WorkspaceView extends BorderPane {
         settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
         settingsButton.setOnAction(event -> onOpenSettings.run());
 
-        ToolBar toolbar = new ToolBar(homeButton, repoSelector, headLabel, spacer, refreshButton, settingsButton);
-        toolbar.getStyleClass().add("workspace-toolbar");
+        // 用 HBox 而不是 ToolBar：ToolBar 的皮肤按首选宽度左对齐摆放、溢出时收进折叠按钮，
+        // 既不会让下拉框吃掉剩余宽度，也不会把刷新与设置推向右端。工具栏横跨整窗、最小窗口 960，
+        // 因此不设断点，改由"下拉框可压缩 + 胶囊截断 + 空白吸收"保证不溢出（spec 6.2、7.3）。
+        HBox toolbar = new HBox(8, homeButton, repoSelector, headPill, readOnlyBadge,
+                spacer, refreshButton, settingsButton);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+        toolbar.getStyleClass().add("gv-toolbar");
         return toolbar;
     }
 
     private VBox createNavigation() {
         ToggleGroup group = new ToggleGroup();
         historyNav.setToggleGroup(group);
-        historyNav.setTooltip(new Tooltip("提交历史（Ctrl+1）"));
-        historyNav.setMaxWidth(Double.MAX_VALUE);
-        historyNav.setOnAction(event -> showHistory());
+        createNavItem(historyNav, "提交历史", "Ctrl+1", "提交历史（Ctrl+1）", this::showHistory);
 
         statsNav.setToggleGroup(group);
-        statsNav.setTooltip(new Tooltip("贡献统计（Ctrl+2）"));
-        statsNav.setMaxWidth(Double.MAX_VALUE);
-        statsNav.setOnAction(event -> showStats());
+        createNavItem(statsNav, "贡献统计", "Ctrl+2", "贡献统计（Ctrl+2）", this::showStats);
 
         bookmarksNav.setToggleGroup(group);
-        bookmarksNav.setTooltip(new Tooltip("书签笔记（Ctrl+3）"));
-        bookmarksNav.setMaxWidth(Double.MAX_VALUE);
-        bookmarksNav.setOnAction(event -> showBookmarks());
+        createNavItem(bookmarksNav, "书签笔记", "Ctrl+3", "书签笔记（Ctrl+3）", this::showBookmarks);
 
         // 导航项始终有一个处于选中状态：再次点击当前项不会取消选中
         UiSupport.keepOneSelected(group);
 
         VBox navigation = new VBox(4, historyNav, statsNav, bookmarksNav);
-        navigation.getStyleClass().add("workspace-nav");
+        navigation.getStyleClass().add("gv-nav-rail");
         return navigation;
     }
 
+    /**
+     * 组装一个导航项：左侧 4px 主色指示条、标题、右对齐的快捷键提示（spec 6.2）。
+     *
+     * <p>标题与提示要贴住两端，图形区就必须和按钮内容区一样宽——Labeled 只按首选宽度摆放图形，
+     * 不会自动撑满，因此这里把图形宽度绑到按钮宽度减去左右内边距与指示条。
+     */
+    private static void createNavItem(ToggleButton item, String title, String shortcut,
+                                      String tooltip, Runnable action) {
+        item.getStyleClass().add("gv-nav-item");
+        item.setMaxWidth(Double.MAX_VALUE);
+        item.setTooltip(new Tooltip(tooltip));
+        item.setOnAction(event -> action.run());
+
+        Label indicator = new Label();
+        indicator.getStyleClass().add("gv-nav-indicator");
+        Label label = new Label(title);
+        label.getStyleClass().add("gv-nav-label");
+        Label hint = new Label(shortcut);
+        hint.getStyleClass().add("gv-nav-shortcut");
+        hint.setMinWidth(Region.USE_PREF_SIZE);
+
+        Pane gap = new Pane();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+
+        HBox content = new HBox(8, indicator, label, gap, hint);
+        content.setAlignment(Pos.CENTER_LEFT);
+        // 图形区宽度 = 按钮宽度 − 左右内边距与描边：Region.getInsets() 已含 .gv-nav-item 的
+        // padding 12×2 与 border-width 2×2。从布局结果推导而不是手抄 28，改 CSS 时不会静默错位。
+        // 首次布局前按钮宽度还是 0，取 max(0, …) 免得算出负的首选宽度
+        content.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                () -> Math.max(0, item.getWidth()
+                        - item.getInsets().getLeft() - item.getInsets().getRight()),
+                item.widthProperty()));
+        item.setGraphic(content);
+    }
+
     private HBox createStatusBar() {
-        Pane spacer = new Pane();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
         warningLabel.getStyleClass().add("status-warning");
         openDataDirectoryLink.getStyleClass().add("status-link");
         dismissNoticeButton.getStyleClass().add("status-dismiss");
@@ -904,9 +1019,30 @@ public final class WorkspaceView extends BorderPane {
         persistenceStatusBox.setAlignment(Pos.CENTER_LEFT);
         persistenceStatusBox.setVisible(false);
         persistenceStatusBox.setManaged(false);
-        HBox statusBar = new HBox(12, statusSummaryLabel, warningLabel, persistenceStatusBox, spacer, shortcutsLabel);
+
+        cacheDot.getStyleClass().add("gv-cache-dot");
+        cacheStatusBox.setAlignment(Pos.CENTER_LEFT);
+        cacheStatusBox.setVisible(false);
+        cacheStatusBox.setManaged(false);
+
+        // 左侧计数是必须完整读到的信息，不参与压缩；右侧快捷键提示与中间缓存说明可截断
+        statusSummaryLabel.setMinWidth(Region.USE_PREF_SIZE);
+        cacheLabel.setMinWidth(0);
+        cacheLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
+        shortcutsLabel.setMinWidth(0);
+        shortcutsLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
+
+        // 左中右三段（spec 6.2）：两端各一个弹性空隙，缓存圆点才会落在中部而不是紧贴计数。
+        // 两个空隙权重相同，空间不足时先各自压到 0，因此 960 宽下的截断顺序与原来一致
+        Pane leftGap = new Pane();
+        HBox.setHgrow(leftGap, Priority.ALWAYS);
+        Pane rightGap = new Pane();
+        HBox.setHgrow(rightGap, Priority.ALWAYS);
+
+        HBox statusBar = new HBox(12, statusSummaryLabel, leftGap, cacheStatusBox, warningLabel,
+                persistenceStatusBox, rightGap, shortcutsLabel);
         statusBar.setAlignment(Pos.CENTER_LEFT);
-        statusBar.getStyleClass().add("status-bar");
+        statusBar.getStyleClass().add("gv-status-bar");
         return statusBar;
     }
 

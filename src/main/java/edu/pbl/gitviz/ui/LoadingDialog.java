@@ -58,7 +58,8 @@ final class LoadingDialog {
         DialogPane pane = dialog.getDialogPane();
         // 主题与字号也要作用于 P2：它和主窗口共用 gitviz.css，但需要自己挂 dark 类与字号（§2.2.7 ①）
         Appearance.style(pane);
-        pane.getStyleClass().add("loading-dialog");
+        // 通用弹窗基类：圆角、表面容器底色、4px 网格内边距与描边由 .gv-dialog 统一（spec 6.3）
+        pane.getStyleClass().add("gv-dialog");
         pane.setContent(content(path));
         pane.setPrefWidth(480);
         pane.setMinHeight(Region.USE_PREF_SIZE);
@@ -105,15 +106,16 @@ final class LoadingDialog {
         pathLabel.getStyleClass().add("loading-path");
         pathLabel.setWrapText(true);
 
-        VBox steps = new VBox(6);
+        // 间距与对齐由 .gv-step-list / .gv-step 提供，这里只管组装（spec 6.3）
+        VBox steps = new VBox();
+        steps.getStyleClass().add("gv-step-list");
         for (LoadStep step : LoadStep.values()) {
             Label marker = new Label("○");
-            marker.getStyleClass().add("loading-step-marker");
+            marker.getStyleClass().add("gv-step-marker");
             Label text = new Label(LoadTask.label(step));
-            text.getStyleClass().add("loading-step-text");
-            HBox row = new HBox(10, marker, text);
-            row.setAlignment(Pos.CENTER_LEFT);
-            row.getStyleClass().add("loading-step");
+            text.getStyleClass().add("gv-step-text");
+            HBox row = new HBox(marker, text);
+            row.getStyleClass().add("gv-step");
             markers.add(marker);
             texts.add(text);
             steps.getChildren().add(row);
@@ -150,8 +152,8 @@ final class LoadingDialog {
             Label marker = markers.get(index);
             Label text = texts.get(index);
             marker.setText(done ? "✓" : active ? "▶" : "○");
-            marker.getStyleClass().removeAll("step-done", "step-active", "step-pending");
-            marker.getStyleClass().add(done ? "step-done" : active ? "step-active" : "step-pending");
+            marker.getStyleClass().removeAll("gv-step-done", "gv-step-active", "gv-step-pending");
+            marker.getStyleClass().add(done ? "gv-step-done" : active ? "gv-step-active" : "gv-step-pending");
 
             if (active) {
                 String message = task.getMessage();
@@ -167,9 +169,9 @@ final class LoadingDialog {
             } else {
                 text.setText(LoadTask.label(step));
             }
-            text.getStyleClass().remove("loading-step-active");
+            text.getStyleClass().remove("is-active");
             if (active) {
-                text.getStyleClass().add("loading-step-active");
+                text.getStyleClass().add("is-active");
             }
         }
     }
