@@ -1636,11 +1636,12 @@
     -fx-text-fill: -gv-text;
 }
 
+/* 标签胶囊：label 级内联小控件，圆角散值 10 按 §4.3 收到 8（小控件档），不用 12 */
 .gv-tag {
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 12;
-    -fx-background-radius: 12;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
     -fx-padding: 4 8;
 }
 
@@ -1710,7 +1711,8 @@
 }
 
 .bookmarks-toolbar .text-field,
-.bookmarks-toolbar .combo-box {
+.bookmarks-toolbar .combo-box,
+.bookmarks-toolbar .check-box {
     -fx-font-size: 0.857em;
 }
 

@@ -162,7 +162,7 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | xl | `24` | 模态对话框（P2、P7、P8、P9、P10） |
 | 胶囊 | `9999` | 导航激活项、`HEAD` 状态条、筛选标签 |
 
-现有样式表中另有 `2`、`3`、`5`、`6`、`10` 五种散值，属历史遗留；`15` 已随弹窗图标收敛为胶囊，`.dialog-warning` 已在 #62 由 `6` 收敛到 `8`，P6/P7/P10 的 `10` 与 `6` 已在 #65 收敛（`.bookmark-tag`、`.bookmark-dangling-badge`、`.bookmark-suggestions`、`.preset-summary-box`）。剩余位置按所属页面列在下面，**不在同一处改动里跨页收敛**——视觉改造按页面推进，混在一起会让截图比对失去基准：
+现有样式表中另有 `2`、`3`、`5`、`6`、`10` 五种散值，属历史遗留；`15` 已随弹窗图标收敛为胶囊，`.dialog-warning` 已在 #62 由 `6` 收敛到 `8`，P6/P7/P10 的 `10` 与 `6` 已在 #65 收敛（`.bookmark-tag`→`8`、`.bookmark-dangling-badge`→`8`、`.bookmark-suggestions`→`8`、`.preset-summary-box`→`8`）。剩余位置按所属页面列在下面，**不在同一处改动里跨页收敛**——视觉改造按页面推进，混在一起会让截图比对失去基准：
 
 | 散值 | 剩余位置 | 归属 |
 | :---: | --- | --- |
@@ -329,9 +329,9 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 
 | 目标类 | 现有类名 | 要点 |
 | --- | --- | --- |
-| `.gv-bookmarks-view` | `.bookmarks-view` | 搜索 + 排序 + 标签筛选胶囊行 + "仅看有效书签"开关（#65 已迁移；间距收敛到 `8`） |
+| `.gv-bookmarks-view` | `.bookmarks-view` | 搜索 + 排序 + 标签筛选胶囊行 + "仅看有效书签"开关（#65 已迁移；间距收敛到 `8`）。开关是**视图层过滤**：只决定列不列出，关掉即回到全量，不删除书签、不改 `BookmarkQuery` / `BookmarkService` 的检索与持久化语义 |
 | `.gv-bookmark-card` / `.is-invalidated` | `.bookmark-card` / `.dangling` / `.bookmark-dangling-badge` | 失效书签（历史被 rebase/reset 重写）。现状：卡片是 `-gv-surface` 底 + `-gv-neutral` 灰色虚线边框，刻意与有效卡片区分（`system-design.md` §2.2.5 ②）；"已失效"徽章（`.bookmark-dangling-badge`）**已经**是 `warning` 文字 + `warning-bg` 底 + `warning-border` 描边。目标态把卡片底色与边框从灰系切到 `warning-container`（`-gv-warning-bg`）+ `warning`（`-gv-warning-border`），徽章视觉保持不动、仅收敛圆角散值 `10`→`8`。两种写法的共同要求是**保留快照入口**，不得自动删除书签 |
-| `.gv-tag` | `.bookmark-tag` | 标签胶囊 + 可移除的叉号，`label` 级字号；圆角由 `10` 收敛到 `12`（#65） |
+| `.gv-tag` | `.bookmark-tag` | 标签胶囊 + 可移除的叉号，`label` 级字号；圆角由 `10` 收敛到 `8`（#65，按 §4.3 小控件档；`12` 留给卡片级控件） |
 | `.gv-bookmark-dialog` | `.bookmark-dialog` | 关联提交只读摘要 + 标签输入 + 多行笔记 + 右下角取消/保存；DialogPane 同时挂 `.gv-dialog`（#65） |
 | `.gv-settings-dialog` | 新增（现仅 `.settings-scroll`） | 四个分组：常规、Git 环境、差异显示、缓存与数据；分组标题与说明用 `body` 级字号。**P8，本单不迁移，留待 #66** |
 | `.gv-form-hint` / `.is-error` | `.form-hint` / `.form-hint-error` | 校验失败时同时标红边框与说明文字，不能只变色不给原因（初学者文案要求见 `AGENTS.md`）。**仅 P8 `SettingsDialog` 使用，随 P8 留待 #66** |

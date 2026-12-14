@@ -10,6 +10,7 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.ContextMenu;
@@ -58,6 +59,8 @@ public final class BookmarksView extends VBox {
     private final TextField searchField = new TextField();
     private final FlowPane tagBar = new FlowPane(6, 6);
     private final ComboBox<BookmarkQuery.Sort> sortBox = new ComboBox<>();
+    /** 只显示提交仍在当前历史中的书签；失效书签默认仍然列出（§2.2.5 ②、issue #65）。 */
+    private final CheckBox onlyValidBox = new CheckBox("仅看有效书签");
     private final ListView<BookmarkEntry> list = new ListView<>();
     private final Label footerLabel = new Label();
     /** 两种空状态各建一次：每敲一个字都重建占位节点没有意义，也会让滚动位置与焦点闪一下。 */
@@ -138,7 +141,10 @@ public final class BookmarksView extends VBox {
         sortBox.getSelectionModel().select(BookmarkQuery.Sort.UPDATED);
         sortBox.setOnAction(event -> applyQuery());
 
-        HBox toolbar = new HBox(8, searchField, sortTitle, sortBox);
+        onlyValidBox.setOnAction(event -> applyQuery());
+        HBox.setHgrow(onlyValidBox, Priority.NEVER);
+
+        HBox toolbar = new HBox(8, searchField, sortTitle, sortBox, onlyValidBox);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("bookmarks-toolbar");
         return toolbar;
@@ -281,7 +287,7 @@ public final class BookmarksView extends VBox {
 
     private void applyQuery() {
         BookmarkQuery query = new BookmarkQuery(searchField.getText(), selectedTag, sortBox.getValue());
-        List<BookmarkEntry> visible = query.apply(entries);
+        List<BookmarkEntry> visible = query.apply(visibleEntries(entries, onlyValidBox.isSelected()));
         list.getItems().setAll(visible);
         summaryLabel.setText("显示 " + visible.size() + " / " + entries.size() + " 条");
         int dangling = (int) entries.stream().filter(entry -> !entry.valid()).count();
@@ -313,6 +319,30 @@ public final class BookmarksView extends VBox {
      * 笔记预览：只取第一行，超过 {@code maxLength} 字时截断并加省略号（§2.2.5 ②）。
      * 空白笔记返回空串，由调用方显示占位提示。
      */
+    /**
+     * "仅看有效书签"开关的视图层过滤（§2.2.5 ②、issue #65）。
+     *
+     * <p>只决定列不列出，不删除任何记录：关掉开关后失效书签立即回到列表。过滤放在界面层是
+     * 有意的——{@link BookmarkQuery} 与 {@code BookmarkService} 的检索/持久化语义不因这个
+     * 显示开关而改变（issue 的"不改动 BookmarkService"）。
+     *
+     * @param entries  全部书签
+     * @param onlyValid 是否只保留提交仍在当前历史中的书签
+     */
+    static List<BookmarkEntry> visibleEntries(List<BookmarkEntry> entries, boolean onlyValid) {
+        Objects.requireNonNull(entries, "entries");
+        if (!onlyValid) {
+            return List.copyOf(entries);
+        }
+        List<BookmarkEntry> valid = new ArrayList<>(entries.size());
+        for (BookmarkEntry entry : entries) {
+            if (entry.valid()) {
+                valid.add(entry);
+            }
+        }
+        return List.copyOf(valid);
+    }
+
     static String notePreview(String note, int maxLength) {
         if (note == null || note.isBlank() || maxLength <= 0) {
             return "";
