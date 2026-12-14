@@ -78,7 +78,7 @@ public final class BookmarksView extends VBox {
         this.onEdit = Objects.requireNonNull(onEdit, "onEdit");
         this.onDangling = Objects.requireNonNull(onDangling, "onDangling");
 
-        getStyleClass().add("bookmarks-view");
+        getStyleClass().add("gv-bookmarks-view");
         getChildren().addAll(createHeader(), createToolbar(), createTagBar(), createList(), createFooter());
         VBox.setVgrow(list, Priority.ALWAYS);
         configureKeyboardAndMouse();
@@ -403,10 +403,11 @@ public final class BookmarksView extends VBox {
             }
 
             VBox card = new VBox(6, titleRow);
-            card.getStyleClass().add("bookmark-card");
+            card.getStyleClass().add("gv-bookmark-card");
             card.setMaxWidth(Double.MAX_VALUE);
             if (!entry.valid()) {
-                card.getStyleClass().add("dangling");
+                // 失效书签用语义状态类（spec §6.7），快照入口与编辑/跳转按钮都保留
+                card.getStyleClass().add("is-invalidated");
             }
 
             if (!bookmark.tags().isEmpty()) {
@@ -415,7 +416,7 @@ public final class BookmarksView extends VBox {
                     Label label = new Label(tag);
                     label.getStyleClass().add("bookmark-tag-label");
                     HBox chip = new HBox(label);
-                    chip.getStyleClass().add("bookmark-tag");
+                    chip.getStyleClass().add("gv-tag");
                     tags.getChildren().add(chip);
                 }
                 card.getChildren().add(tags);

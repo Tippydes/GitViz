@@ -1,6 +1,6 @@
 # GitViz 前端视觉规格（令牌 · 样式类 · 断点）
 
-> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，描述本轮视觉改造（#61 起）的**目标态**。落地进度：令牌分层、交互状态层与 `.gv-card` / `.gv-dialog` 骨架已在 #61 落地；工作区外壳与 P1/P2/P9 的 `.gv-*` 类已在 #62 落地；P3–P6 的组件类名仍是旧名，随 #63–#66 逐页迁移。核对现状请直接看代码。
+> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，描述本轮视觉改造（#61 起）的**目标态**。落地进度：令牌分层、交互状态层与 `.gv-card` / `.gv-dialog` 骨架已在 #61 落地；工作区外壳与 P1/P2/P9 的 `.gv-*` 类已在 #62 落地；P6 书签页与 P7/P10 两个辅助弹窗已在 #65 迁移（P8 设置页留待 #66）；P3–P5 的组件类名仍是旧名，随 #63/#64 逐页迁移。核对现状请直接看代码。
 > **基线**：`docs/design/visual-redesign/` 下的 `gitviz-m3-ui-design-spec.md` 与 `Gitviz Ui Design.svg`。
 > **分工**：架构、页面职责、交互跳转、持久化字段仍以 `docs/design/system-design.md` 为准；本文件不重复、也不修改它。
 
@@ -162,7 +162,7 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | xl | `24` | 模态对话框（P2、P7、P8、P9、P10） |
 | 胶囊 | `9999` | 导航激活项、`HEAD` 状态条、筛选标签 |
 
-现有样式表中另有 `2`、`3`、`5`、`6`、`10` 五种散值，属历史遗留；`15` 已随弹窗图标收敛为胶囊，`.dialog-warning` 已在 #62 由 `6` 收敛到 `8`。剩余位置按所属页面列在下面，**不在同一处改动里跨页收敛**——视觉改造按页面推进，混在一起会让截图比对失去基准：
+现有样式表中另有 `2`、`3`、`5`、`6`、`10` 五种散值，属历史遗留；`15` 已随弹窗图标收敛为胶囊，`.dialog-warning` 已在 #62 由 `6` 收敛到 `8`，P6/P7/P10 的 `10` 与 `6` 已在 #65 收敛（`.bookmark-tag`、`.bookmark-dangling-badge`、`.bookmark-suggestions`、`.preset-summary-box`）。剩余位置按所属页面列在下面，**不在同一处改动里跨页收敛**——视觉改造按页面推进，混在一起会让截图比对失去基准：
 
 | 散值 | 剩余位置 | 归属 |
 | :---: | --- | --- |
@@ -171,12 +171,9 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | `6` | `.merge-diff-notice`、`.diff-status-box`、`.diff-lines-list`、`.diff-encoding-notice` | P5，#63 |
 | `2` / `3` | `.stats-legend-swatch`、`.stats-stacked-*` | P4，#64 |
 | `10` | `.binary-badge` | P5，#63 |
-| `10` | `.bookmark-tag`、`.bookmark-dangling-badge` | P6，#66 |
-| `6` | `.bookmark-suggestions` | P7，#66 |
 | `3` | `.invalid-field` | P8，待 P8 视觉迁移 |
-| `6` | `.preset-summary-box` | P10，#66 |
 
-其中 **`6` 仍出现在 7 处规则、14 条声明里**，是 `8` 之外最高频的值，收敛时最需要留意。实施时逐项向最近档位靠：`2` / `3` → `4`；`5` → `4` 或 `8`；`6` → `8`；`10` → `12`（大控件）或 `8`（小控件）。**不得新增六档与胶囊之外的取值。**
+其中 **`6` 仍出现在 5 处规则、10 条声明里**（`.timeline-dot` 与 P5 的四条 diff 规则），是 `8` 之外最高频的值，收敛时最需要留意。实施时逐项向最近档位靠：`2` / `3` → `4`；`5` → `4` 或 `8`；`6` → `8`；`10` → `12`（大控件）或 `8`（小控件）。**不得新增六档与胶囊之外的取值。**
 
 ### 4.4 海拔：深色主题不用阴影
 
@@ -332,13 +329,13 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 
 | 目标类 | 现有类名 | 要点 |
 | --- | --- | --- |
-| `.gv-bookmarks-view` | `.bookmarks-view` | 搜索 + 排序 + 标签筛选胶囊行 + "仅看有效书签"开关 |
-| `.gv-bookmark-card` / `.is-invalidated` | `.bookmark-card` / `.dangling` / `.bookmark-dangling-badge` | 失效书签（历史被 rebase/reset 重写）。现状：卡片是 `-gv-surface` 底 + `-gv-neutral` 灰色虚线边框，刻意与有效卡片区分（`system-design.md` §2.2.5 ②）；"已失效"徽章（`.bookmark-dangling-badge`）**已经**是 `warning` 文字 + `warning-bg` 底 + `warning-border` 描边。因此目标态只需把卡片底色与边框从灰系切到 `warning-container` + `warning`，徽章保持不动。两种写法的共同要求是**保留快照入口**，不得自动删除书签 |
-| `.gv-tag` | `.bookmark-tag` | 标签胶囊 + 可移除的叉号，`label` 级字号 |
-| `.gv-bookmark-dialog` | `.bookmark-dialog` | 关联提交只读摘要 + 标签输入 + 多行笔记 + 右下角取消/保存 |
-| `.gv-settings-dialog` | 新增（现仅 `.settings-scroll`） | 四个分组：常规、Git 环境、差异显示、缓存与数据；分组标题与说明用 `body` 级字号 |
-| `.gv-form-hint` / `.is-error` | `.form-hint` / `.form-hint-error` | 校验失败时同时标红边框与说明文字，不能只变色不给原因（初学者文案要求见 `AGENTS.md`） |
-| `.gv-preset-dialog` | `.preset-dialog` | 方案名输入 + 当前条件只读回显 + "设为仓库默认方案"复选，并说明相对时间每日重算 |
+| `.gv-bookmarks-view` | `.bookmarks-view` | 搜索 + 排序 + 标签筛选胶囊行 + "仅看有效书签"开关（#65 已迁移；间距收敛到 `8`） |
+| `.gv-bookmark-card` / `.is-invalidated` | `.bookmark-card` / `.dangling` / `.bookmark-dangling-badge` | 失效书签（历史被 rebase/reset 重写）。现状：卡片是 `-gv-surface` 底 + `-gv-neutral` 灰色虚线边框，刻意与有效卡片区分（`system-design.md` §2.2.5 ②）；"已失效"徽章（`.bookmark-dangling-badge`）**已经**是 `warning` 文字 + `warning-bg` 底 + `warning-border` 描边。目标态把卡片底色与边框从灰系切到 `warning-container`（`-gv-warning-bg`）+ `warning`（`-gv-warning-border`），徽章视觉保持不动、仅收敛圆角散值 `10`→`8`。两种写法的共同要求是**保留快照入口**，不得自动删除书签 |
+| `.gv-tag` | `.bookmark-tag` | 标签胶囊 + 可移除的叉号，`label` 级字号；圆角由 `10` 收敛到 `12`（#65） |
+| `.gv-bookmark-dialog` | `.bookmark-dialog` | 关联提交只读摘要 + 标签输入 + 多行笔记 + 右下角取消/保存；DialogPane 同时挂 `.gv-dialog`（#65） |
+| `.gv-settings-dialog` | 新增（现仅 `.settings-scroll`） | 四个分组：常规、Git 环境、差异显示、缓存与数据；分组标题与说明用 `body` 级字号。**P8，本单不迁移，留待 #66** |
+| `.gv-form-hint` / `.is-error` | `.form-hint` / `.form-hint-error` | 校验失败时同时标红边框与说明文字，不能只变色不给原因（初学者文案要求见 `AGENTS.md`）。**仅 P8 `SettingsDialog` 使用，随 P8 留待 #66** |
+| `.gv-preset-dialog` | `.preset-dialog` | 方案名输入 + 当前条件只读回显 + "设为仓库默认方案"复选，并说明相对时间每日重算；DialogPane 同时挂 `.gv-dialog`，条件回显盒圆角 `6`→`8`（#65） |
 
 ## 7. 响应式断点
 
@@ -410,7 +407,7 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 - [ ] `gitviz.css` 的 `.root` 块内 `-gv-*` 定义恰好 26 条，与第 2 节同名同集合（第 2 节按语义分组排列，不要求与 `.root` 的物理顺序一致），无新增无遗漏。
 - [ ] 除 `.root` / `.root.dark` 两个根块外，样式表里没有 HEX 字面量，也没有 `white` / `black` 这类命名色，也没有 `rgba(`。唯一例外是 4.4 节的两组 `dropshadow` 阴影色，只许原样用在对应层级的规则里；`transparent` 不算色值。原先的三处遗留已在 #61 收敛。
 - [ ] `grep -c "font-size: *[0-9]*px" src/main/resources/edu/pbl/gitviz/ui/gitviz.css` 结果为 1（仅 `.root`）。
-- [ ] 组件圆角只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中。`2 / 3 / 5 / 6 / 10 / 15` 按 4.3 节逐项收敛：P1、工作区外壳已收敛完毕，`15` 与 `.dialog-warning` 已在本轮及 #62 收敛；P3–P6 的页内散值与 P7/P8/P10 弹窗内的四处按 4.3 节的表随所属页面处理，不在同一 PR 里跨页改。焦点环规则沿用了 modena 的多层 `-fx-background-radius`（含 `1` / `2`），属几何构造，不参与收敛。
+- [ ] 组件圆角只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中。`2 / 3 / 5 / 6 / 10 / 15` 按 4.3 节逐项收敛：P1、工作区外壳已收敛完毕，`15` 与 `.dialog-warning` 已在本轮及 #62 收敛，P6/P7/P10 的四处（`.bookmark-tag` / `.bookmark-dangling-badge` / `.bookmark-suggestions` / `.preset-summary-box`）已在 #65 收敛；P3–P5 的页内散值与 P8 的 `.invalid-field` 按 4.3 节的表随所属页面处理，不在同一 PR 里跨页改。焦点环规则沿用了 modena 的多层 `-fx-background-radius`（含 `1` / `2`），属几何构造，不参与收敛。
 - [ ] 5.2 表里那 7 个列表控件的重用回调里没有阴影、动画或配色计算；两个固定行高的列表没有在样式表里被写 `-fx-pref-height`。
 - [ ] 窗口缩到 `960 × 640` 时，P1 欢迎页与工作区外壳（工具栏 / 导航 / 状态栏）无水平溢出、无控件重叠，P3、P4、P5、P6 无水平滚动条、无文字截断；P3 摘要已下沉、P4 图表已单列（视口不足 760 时 KPI 转 2×2）。
 - [ ] 浅色与深色两套下，`addition` / `deletion` / `warning` 仍分别是绿 / 红 / 琥珀。

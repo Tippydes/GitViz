@@ -1619,7 +1619,7 @@
 
 /* ---------- P7 书签编辑对话框（§2.2.5 ③④⑤） ---------- */
 
-.bookmark-dialog .dialog-title {
+.gv-bookmark-dialog .dialog-title {
     -fx-font-size: 1.286em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
@@ -1636,12 +1636,12 @@
     -fx-text-fill: -gv-text;
 }
 
-.bookmark-tag {
+.gv-tag {
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 10;
-    -fx-background-radius: 10;
-    -fx-padding: 2 4 2 8;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 4 8;
 }
 
 .bookmark-tag-label {
@@ -1665,8 +1665,8 @@
 .bookmark-suggestions {
     -fx-background-color: -gv-card;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
 }
 
 .bookmark-note {
@@ -1703,9 +1703,9 @@
 
 /* ---------- P6 书签笔记页（§2.2.5 ①②） ---------- */
 
-.bookmarks-view {
+.gv-bookmarks-view {
     -fx-padding: 16;
-    -fx-spacing: 10;
+    -fx-spacing: 8;
     -fx-background-color: -gv-card;
 }
 
@@ -1750,28 +1750,29 @@
     -fx-background-color: transparent;
 }
 
-.bookmark-list .list-cell:filled:hover .bookmark-card {
+.bookmark-list .list-cell:filled:hover .gv-bookmark-card {
     -fx-border-color: -gv-accent;
 }
 
-.bookmark-list .list-cell:filled:selected .bookmark-card {
+.bookmark-list .list-cell:filled:selected .gv-bookmark-card {
     -fx-background-color: -gv-info-bg;
     -fx-border-color: -gv-info-border;
 }
 
-.bookmark-card {
+.gv-bookmark-card {
     -fx-background-color: -gv-card;
     -fx-border-color: -gv-border;
     -fx-border-width: 1;
     -fx-border-radius: 8;
     -fx-background-radius: 8;
-    -fx-padding: 10 12;
+    -fx-padding: 12;
 }
 
-/* 失效书签：灰色虚线框，与有效卡片刻意区分（§2.2.5 ②） */
-.bookmark-card.dangling {
-    -fx-background-color: -gv-surface;
-    -fx-border-color: -gv-neutral;
+/* 失效书签：警告容器底 + 警告描边虚线框，与有效卡片刻意区分（§2.2.5 ② / spec 6.7）。
+   保留标题、作者、时间的快照与"重新定位/查看"入口，不自动删除书签 */
+.gv-bookmark-card.is-invalidated {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
     -fx-border-style: segments(5, 4) line-cap round;
 }
 
@@ -1787,19 +1788,20 @@
     -fx-text-fill: -gv-text;
 }
 
-.bookmark-card.dangling .bookmark-card-title {
+.gv-bookmark-card.is-invalidated .bookmark-card-title {
     -fx-text-fill: -gv-muted;
 }
 
+/* "已失效"徽章：warning 视觉已到位（spec 6.7 要求保持不动），本单只收敛圆角散值 10→8 */
 .bookmark-dangling-badge {
     -fx-font-size: 0.786em;
     -fx-text-fill: -gv-warning;
     -fx-background-color: -gv-warning-bg;
     -fx-border-color: -gv-warning-border;
     -fx-border-width: 1;
-    -fx-border-radius: 10;
-    -fx-background-radius: 10;
-    -fx-padding: 1 8;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 4 8;
 }
 
 .bookmark-card-note {
@@ -1819,7 +1821,7 @@
 
 /* ---------- P10 保存筛选方案对话框与 P3 筛选方案下拉项（§2.2.2 ③、§2.2.7(b)） ---------- */
 
-.preset-dialog .dialog-title {
+.gv-preset-dialog .dialog-title {
     -fx-font-size: 1.286em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
@@ -1828,9 +1830,9 @@
 .preset-summary-box {
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
-    -fx-padding: 10 12;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 12;
 }
 
 .preset-summary-box .label {
