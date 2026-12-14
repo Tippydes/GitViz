@@ -3,6 +3,7 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.TimeDisplay;
 import edu.pbl.gitviz.service.TimelineGroups;
+import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
@@ -245,13 +246,26 @@ public final class TimelineView extends VBox {
             rail.setPrefWidth(14);
             hashLabel.getStyleClass().addAll("mono", "gv-commit-hash");
             subjectLabel.getStyleClass().add("gv-commit-cell");
+            subjectLabel.setMinWidth(0);
             subjectLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(subjectLabel, Priority.ALWAYS);
             authorLabel.getStyleClass().add("gv-commit-author");
             timeLabel.getStyleClass().add("gv-commit-time");
             statsLabel.getStyleClass().add("gv-commit-stats");
+            // 行宽跟随单元格可用宽度（§7.3：不出现水平滚动条）。不绑定的话 HBox 的首选宽度会
+            // 跟着最长的提交说明一路涨，把作者/相对时间/增删挤出右边界，并在列表底部撑出横向滚动条；
+            // 绑定后剩余空间留给说明，超长部分由 Label 默认的 ELLIPSIS 省略。
+            row.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                    () -> Math.max(0, getWidth() - snappedLeftInset() - snappedRightInset()),
+                    widthProperty(), insetsProperty()));
+            for (Label fixed : List.of(hashLabel, authorLabel, timeLabel, statsLabel)) {
+                fixed.setMinWidth(Region.USE_PREF_SIZE);
+            }
             row.setAlignment(Pos.CENTER_LEFT);
             row.setFillHeight(true);
+            // 不让单元格按首选项宽度撑开 VirtualFlow 的内容宽度（否则残留横向滚动条）；
+            // 单元格本身仍由列表拉伸到行宽。
+            setPrefWidth(0);
         }
 
         @Override

@@ -3,6 +3,7 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.service.FileChangeFormat;
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -10,6 +11,7 @@ import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 
 import java.util.Arrays;
 import java.util.List;
@@ -53,15 +55,26 @@ final class ChangedFileCell extends ListCell<FileChange> {
         // 路径等宽（§6.6），超长时省略中间部分、保留首尾——目录层级和扩展名都比中段更有辨识度
         pathLabel.getStyleClass().add("mono");
         pathLabel.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
+        pathLabel.setMinWidth(0);
         pathLabel.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(pathLabel, Priority.ALWAYS);
 
         binaryBadge.getStyleClass().add("gv-binary-badge");
         additions.getStyleClass().add("additions");
         deletions.getStyleClass().add("deletions");
+        for (Label fixed : List.of(additions, deletions, binaryBadge)) {
+            fixed.setMinWidth(Region.USE_PREF_SIZE);
+        }
         statsBox.setAlignment(Pos.CENTER_RIGHT);
 
         row.setAlignment(Pos.CENTER_LEFT);
+        // 行宽跟随单元格可用宽度（§7.3：不出现水平滚动条）。不绑定的话 HBox 的首选宽度会跟着
+        // 最长路径上涨，把增删数字挤出面板并撑出横向滚动条，中间省略也永远不会触发。
+        row.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                () -> Math.max(0, getWidth() - snappedLeftInset() - snappedRightInset()),
+                widthProperty(), insetsProperty()));
+        // 单元格本身仍由列表拉伸到行宽，只是不再用首选项宽度撑大 VirtualFlow 的内容宽度
+        setPrefWidth(0);
     }
 
     @Override

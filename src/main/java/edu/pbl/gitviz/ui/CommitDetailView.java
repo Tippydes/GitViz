@@ -24,6 +24,7 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
@@ -287,8 +288,11 @@ public final class CommitDetailView extends VBox {
 
     private VBox createFilesPane() {
         fileCountLabel.getStyleClass().add("section-subtitle");
+        // 窄面板下标题不能被过滤框挤成「变更文…」：标题保留首选宽度，让输入框让步（§7.3 不裁切关键信息）
+        fileCountLabel.setMinWidth(Region.USE_PREF_SIZE);
         fileFilterField.setPromptText("过滤文件...");
         fileFilterField.setTooltip(UiSupport.tooltip("按文件名或路径关键词筛选（不区分大小写）"));
+        fileFilterField.setMinWidth(80);
         fileFilterField.textProperty().addListener((obs, prev, curr) -> applyFileFilter());
         HBox.setHgrow(fileFilterField, Priority.ALWAYS);
 
@@ -314,6 +318,9 @@ public final class CommitDetailView extends VBox {
         Label legend = new Label("A 新增  M 修改  D 删除  R 重命名  C 复制  T 类型变化 · 悬停显示完整路径");
         legend.getStyleClass().add("gv-file-legend");
         legend.setWrapText(true);
+        // 高度不够时 VBox 会把图例压回一行再省略成「C 复制…」；图例必须占满两行，
+        // 空间不足时让可滚动的文件列表收缩。
+        legend.setMinHeight(Region.USE_PREF_SIZE);
 
         VBox pane = new VBox(8, topBar, fileListView, legend);
         pane.getStyleClass().add("gv-detail-pane");
