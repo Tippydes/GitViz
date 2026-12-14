@@ -106,15 +106,15 @@ final class LoadingDialog {
         pathLabel.getStyleClass().add("loading-path");
         pathLabel.setWrapText(true);
 
-        VBox steps = new VBox(6);
+        // 间距与对齐由 .gv-step-list / .gv-step 提供，这里只管组装（spec 6.3）
+        VBox steps = new VBox();
         steps.getStyleClass().add("gv-step-list");
         for (LoadStep step : LoadStep.values()) {
             Label marker = new Label("○");
             marker.getStyleClass().add("gv-step-marker");
             Label text = new Label(LoadTask.label(step));
             text.getStyleClass().add("gv-step-text");
-            HBox row = new HBox(10, marker, text);
-            row.setAlignment(Pos.CENTER_LEFT);
+            HBox row = new HBox(marker, text);
             row.getStyleClass().add("gv-step");
             markers.add(marker);
             texts.add(text);

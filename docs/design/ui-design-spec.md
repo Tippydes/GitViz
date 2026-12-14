@@ -150,8 +150,6 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 
 4、8、12、16、20、24 六档。间距不用 `em` 是有意的——间距不需要随字号缩放，用 `em` 会让大字号下的卡片内边距跟着膨胀，把内容挤出可视区。
 
-**六档之外只允许一种例外：胶囊徽章的 `1`–`2px` 纵向内缩。** `.gv-readonly-badge`、`.gv-badge-invalid` 这类徽章的高度基本由文字行高决定，上下再各加 `4px` 会把整条工具栏或列表行撑高，与它们"贴在行内、不改变行高"的定位冲突。新写的规则不得再引入其他散值。
-
 ### 4.3 圆角：六档 + 胶囊
 
 | 档位 | 值 | 用途 |
@@ -264,7 +262,7 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 
 组件使用 **`.gv-*`** 前缀的语义类名。下表"现有类名"列是迁移前的实际类名，供实施时定位；**迁移时先加新类、再删旧类，一次只动一个页面**，避免整表重命名导致截图比对失效。标"新增"的表示当前无对应类。
 
-状态变体用 `.is-*`：`.is-detached`（分离头指针）、`.is-active`（拖放悬停）、`.is-invalidated`（失效书签）、`.is-add` / `.is-del` / `.is-hunk` / `.is-context`（差异行）。
+状态变体用 `.is-*`：`.is-detached`（分离头指针）、`.is-active`（拖放悬停）、`.is-invalidated`（失效书签、路径已失效的最近仓库行）、`.is-add` / `.is-del` / `.is-hunk` / `.is-context`（差异行）。
 
 ### 6.2 工作区外壳
 
@@ -290,10 +288,11 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 | `.gv-welcome-view` | `.welcome-view` | 居中，内容区最大宽度约 760px |
 | `.gv-welcome-title` | `.welcome-title` | 品牌标题，配一句"全程只读"的定位说明 |
 | `.gv-drop-zone` / `.is-active` | `.drop-zone` / `.drop-zone-active` | 无填充 + `2px` 虚线描边（`-gv-neutral`），拖入时切 `.is-active` 用 `primary-container` 填充与 `primary` 描边高亮 |
-| `.gv-recent-list` / `.gv-recent-item` | `.recent-list` / `.recent-row` | 每条含名称、路径、根哈希胶囊、最近打开时间。容器仍是 `.recent-panel`（Level 1 卡片），`.gv-recent-item` 挂在列表单元格里的行容器上（原 `.recent-row`）。**路径失效的那一行不显示最近打开时间与提交数**：右侧改挂徽章与"重新定位…"，徽章文案加长后若再并排时间与计数，名称会被挤到只剩几个字 |
+| `.gv-recent-list` / `.gv-recent-item` | `.recent-list` / `.recent-row` | 每条含名称、路径、根哈希胶囊、最近打开时间。容器仍是 `.recent-panel`（Level 1 卡片），`.gv-recent-item` 挂在列表单元格里的行容器上（原 `.recent-row`），**行间距 `8` 与左对齐写在它自己的规则里**，Java 只负责组装"左侧信息 / 空隙 / 右侧信息"三段。路径失效的那一行由单元格挂 `.is-invalidated`（不再用旧名 `.recent-missing`）**且不显示最近打开时间与提交数**：右侧改挂徽章与"重新定位…"，徽章文案加长后若再并排时间与计数，名称会被挤到只剩几个字 |
+| `.gv-pin-mark` | 新增 | 置顶星标。**独立节点，不往名称里拼 `★ `**：拼进文字会跟着名称一起被省略号截断，也没法单独控色。用 `-gv-warning`（§2 把星标归在 `warning` 族），仅置顶的那条显示 |
 | `.gv-badge-invalid` | `.recent-warning` | 路径失效时显示琥珀徽章"路径失效 · 可重定位"，不得静默隐藏该条；路径文字保持原样，不再往括号里追加"位置已失效" |
 | `.gv-dialog` | `.loading-dialog` / `.message-dialog` / `.bookmark-dialog` / `.preset-dialog` | 四个弹窗各自有外壳类，需补一个共同基类 `.gv-dialog` 统一内边距、底色与描边。`Dialog` 是带装饰的原生窗口，圆角 `24` 会让四角露出场景底色，因此挂到 `DialogPane` 上时圆角归零（`.dialog-pane.gv-dialog`）——**背景与描边两处必须一起归零**，只归零背景会让 `1px` 描边仍按 `24` 画，四角露出一道内弯弧线。层级靠 `surface-container-high` + 描边 + 浅色阴影表达；`scrim` 只对自绘遮罩的容器有意义，本仓库四个弹窗都用 `Dialog`，不铺遮罩 |
-| `.gv-step-list` / `.gv-step-active` | `.loading-step-*` / `.step-active` | 加载步骤清单：`.gv-step-list` 容器、`.gv-step` 每行、`.gv-step-marker` + `.gv-step-done` / `.gv-step-active` / `.gv-step-pending` 标记、`.gv-step-text`（`.is-active` 时为当前步加粗） |
+| `.gv-step-list` / `.gv-step-active` | `.loading-step-*` / `.step-active` | 加载步骤清单：`.gv-step-list` 容器（行间距 `8`）、`.gv-step` 每行（标记与文字的间距 `8`、左对齐，均写在这两条规则里）、`.gv-step-marker` + `.gv-step-done` / `.gv-step-active` / `.gv-step-pending` 标记、`.gv-step-text`（`.is-active` 时为当前步加粗） |
 | `.gv-technical-details` | `.technical-details` | 面向初学者的默认折叠区，git 原始输出只放这里 |
 
 ### 6.4 P3 提交历史

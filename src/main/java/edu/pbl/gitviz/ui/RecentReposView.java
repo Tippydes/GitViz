@@ -128,8 +128,14 @@ final class RecentReposView extends VBox {
         private final Label openedAt = new Label();
         private final Label commitCount = new Label();
         private final Button relocateButton = new Button("重新定位…");
-        private final VBox left = new VBox(2, name, path);
-        private final VBox right = new VBox(2, warning, openedAt, commitCount, relocateButton);
+        /**
+         * 置顶星标：独立节点而不是往名称前拼 "★ "。拼进文字会跟着名称一起被省略号截断、
+         * 也压不掉（无法单独控色），issue 要求"清晰呈现置顶星标"（spec 6.3）。
+         */
+        private final Label pinStar = new Label("★");
+        private final HBox nameRow = new HBox(4, pinStar, name);
+        private final VBox left = new VBox(4, nameRow, path);
+        private final VBox right = new VBox(4, warning, openedAt, commitCount, relocateButton);
         private final HBox row;
 
         private final MenuItem openItem = new MenuItem("打开");
@@ -147,6 +153,10 @@ final class RecentReposView extends VBox {
             commitCount.getStyleClass().addAll("muted", "recent-meta");
             warning.getStyleClass().add("gv-badge-invalid");
             relocateButton.getStyleClass().add("recent-relocate");
+            pinStar.getStyleClass().add("gv-pin-mark");
+            pinStar.setMinWidth(Region.USE_PREF_SIZE);
+            pinStar.setVisible(false);
+            pinStar.setManaged(false);
             warning.setVisible(false);
             warning.setManaged(false);
             relocateButton.setVisible(false);
@@ -159,6 +169,11 @@ final class RecentReposView extends VBox {
             path.setPrefWidth(0);
             name.setMaxWidth(Double.MAX_VALUE);
             path.setMaxWidth(Double.MAX_VALUE);
+            // 名称行同样按 0 首选宽度参与压缩，星标占固定宽度、名称吃掉剩余空间
+            HBox.setHgrow(name, Priority.ALWAYS);
+            nameRow.setMinWidth(0);
+            nameRow.setPrefWidth(0);
+            nameRow.setMaxWidth(Double.MAX_VALUE);
             left.setMinWidth(0);
             left.setPrefWidth(0);
 
@@ -167,8 +182,8 @@ final class RecentReposView extends VBox {
             Pane spacer = new Pane();
             HBox.setHgrow(spacer, Priority.ALWAYS);
             HBox.setHgrow(left, Priority.ALWAYS);
-            row = new HBox(8, left, spacer, right);
-            row.setAlignment(Pos.CENTER_LEFT);
+            // 间距与对齐由 .gv-recent-item 提供，这里只给三段排序（spec 6.3）
+            row = new HBox(left, spacer, right);
             row.getStyleClass().add("gv-recent-item");
 
             setOnMouseClicked(event -> {
@@ -213,11 +228,14 @@ final class RecentReposView extends VBox {
             if (empty || record == null) {
                 setGraphic(null);
                 setContextMenu(null);
-                getStyleClass().remove("recent-missing");
+                getStyleClass().remove("is-invalidated");
                 return;
             }
             boolean missing = isMissing(record);
-            name.setText(record.pinned() ? "★ " + record.displayName() : record.displayName());
+            name.setText(record.displayName());
+            // 星标单独成节点：名称截断时它仍留在行首，颜色也不受名称文字色影响
+            pinStar.setVisible(record.pinned());
+            pinStar.setManaged(record.pinned());
             // 路径保持原样：失效与否由旁边的琥珀徽章说明，不再往路径里塞括号备注
             path.setText(record.path());
             openedAt.setText(OPENED_AT.format(record.lastOpenedAt()));
@@ -236,9 +254,9 @@ final class RecentReposView extends VBox {
             }
 
             // 单元格会被复用：先清掉上一次的状态类，避免样式类越积越多
-            getStyleClass().remove("recent-missing");
+            getStyleClass().remove("is-invalidated");
             if (missing) {
-                getStyleClass().add("recent-missing");
+                getStyleClass().add("is-invalidated");
             }
             setGraphic(row);
             setContextMenu(menu);

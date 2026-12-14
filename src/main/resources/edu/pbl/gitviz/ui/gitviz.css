@@ -462,7 +462,7 @@
 
 /* 只读徽章：常驻提示"不会写仓库"，避免用户以为程序能提交 */
 .gv-readonly-badge {
-    -fx-padding: 2 8;
+    -fx-padding: 4 8;
     -fx-background-color: -gv-surface;
     -fx-background-radius: 9999;
     -fx-border-color: -gv-border;
@@ -867,7 +867,17 @@
     -fx-text-fill: -gv-muted;
 }
 
-/* 标记列固定宽度，"✓ ▶ ○"三种符号才能对齐成一列 */
+/* 步骤清单与每行：间距与对齐落在样式表里，Java 只负责组装节点（spec 6.3）。
+   标记列固定宽度，"✓ ▶ ○"三种符号才能对齐成一列 */
+.gv-step-list {
+    -fx-spacing: 8;
+}
+
+.gv-step {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
 .gv-step-marker {
     -fx-min-width: 16;
     -fx-alignment: center;
@@ -1258,14 +1268,26 @@
 
 /* ---------- P1 最近仓库：失效路径与右键菜单（§2.2.1 ③④） ---------- */
 
-.gv-recent-list .list-cell.recent-missing .recent-name,
-.gv-recent-list .list-cell.recent-missing .recent-path {
+/* 行容器：间距与对齐只写在这里，Java 只组装 left / spacer / right 三段（spec 6.3） */
+.gv-recent-item {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+/* 置顶星标：独立节点，用 warning 族（§2 里星标归 warning），名称截断时星标仍留在行首 */
+.gv-pin-mark {
+    -fx-text-fill: -gv-warning;
+    -fx-font-size: 0.929em;
+}
+
+.gv-recent-list .list-cell.is-invalidated .recent-name,
+.gv-recent-list .list-cell.is-invalidated .recent-path {
     -fx-text-fill: -gv-muted;
 }
 
 /* 路径失效徽章：琥珀底 + 描边 + "可重定位"，该条不隐藏、右键与双击行为都不变（spec 6.3） */
 .gv-badge-invalid {
-    -fx-padding: 1 8;
+    -fx-padding: 4 8;
     -fx-background-color: -gv-warning-bg;
     -fx-background-radius: 9999;
     -fx-border-color: -gv-warning-border;
