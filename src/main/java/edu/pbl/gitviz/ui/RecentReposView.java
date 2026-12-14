@@ -133,6 +133,8 @@ final class RecentReposView extends VBox {
          * 也压不掉（无法单独控色），issue 要求"清晰呈现置顶星标"（spec 6.3）。
          */
         private final Label pinStar = new Label("★");
+        // 星标是独立节点（0.929em），名称加粗，默认 TOP_LEFT 会让两者基线错位；
+        // 对齐交给 .gv-recent-name-row 的 CSS 规则（spec §6.3），Java 只组装节点
         private final HBox nameRow = new HBox(4, pinStar, name);
         private final VBox left = new VBox(4, nameRow, path);
         private final VBox right = new VBox(4, warning, openedAt, commitCount, relocateButton);
@@ -154,6 +156,7 @@ final class RecentReposView extends VBox {
             warning.getStyleClass().add("gv-badge-invalid");
             relocateButton.getStyleClass().add("recent-relocate");
             pinStar.getStyleClass().add("gv-pin-mark");
+            nameRow.getStyleClass().add("gv-recent-name-row");
             pinStar.setMinWidth(Region.USE_PREF_SIZE);
             pinStar.setVisible(false);
             pinStar.setManaged(false);

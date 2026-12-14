@@ -169,7 +169,7 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | `5` | `.view-switch .view-toggle` | P3，#63 |
 | `6` | `.timeline-dot` | P3，#63 |
 | `6` | `.merge-diff-notice`、`.diff-status-box`、`.diff-lines-list`、`.diff-encoding-notice` | P5，#63 |
-| `2` / `3` / `10` | `.stats-legend-swatch`、`.stats-stacked-*`、`.stats-bar-chart` | P4，#64 |
+| `2` / `3` | `.stats-legend-swatch`、`.stats-stacked-*` | P4，#64 |
 | `10` | `.binary-badge` | P5，#63 |
 | `10` | `.bookmark-tag`、`.bookmark-dangling-badge` | P6，#66 |
 | `6` | `.bookmark-suggestions` | P7，#66 |
@@ -277,7 +277,7 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 | `.gv-cache-dot` / `.is-hit` `.is-build` `.is-rebuild` | 新增 | 缓存语义色圆点：`.is-hit` 绿=缓存命中；`.is-build` 蓝=全量构建**或增量更新**（两者都实际读了 Git）；`.is-rebuild` 琥珀=缓存损坏后重建**或写盘失败**（写失败该用警告色）。无缓存语义（空仓库、缓存关闭、只读跳过）时不画圆点、只留文字——颜色不是唯一信息来源 |
 | `.gv-view-switch` | `.view-switch` | 列表 / 时间线切换，属 P3 视图内控件，不影响导航 |
 
-工具栏与状态栏**不设断点**。两者横跨整窗，而最小窗口是 `960px`，按内容区算的 `860 / 760` 阈值在这两个控件上永远触发不到；写了也只是永不执行的死分支。布局改由三个可伸缩点承担：仓库下拉 `120–260px` 之间压缩、`HEAD` 胶囊超长时文字截断、空白区吸收剩余宽度，因此 `960×640` 下不出现文字截断或控件重叠，也满足 7.3 的"不新增第三套阈值"。
+工具栏与状态栏**不设断点**。两者横跨整窗，而最小窗口是 `960px`，按内容区算的 `860 / 760` 阈值在这两个控件上永远触发不到；写了也只是永不执行的死分支。布局改由三个可伸缩点承担：仓库下拉 `120–260px` 之间压缩、`HEAD` 胶囊超长时文字截断、空白区吸收剩余宽度，因此除超长分支名按 `320px` 限宽截断（有悬浮提示可看全名）外，`960×640` 下不出现文字截断或控件重叠，也满足 7.3 的"不新增第三套阈值"。
 
 issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，而是由上面这套弹性布局替代。`1200` 在 `960–1200` 之间确实会触发，但一旦下拉可压、胶囊可截断、空白可吸收，再折叠文字只会在中间档凭空少一处信息，还多出一套与 `860 / 760` 并列的口径；7.3 明确不允许新增第三套阈值，因此这里只保留弹性伸缩一种机制。
 
@@ -290,6 +290,7 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 | `.gv-drop-zone` / `.is-active` | `.drop-zone` / `.drop-zone-active` | 无填充 + `2px` 虚线描边（`-gv-neutral`），拖入时切 `.is-active` 用 `primary-container` 填充与 `primary` 描边高亮 |
 | `.gv-recent-list` / `.gv-recent-item` | `.recent-list` / `.recent-row` | 每条含名称、路径、根哈希胶囊、最近打开时间。容器仍是 `.recent-panel`（Level 1 卡片），`.gv-recent-item` 挂在列表单元格里的行容器上（原 `.recent-row`），**行间距 `8` 与左对齐写在它自己的规则里**，Java 只负责组装"左侧信息 / 空隙 / 右侧信息"三段。路径失效的那一行由单元格挂 `.is-invalidated`（不再用旧名 `.recent-missing`）**且不显示最近打开时间与提交数**：右侧改挂徽章与"重新定位…"，徽章文案加长后若再并排时间与计数，名称会被挤到只剩几个字 |
 | `.gv-pin-mark` | 新增 | 置顶星标。**独立节点，不往名称里拼 `★ `**：拼进文字会跟着名称一起被省略号截断，也没法单独控色。用 `-gv-warning`（§2 把星标归在 `warning` 族），仅置顶的那条显示 |
+| `.gv-recent-name-row` | 新增 | 星标与名称同行容器。`HBox` 默认 `TOP_LEFT` 会让 `0.929em` 的星标与加粗名称基线错位，故显式 `center-left`；对齐只写这条规则里，Java 只组装节点 |
 | `.gv-badge-invalid` | `.recent-warning` | 路径失效时显示琥珀徽章"路径失效 · 可重定位"，不得静默隐藏该条；路径文字保持原样，不再往括号里追加"位置已失效" |
 | `.gv-dialog` | `.loading-dialog` / `.message-dialog` / `.bookmark-dialog` / `.preset-dialog` | 四个弹窗各自有外壳类，需补一个共同基类 `.gv-dialog` 统一内边距、底色与描边。`Dialog` 是带装饰的原生窗口，圆角 `24` 会让四角露出场景底色，因此挂到 `DialogPane` 上时圆角归零（`.dialog-pane.gv-dialog`）——**背景与描边两处必须一起归零**，只归零背景会让 `1px` 描边仍按 `24` 画，四角露出一道内弯弧线。层级靠 `surface-container-high` + 描边 + 浅色阴影表达；`scrim` 只对自绘遮罩的容器有意义，本仓库四个弹窗都用 `Dialog`，不铺遮罩 |
 | `.gv-step-list` / `.gv-step-active` | `.loading-step-*` / `.step-active` | 加载步骤清单：`.gv-step-list` 容器（行间距 `8`）、`.gv-step` 每行（标记与文字的间距 `8`、左对齐，均写在这两条规则里）、`.gv-step-marker` + `.gv-step-done` / `.gv-step-active` / `.gv-step-pending` 标记、`.gv-step-text`（`.is-active` 时为当前步加粗） |

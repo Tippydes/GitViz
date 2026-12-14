@@ -430,6 +430,7 @@
    文字用 on-surface，浅深两套主题下都远高于 4.5:1，不跟随容器色翻转 */
 .gv-head-pill {
     -fx-padding: 4 8;
+    -fx-alignment: center-left;
     -fx-background-color: -gv-add-bg;
     -fx-background-radius: 9999;
     -fx-border-color: -gv-add-border;
@@ -1278,6 +1279,11 @@
 .gv-pin-mark {
     -fx-text-fill: -gv-warning;
     -fx-font-size: 0.929em;
+}
+
+/* 星标与名称同一行：默认 TOP_LEFT 会让 0.929em 的星标与加粗名称基线错位，居中对齐（spec 6.3） */
+.gv-recent-name-row {
+    -fx-alignment: center-left;
 }
 
 .gv-recent-list .list-cell.is-invalidated .recent-name,
