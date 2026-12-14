@@ -3,6 +3,7 @@ package edu.pbl.gitviz.ui;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.TimeDisplay;
 import edu.pbl.gitviz.service.TimelineGroups;
+import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
@@ -19,6 +20,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -63,8 +65,8 @@ public final class TimelineView extends VBox {
         this.onEditBookmark = Objects.requireNonNull(onEditBookmark, "onEditBookmark");
         this.onOnlyAuthor = Objects.requireNonNull(onOnlyAuthor, "onOnlyAuthor");
 
-        getStyleClass().add("timeline-view");
-        list.getStyleClass().add("timeline-list");
+        getStyleClass().add("gv-timeline-view");
+        list.getStyleClass().add("gv-timeline-list");
         placeholderNode.getStyleClass().add("muted");
         list.setCellFactory(view -> new TimelineCell());
         list.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
@@ -202,7 +204,7 @@ public final class TimelineView extends VBox {
     /** 普通提交为实心节点，合并提交为空心节点；样式类与 CSS 的对应关系可单测。 */
     static List<String> dotStyleClasses(CommitRecord commit) {
         Objects.requireNonNull(commit, "commit");
-        return commit.isMerge() ? List.of("timeline-dot", "merge") : List.of("timeline-dot");
+        return commit.isMerge() ? List.of("gv-timeline-dot", "is-merge") : List.of("gv-timeline-dot");
     }
 
     /** 一行时间线：日期标题或提交节点。 */
@@ -219,14 +221,15 @@ public final class TimelineView extends VBox {
         private final Label hashLabel = new Label();
         private final Label subjectLabel = new Label();
         private final Label authorLabel = new Label();
+        private final Label timeLabel = new Label();
         private final Label statsLabel = new Label();
-        private final HBox row = new HBox(6, rail, hashLabel, subjectLabel, authorLabel, statsLabel);
+        private final HBox row = new HBox(8, rail, hashLabel, subjectLabel, authorLabel, timeLabel, statsLabel);
         private final ContextMenu commitMenu = UiSupport.commitContextMenu(
                 this::currentCommit, onOpenDetail, onEditBookmark, onOnlyAuthor);
 
         TimelineCell() {
-            dateLabel.getStyleClass().add("timeline-date");
-            dot.getStyleClass().add("timeline-dot");
+            dateLabel.getStyleClass().add("gv-timeline-date");
+            dot.getStyleClass().add("gv-timeline-dot");
             dot.setMinSize(12, 12);
             dot.setPrefSize(12, 12);
             dot.setMaxSize(12, 12);
@@ -241,14 +244,28 @@ public final class TimelineView extends VBox {
             rail.setAlignment(Pos.TOP_CENTER);
             rail.setMinHeight(SEGMENT_HEIGHT * 2 + 12);
             rail.setPrefWidth(14);
-            hashLabel.getStyleClass().addAll("mono", "timeline-hash");
-            subjectLabel.getStyleClass().add("timeline-subject");
+            hashLabel.getStyleClass().addAll("mono", "gv-commit-hash");
+            subjectLabel.getStyleClass().add("gv-commit-cell");
+            subjectLabel.setMinWidth(0);
             subjectLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(subjectLabel, Priority.ALWAYS);
-            authorLabel.getStyleClass().add("timeline-author");
-            statsLabel.getStyleClass().add("timeline-stats");
+            authorLabel.getStyleClass().add("gv-commit-author");
+            timeLabel.getStyleClass().add("gv-commit-time");
+            statsLabel.getStyleClass().add("gv-commit-stats");
+            // 行宽跟随单元格可用宽度（§7.3：不出现水平滚动条）。不绑定的话 HBox 的首选宽度会
+            // 跟着最长的提交说明一路涨，把作者/相对时间/增删挤出右边界，并在列表底部撑出横向滚动条；
+            // 绑定后剩余空间留给说明，超长部分由 Label 默认的 ELLIPSIS 省略。
+            row.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                    () -> Math.max(0, getWidth() - snappedLeftInset() - snappedRightInset()),
+                    widthProperty(), insetsProperty()));
+            for (Label fixed : List.of(hashLabel, authorLabel, timeLabel, statsLabel)) {
+                fixed.setMinWidth(Region.USE_PREF_SIZE);
+            }
             row.setAlignment(Pos.CENTER_LEFT);
             row.setFillHeight(true);
+            // 不让单元格按首选项宽度撑开 VirtualFlow 的内容宽度（否则残留横向滚动条）；
+            // 单元格本身仍由列表拉伸到行宽。
+            setPrefWidth(0);
         }
 
         @Override
@@ -257,14 +274,14 @@ public final class TimelineView extends VBox {
             setGraphic(null);
             setTooltip(null);
             setContextMenu(null);
-            getStyleClass().removeAll("timeline-date-cell", "timeline-commit-cell");
+            getStyleClass().removeAll("gv-timeline-date-cell", "gv-timeline-commit-cell");
             if (empty || item == null) {
                 return;
             }
             if (item instanceof TimelineGroups.DateRow dateRow) {
                 dateLabel.setText(dateRow.title());
                 setGraphic(dateLabel);
-                getStyleClass().add("timeline-date-cell");
+                getStyleClass().add("gv-timeline-date-cell");
                 return;
             }
             TimelineGroups.CommitRow commitRow = (TimelineGroups.CommitRow) item;
@@ -277,20 +294,26 @@ public final class TimelineView extends VBox {
             }
             subjectLabel.setText(UiSupport.commitSubjectText(commit.subject(), bookmarked));
             authorLabel.setText(commit.authorName());
+            // 相对时间（§2.2.2 ④）：每次渲染都按当前时刻重算，跨过整点后切筛选或按 F5 就会更新。
+            // 时间未知的提交整段不显示，避免留一个空标签把行撑出多余间距。
+            String relative = timeDisplay.getValue().relative(commit, OffsetDateTime.now()).orElse("");
+            timeLabel.setText(relative);
+            timeLabel.setVisible(!relative.isEmpty());
+            timeLabel.setManaged(!relative.isEmpty());
             statsLabel.setText(commit.statsReady()
                     ? "+" + commit.additions() + " −" + commit.deletions()
                     : "统计中");
 
             dot.getStyleClass().setAll(dotStyleClasses(commit));
             // 首尾行用透明占位保持圆点居中；相邻行的下段/上段相接，竖线连续（§2.2.2 ④）
-            upperLine.getStyleClass().setAll(commitRow.first() ? "timeline-spacer" : "timeline-line");
-            lowerLine.getStyleClass().setAll(commitRow.last() ? "timeline-spacer" : "timeline-line");
+            upperLine.getStyleClass().setAll(commitRow.first() ? "gv-timeline-spacer" : "gv-timeline-line");
+            lowerLine.getStyleClass().setAll(commitRow.last() ? "gv-timeline-spacer" : "gv-timeline-line");
 
             setTooltip(UiSupport.tooltip(
                     timeDisplay.getValue().formatWithOffset(commit) + "\n" + commit.hash()));
             setContextMenu(commitMenu);
             setGraphic(row);
-            getStyleClass().add("timeline-commit-cell");
+            getStyleClass().add("gv-timeline-commit-cell");
         }
 
         private CommitRecord currentCommit() {

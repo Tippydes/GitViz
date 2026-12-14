@@ -122,4 +122,47 @@ class TimeDisplayTest {
         assertEquals("2026-11-01 07:02", localZone.formatSnapshot(snapshot), "本机时区按设置换算");
         assertEquals(TimeDisplay.UNKNOWN, commitZone.formatSnapshot(null));
     }
+
+    /**
+     * 时间线的相对时间（§2.2.2 ④）：按分 / 时 / 天 / 月 / 年递进。
+     * 逐个卡在分级边界上，避免日后调阈值把"59 分钟前"变成"0 小时前"。
+     */
+    @Test
+    void rendersRelativeTimeInCoarseningSteps() {
+        TimeDisplay display = TimeDisplay.defaults();
+        OffsetDateTime base = OffsetDateTime.parse("2026-11-01T15:02:37+08:00");
+        CommitRecord commit = at("2026-11-01T15:02:37+08:00");
+
+        assertEquals(Optional.of("刚刚"), display.relative(commit, base.plusSeconds(5)));
+        assertEquals(Optional.of("刚刚"), display.relative(commit, base.plusSeconds(59)));
+        assertEquals(Optional.of("1 分钟前"), display.relative(commit, base.plusMinutes(1)));
+        assertEquals(Optional.of("59 分钟前"), display.relative(commit, base.plusMinutes(59)));
+        assertEquals(Optional.of("1 小时前"), display.relative(commit, base.plusHours(1)));
+        assertEquals(Optional.of("23 小时前"), display.relative(commit, base.plusHours(23)));
+        assertEquals(Optional.of("1 天前"), display.relative(commit, base.plusDays(1)));
+        assertEquals(Optional.of("29 天前"), display.relative(commit, base.plusDays(29)));
+        assertEquals(Optional.of("1 个月前"), display.relative(commit, base.plusDays(30)));
+        assertEquals(Optional.of("11 个月前"), display.relative(commit, base.plusDays(359)));
+        assertEquals(Optional.of("1 年前"), display.relative(commit, base.plusDays(364)),
+                "满 12 个月但不满 365 天时说\"1 年前\"，不说\"12 个月前\"也不说\"0 年前\"");
+        assertEquals(Optional.of("1 年前"), display.relative(commit, base.plusDays(365)));
+        assertEquals(Optional.of("3 年前"), display.relative(commit, base.plusDays(365 * 3 + 10)));
+    }
+
+    @Test
+    void treatsFutureAndUnknownTimestampsWithoutLying() {
+        TimeDisplay display = TimeDisplay.defaults();
+        OffsetDateTime now = OffsetDateTime.parse("2026-11-01T15:02:37+08:00");
+
+        // 本机时钟偏慢或提交者时区超前时提交时间会"在未来"，不能显示成负数
+        assertEquals(Optional.of("刚刚"), display.relative(at("2026-11-01T15:02:37+08:00"), now.minusHours(3)));
+        // 相对时间与时区设置无关：换到本机时区只改"显示成几点"，"多久以前"不变
+        CommitRecord commit = at("2026-11-01T07:02:37Z");
+        OffsetDateTime anHourLater = OffsetDateTime.parse("2026-11-01T16:02:37+08:00");
+        TimeDisplay localZone = new TimeDisplay(TimeZoneMode.LOCAL, TimeDisplay.DEFAULT_PATTERN, ZoneId.of("UTC"));
+        assertEquals(Optional.of("1 小时前"), display.relative(commit, anHourLater));
+        assertEquals(Optional.of("1 小时前"), localZone.relative(commit, anHourLater));
+        // 时间未知的提交不显示这一段文字
+        assertEquals(Optional.empty(), display.relative(commit(Optional.empty()), anHourLater));
+    }
 }
