@@ -133,13 +133,14 @@ public final class HistoryView extends VBox {
                 hash -> selectByHash(hash, true), this::openDetailByHash, onEditBookmark, statusHint);
 
 
-        getStyleClass().add("history-view");
+        getStyleClass().add("gv-history-view");
 
         Label title = new Label("提交列表");
         title.getStyleClass().add("section-title");
-        summaryLabel.getStyleClass().add("muted");
+        summaryLabel.getStyleClass().add("gv-count");
         HBox header = new HBox(12, title, summaryLabel);
         header.setAlignment(Pos.BASELINE_LEFT);
+        header.getStyleClass().add("gv-list-head");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         header.getChildren().addAll(spacer, createViewSwitch());
@@ -152,7 +153,7 @@ public final class HistoryView extends VBox {
 
         // 摘要内容可能很长：放进 ScrollPane，窄窗口/矮窗口也能滚到"查看差异"按钮
         summaryScroll = new ScrollPane(summaryView);
-        summaryScroll.getStyleClass().add("summary-scroll");
+        summaryScroll.getStyleClass().add("gv-summary-scroll");
         summaryScroll.setFitToWidth(true);
         summaryScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
 
@@ -167,7 +168,7 @@ public final class HistoryView extends VBox {
             }
         });
         SplitPane.setResizableWithParent(summaryScroll, false);
-        contentSplit.getStyleClass().add("history-split");
+        contentSplit.getStyleClass().add("gv-history-split");
         VBox.setVgrow(contentSplit, Priority.ALWAYS);
 
         getChildren().addAll(filterBar, header, contentSplit);
@@ -192,15 +193,15 @@ public final class HistoryView extends VBox {
         listToggle.setToggleGroup(group);
         timelineToggle.setToggleGroup(group);
         listToggle.setSelected(true);
-        listToggle.getStyleClass().add("view-toggle");
-        timelineToggle.getStyleClass().add("view-toggle");
+        listToggle.getStyleClass().add("gv-view-toggle");
+        timelineToggle.getStyleClass().add("gv-view-toggle");
         listToggle.setTooltip(UiSupport.tooltip("按时间倒序列出提交，信息密度更高"));
         timelineToggle.setTooltip(UiSupport.tooltip("按日期分组，用竖线与圆点看什么时候集中提交"));
         UiSupport.keepOneSelected(group);
         listToggle.setOnAction(event -> showListView());
         timelineToggle.setOnAction(event -> showTimelineView());
         HBox box = new HBox(4, listToggle, timelineToggle);
-        box.getStyleClass().add("view-switch");
+        box.getStyleClass().add("gv-view-switch");
         box.setAlignment(Pos.CENTER_LEFT);
         return box;
     }
@@ -226,18 +227,32 @@ public final class HistoryView extends VBox {
         timelineView.selectByHash(selected == null ? null : selected.hash(), true);
     }
 
-    /** 窗口变窄时摘要区改到列表下方（§2.1），始终使用 SplitPane 以便在两种布局间切换。 */
+    /**
+     * 窗口变窄时摘要区改到列表下方（§2.1），始终使用 SplitPane 以便在两种布局间切换。
+     *
+     * <p>判定本身抽成 {@link #stacksSummary(double)}，让"790 堆叠 / 960 并排"这条算术可以脱离
+     * JavaFX 单测；这里只负责在结果变化时真正翻转布局方向。
+     */
     private void updateLayout(double width) {
         if (width <= 0) {
             return;
         }
-        boolean shouldStack = width < SIDE_BY_SIDE_MIN_WIDTH;
+        boolean shouldStack = stacksSummary(width);
         if (shouldStack == stackedLayout) {
             return;
         }
         stackedLayout = shouldStack;
         contentSplit.setOrientation(shouldStack ? Orientation.VERTICAL : Orientation.HORIZONTAL);
         contentSplit.setDividerPositions(horizontalDivider);
+    }
+
+    /**
+     * 内容区宽度是否需要把摘要区下沉到列表下方（§7.2 的 860 阈值）。
+     *
+     * <p>宽度未知（0 或负）时按"不堆叠"处理：第一帧布局完成前不应该把上下排列当成初始状态。
+     */
+    static boolean stacksSummary(double width) {
+        return width > 0 && width < SIDE_BY_SIDE_MIN_WIDTH;
     }
 
     /**
@@ -557,7 +572,7 @@ public final class HistoryView extends VBox {
     private void configureTable() {
         TableColumn<CommitRecord, String> hashColumn = new TableColumn<>("哈希");
         hashColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().shortHash()));
-        hashColumn.getStyleClass().add("hash-column");
+        hashColumn.getStyleClass().add("gv-hash-column");
         UiSupport.sizedColumn(hashColumn, 64, 80, 110);
 
         TableColumn<CommitRecord, String> subjectColumn = new TableColumn<>("提交说明");
@@ -590,7 +605,7 @@ public final class HistoryView extends VBox {
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
         table.setFixedCellSize(ROW_HEIGHT);
         table.setPlaceholder(new Label("没有可显示的提交"));
-        table.getStyleClass().add("commit-table");
+        table.getStyleClass().add("gv-commit-list");
         table.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
             if (curr != null && listToggle.isSelected() && !curr.hash().equals(selection.hash())) {
                 selectCommit(curr);

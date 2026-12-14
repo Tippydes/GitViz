@@ -12,7 +12,6 @@ import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
 import javafx.event.Event;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
@@ -95,9 +94,8 @@ public final class FilterBar extends VBox {
         this.onApplyPreset = Objects.requireNonNull(onApplyPreset, "onApplyPreset");
         this.onDeletePreset = Objects.requireNonNull(onDeletePreset, "onDeletePreset");
 
-        getStyleClass().add("filter-bar");
-        setSpacing(8);
-        setPadding(new Insets(10, 12, 10, 12));
+        // 间距与内边距交给 gitviz.css 的 .gv-filter-bar（§4.2 的 4px 档位只在样式表里维护）
+        getStyleClass().add("gv-filter-bar");
 
         configureAuthors();
         configureDateRange();
@@ -219,14 +217,14 @@ public final class FilterBar extends VBox {
 
     private static Label filterLabel(String text) {
         Label label = new Label(text);
-        label.getStyleClass().add("filter-label");
+        label.getStyleClass().add("gv-filter-label");
         return label;
     }
 
     private void configureAuthors() {
         authorsButton.setTooltip(new Tooltip("按作者筛选，可多选；不选表示全部作者"));
         authorsButton.setPrefWidth(180);
-        authorsButton.getStyleClass().add("author-filter");
+        authorsButton.getStyleClass().add("gv-author-filter");
         // 按钮文字里可能带下划线（作者名或回退邮箱），不能当助记符解析
         authorsButton.setMnemonicParsing(false);
     }
@@ -322,7 +320,7 @@ public final class FilterBar extends VBox {
 
     private void configurePresets() {
         presetBox.setPrefWidth(190);
-        presetBox.getStyleClass().add("preset-selector");
+        presetBox.getStyleClass().add("gv-preset-selector");
         presetBox.setTooltip(UiSupport.tooltip("选择并应用已保存的筛选方案；默认方案标有 ★，每项右侧 × 可删除"));
         presetBox.setButtonCell(presetButtonCell);
         presetBox.setCellFactory(listView -> new PresetListCell());
@@ -546,11 +544,11 @@ public final class FilterBar extends VBox {
         PresetListCell() {
             nameLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(nameLabel, Priority.ALWAYS);
-            deleteButton.getStyleClass().add("preset-delete-button");
+            deleteButton.getStyleClass().add("gv-preset-delete");
             deleteButton.setTooltip(UiSupport.tooltip("删除此筛选方案"));
             deleteButton.setFocusTraversable(false);
             row.setAlignment(Pos.CENTER_LEFT);
-            row.getStyleClass().add("preset-row");
+            row.getStyleClass().add("gv-preset-row");
 
             // 拦截鼠标事件，防止点删除按钮时连带选中或应用该方案
             deleteButton.addEventFilter(MouseEvent.MOUSE_PRESSED, Event::consume);

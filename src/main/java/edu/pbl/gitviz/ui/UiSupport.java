@@ -1,5 +1,6 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.git.GitException;
 import javafx.animation.PauseTransition;
@@ -102,6 +103,22 @@ public final class UiSupport {
     static String commitSubjectText(String subject, boolean bookmarked) {
         String base = subject == null || subject.isEmpty() ? "（无提交说明）" : subject;
         return (bookmarked ? "★ " : "") + base;
+    }
+
+    /**
+     * P5 文件状态徽章的样式状态类（ui-design-spec.md §6.6）：`A` 新增、`M` 修改、`D` 删除，
+     * `R`/`C`/`T` 属结构变化，统一留信息色。
+     *
+     * <p>放在这里而不是 {@code ChangedFileCell}：单元格是 JavaFX 控件，类初始化要拉起工具包，
+     * 这层纯映射的对应关系就没法脱离 JavaFX 单测了。
+     */
+    static String changeBadgeStyleClass(ChangeType type) {
+        return switch (Objects.requireNonNull(type, "type")) {
+            case A -> "is-add";
+            case M -> "is-modify";
+            case D -> "is-del";
+            case R, C, T -> "is-info";
+        };
     }
 
     /**

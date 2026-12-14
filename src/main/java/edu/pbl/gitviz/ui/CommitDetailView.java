@@ -108,7 +108,7 @@ public final class CommitDetailView extends VBox {
         this.fileChangesLoadSlot = new LoadSlot<>(backgroundExecutor);
         this.diffPane = new DiffPane(diffService, backgroundExecutor, this::reloadSelectedDiff);
 
-        getStyleClass().add("commit-detail-view");
+        getStyleClass().add("gv-commit-detail");
 
         HBox navBar = createNavBar();
         VBox headerCard = createHeaderCard();
@@ -223,7 +223,7 @@ public final class CommitDetailView extends VBox {
         backButton.setTooltip(UiSupport.tooltip("返回提交列表（Esc）"));
         backButton.setOnAction(e -> onBack.run());
 
-        historyBreadcrumb.getStyleClass().add("breadcrumb-link");
+        historyBreadcrumb.getStyleClass().add("gv-breadcrumb-link");
         historyBreadcrumb.setTooltip(UiSupport.tooltip("返回提交列表（Esc）"));
         historyBreadcrumb.setOnAction(e -> onBack.run());
 
@@ -256,22 +256,22 @@ public final class CommitDetailView extends VBox {
         HBox nav = new HBox(8, backButton, historyBreadcrumb, separator, breadcrumbHash,
                 positionLabel, returnToSnapshotButton, spacer, editNoteButton, previousButton, nextButton);
         nav.setAlignment(Pos.CENTER_LEFT);
-        nav.getStyleClass().add("commit-detail-nav");
+        nav.getStyleClass().add("gv-commit-nav");
         return nav;
     }
 
     private VBox createHeaderCard() {
-        subjectLabel.getStyleClass().add("commit-detail-subject");
+        subjectLabel.getStyleClass().add("gv-commit-title");
         subjectLabel.setWrapText(true);
 
-        metaPane.getStyleClass().add("commit-detail-meta");
+        metaPane.getStyleClass().add("gv-commit-meta");
         metaPane.setAlignment(Pos.CENTER_LEFT);
 
-        bodyContainer.getStyleClass().add("commit-detail-body-box");
+        bodyContainer.getStyleClass().add("gv-commit-body-box");
         hideBody();
 
         VBox card = new VBox(8, subjectLabel, metaPane, bodyContainer);
-        card.getStyleClass().add("commit-detail-header");
+        card.getStyleClass().add("gv-commit-header");
         return card;
     }
 
@@ -281,7 +281,7 @@ public final class CommitDetailView extends VBox {
         SplitPane splitPane = new SplitPane(filesPane, diffPane);
         splitPane.setDividerPositions(0.32);
         SplitPane.setResizableWithParent(filesPane, false);
-        splitPane.getStyleClass().add("commit-detail-split");
+        splitPane.getStyleClass().add("gv-commit-split");
         return splitPane;
     }
 
@@ -294,11 +294,11 @@ public final class CommitDetailView extends VBox {
 
         HBox topBar = new HBox(8, fileCountLabel, fileFilterField);
         topBar.setAlignment(Pos.CENTER_LEFT);
-        topBar.getStyleClass().add("panel-header-bar");
+        topBar.getStyleClass().add("gv-panel-header");
 
         fileListView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
         fileListView.setCellFactory(list -> new ChangedFileCell(UiSupport::tooltip));
-        fileListView.getStyleClass().add("changed-files-list");
+        fileListView.getStyleClass().add("gv-file-list");
         fileListView.getSelectionModel().selectedItemProperty().addListener((obs, prev, curr) -> {
             if (updatingFileList) {
                 return;
@@ -312,11 +312,11 @@ public final class CommitDetailView extends VBox {
         VBox.setVgrow(fileListView, Priority.ALWAYS);
 
         Label legend = new Label("A 新增  M 修改  D 删除  R 重命名  C 复制  T 类型变化 · 悬停显示完整路径");
-        legend.getStyleClass().add("file-legend");
+        legend.getStyleClass().add("gv-file-legend");
         legend.setWrapText(true);
 
         VBox pane = new VBox(8, topBar, fileListView, legend);
-        pane.getStyleClass().add("detail-card-pane");
+        pane.getStyleClass().add("gv-detail-pane");
         pane.setMinWidth(260);
         pane.setPrefWidth(340);
         return pane;
@@ -383,7 +383,7 @@ public final class CommitDetailView extends VBox {
 
         if (commit.isMerge()) {
             Label mergeBadge = new Label("合并提交");
-            mergeBadge.getStyleClass().add("merge-badge");
+            mergeBadge.getStyleClass().add("gv-merge-badge");
             mergeBadge.setTooltip(UiSupport.tooltip(MERGE_COMMIT_HELP));
             items.add(mergeBadge);
         }
@@ -406,7 +406,7 @@ public final class CommitDetailView extends VBox {
             String shortParent = UiSupport.shortHash(parentHash);
             if (session.findCommit(parentHash).isPresent()) {
                 Hyperlink link = new Hyperlink(shortParent);
-                link.getStyleClass().addAll("mono", "parent-link");
+                link.getStyleClass().addAll("mono", "gv-parent-link");
                 link.setTooltip(UiSupport.tooltip("点击查看父提交 " + shortParent));
                 link.setOnAction(e -> jumpToCommit(parentHash));
                 items.add(link);
@@ -427,7 +427,7 @@ public final class CommitDetailView extends VBox {
         items.add(hashLabel);
 
         Button copyHashButton = new Button("复制");
-        copyHashButton.getStyleClass().add("copy-hash-button");
+        copyHashButton.getStyleClass().add("gv-copy-hash");
         copyHashButton.setTooltip(UiSupport.tooltip("复制完整哈希到剪贴板"));
         copyHashButton.setOnAction(e ->
                 UiSupport.copyWithFeedback(commit.hash(), copyHashButton, copyFeedbackTimer));
@@ -583,7 +583,7 @@ public final class CommitDetailView extends VBox {
                         hideBody();
                     } else {
                         Label bodyLabel = new Label(body);
-                        bodyLabel.getStyleClass().add("commit-detail-body");
+                        bodyLabel.getStyleClass().add("gv-commit-body");
                         bodyLabel.setWrapText(true);
                         showBodyNode(bodyLabel);
                     }

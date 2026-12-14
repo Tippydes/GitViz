@@ -41,7 +41,7 @@ class CommitSummaryViewTest {
             assertNotNull(stream, "样式表 gitviz.css 应随主资源一起打包");
             css = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
-        int rule = css.indexOf(".summary-actions .button");
+        int rule = css.indexOf(".gv-summary-actions .button");
         assertTrue(rule >= 0, "摘要区操作栏按钮应统一样式类");
         String body = css.substring(rule, Math.min(css.length(), rule + 100));
         assertTrue(body.contains("-fx-font-size: 0.857em;"), "操作栏内按钮应统一使用 0.857em 字号");

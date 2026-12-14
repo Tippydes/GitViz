@@ -1,6 +1,6 @@
 # GitViz 前端视觉规格（令牌 · 样式类 · 断点）
 
-> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源。它描述的是**视觉改造（#61 及以后）的目标态**，不是当前代码的现状——当前 `gitviz.css` 仍是 GitHub 风格色值、无 `.gv-*` 类名、无 M3 令牌分层。读这一句时请按"应做成什么样"理解，核对现状请直接看代码。
+> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源。它描述的是**视觉改造（#61 及以后）的目标态**。落地进度：#61 已落 M3 语义令牌分层、钴蓝双主题与状态层；`.gv-*` 组件类名按页面逐批迁移（#62 外壳与 P1/P2/P9、#63 P3/P5），尚未迁移的页面（P4、P6/P7/P10、P8）仍用旧类名——核对某个页面的现状请直接看 `gitviz.css`，本文件的类名表写的是最终形态。
 > **基线**：`docs/design/visual-redesign/` 下的 `gitviz-m3-ui-design-spec.md` 与 `Gitviz Ui Design.svg`。
 > **分工**：架构、页面职责、交互跳转、持久化字段仍以 `docs/design/system-design.md` 为准；本文件不重复、也不修改它。
 
@@ -287,9 +287,9 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 | 目标类 | 现有类名 | 要点 |
 | --- | --- | --- |
 | `.gv-filter-bar` | `.filter-bar` | 搜索框、作者/时间/方案下拉、保存方案、重置、右侧匹配计数 |
-| `.gv-commit-list` | `.commit-table` | 虚拟化 `TableView`，遵循 5.2 红线 |
-| `.gv-timeline-view` | `.timeline-view` / `.timeline-list` | 按日期分组：`.timeline-line` 竖线、`.timeline-dot` 圆点、`.timeline-spacer` 占位 |
-| `.gv-commit-cell` | `.timeline-subject` / `.timeline-hash` / `.timeline-author` / `.timeline-stats` | 主行标题，副行分支与标签胶囊、等宽短哈希、作者与相对时间，右侧 `+N/-M` 与书签星标 |
+| `.gv-commit-list` | `.commit-table` | 虚拟化 `TableView`，遵循 5.2 红线；标题行 `.gv-list-head` 里的匹配计数用 `.gv-count`，选中行底色为 `primary-container` 而非 `primary` 实底（实底下增删数字与 `muted` 都要翻成白字才可读） |
+| `.gv-timeline-view` | `.timeline-view` / `.timeline-list` | 按日期分组：`.gv-timeline-line` 竖线、`.gv-timeline-dot` 圆点（合并提交加 `.is-merge`，空心）、`.gv-timeline-spacer` 占位；内层 `ListView` 挂 `.gv-timeline-list` |
+| `.gv-commit-cell` | `.timeline-subject` / `.timeline-hash` / `.timeline-author` / `.timeline-stats` | 主行标题 `.gv-commit-cell`（空说明加 `.muted`），副位 `.gv-commit-hash` 等宽短哈希、`.gv-commit-author` 作者、`.gv-commit-stats` 右侧 `+N/-M` 与书签星标。分支/标签胶囊需要 `git for-each-ref`，不在只读白名单内，本页不含 |
 | `.gv-summary-card` | `.commit-summary-view` / `.summary-body-box` | 完整哈希可复制、作者/时间/父提交、变更概览条（`primary-container` 浅底）、文件列表、底部主次按钮 |
 | `.gv-chip` | `.git-pill` | 分支 / 标签胶囊，圆角 `9999`，`label` 级字号 |
 
@@ -309,9 +309,9 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 | 目标类 | 现有类名 | 要点 |
 | --- | --- | --- |
 | `.gv-commit-detail` | `.commit-detail-view` | 面包屑返回 + 标题 + 折叠的技术详情 + 紧凑元信息条 |
-| `.gv-file-cell` | `.changed-files-list` + `.change-type-*` | 状态徽章目标态：`A` 用 `addition` 族、`M` 用 `warning` 族、`D` 用 `deletion` 族，`R`（重命名）/`C`（复制）/`T`（类型变更）用 `info` 族。现状 `M` 与 `R`/`C`/`T` 同用 `info` 族，实施时要单独把 `.change-type-m` 切到 `warning`，并**同时**更新文件状态图例（`.file-legend`）的说明文字，不得出现"列表说修改、图例说新增"的矛盾。路径等宽、超长中间省略，右侧增删行数 |
-| `.gv-diff-line` + `.is-add` / `.is-del` / `.is-hunk` / `.is-context` | `.diff-line-add` / `.diff-line-del` / `.diff-line-hunk` / `.diff-line-context` | 行底色严格用 `-gv-add-bg` / `-gv-del-bg` / `-gv-info-bg`；禁止自造色值 |
-| `.gv-diff-gutter` | `.diff-gutter` | 旧/新双列行号右对齐，用 `-gv-gutter-text`，`+` 行用 `-gv-add-gutter-bg` |
+| `.gv-file-cell` | `.gv-file-list` + `.gv-change-badge` | 文件列表用 `.gv-file-list`，状态徽章 `.gv-change-badge` 加状态类：`A` → `.is-add`（`addition` 族）、`M` → `.is-modify`（`warning` 族）、`D` → `.is-del`（`deletion` 族）、`R`/`C`/`T` → `.is-info`（`info` 族）。文件状态图例（`.gv-file-legend`）是**纯文字、不含色块**，不承诺任何颜色，因此分色后无需改图例文案，也不存在"列表说修改、图例说新增"的矛盾。路径等宽、超长中间省略，右侧增删行数 |
+| `.gv-diff-line` + `.is-add` / `.is-del` / `.is-hunk` / `.is-context` | `.diff-line-add` / `.diff-line-del` / `.diff-line-hunk` / `.diff-line-context` | 行底色严格用 `-gv-add-bg` / `-gv-del-bg` / `-gv-info-bg`；禁止自造色值。行类型是 `.gv-diff-line` 上的状态类（另有 `.is-note` 表示"文件末尾没有换行符"这类说明行） |
+| `.gv-diff-gutter` | `.diff-gutter` | 旧/新双列行号右对齐，用 `-gv-gutter-text`，`+` 行用 `-gv-add-gutter-bg`；代码文本 `.gv-diff-code` |
 | `.gv-diff-note` | `.diff-line-note` / `.merge-diff-notice` | 二进制文件、合并提交等无法逐行比对时的说明，不用红色错误样式 |
 
 ### 6.7 P6 / P7 / P8 / P10

@@ -15,8 +15,11 @@ import java.util.function.IntSupplier;
 /**
  * P5 右侧统一差异行单元格：左侧两列旧/新行号 + 标记符 + 等宽代码文本。
  *
+ * <p>行类型用 `.gv-diff-line` 加状态类（`.is-add` / `.is-del` / `.is-hunk` / `.is-context` / `.is-note`）
+ * 表达，底色与行号底色全部由 `gitviz.css` 引用令牌决定（ui-design-spec.md §6.6）。
+ *
  * <p>差异字号由 {@link DiffPane} 以 {@link IntSupplier} 注入。{@code gitviz.css} 对
- * {@code .diff-code-text} 与 {@code .diff-gutter} 各有一条直接命中子节点的字号规则（#18 之后是
+ * {@code .gv-diff-code} 与 {@code .gv-diff-gutter} 各有一条直接命中子节点的字号规则（#18 之后是
  * {@code em}，跟随界面字号缩放），样式表的优先级高于从列表继承的字号，因此注入的字号只能写在
  * 各标签的内联样式上才真正生效（§3.4.2）。
  *
@@ -25,8 +28,9 @@ import java.util.function.IntSupplier;
  */
 final class DiffLineCell extends ListCell<DiffLine> {
 
+    /** 行类型与 {@code .gv-diff-line} 组合出的状态类，切换行时整体换掉。 */
     private static final List<String> ROW_STYLE_CLASSES = List.of(
-            "diff-line-hunk", "diff-line-add", "diff-line-del", "diff-line-context", "diff-line-note");
+            "is-hunk", "is-add", "is-del", "is-context", "is-note");
 
     /** CSS 中 {@code .diff-code-text} 在默认界面字号下的实际像素：行号与标记符按它等比缩放。 */
     private static final int BASE_FONT_SIZE = 13;
@@ -48,6 +52,8 @@ final class DiffLineCell extends ListCell<DiffLine> {
     DiffLineCell(Function<String, Tooltip> tooltipFactory, IntSupplier diffFontSize) {
         this.tooltipFactory = tooltipFactory;
         this.diffFontSize = diffFontSize;
+        // 基类只挂一次；行类型是 .is-* 状态类，在 updateItem 里整体换掉
+        getStyleClass().add("gv-diff-line");
         configureGutter(oldLineLabel);
         configureGutter(newLineLabel);
         configureGutter(markerLabel);
@@ -57,16 +63,16 @@ final class DiffLineCell extends ListCell<DiffLine> {
         setFixedWidth(newLineLabel, LINE_NUMBER_WIDTH);
         setFixedWidth(markerLabel, MARKER_WIDTH);
 
-        textLabel.getStyleClass().addAll("mono", "diff-code-text");
+        textLabel.getStyleClass().addAll("mono", "gv-diff-code");
         textLabel.setMinWidth(Region.USE_PREF_SIZE);
 
         row.setAlignment(Pos.CENTER_LEFT);
-        row.getStyleClass().add("diff-line-row");
+        row.getStyleClass().add("gv-diff-row");
     }
 
     private static void configureGutter(Label label) {
         label.setAlignment(Pos.CENTER_RIGHT);
-        label.getStyleClass().addAll("mono", "diff-gutter");
+        label.getStyleClass().addAll("mono", "gv-diff-gutter");
     }
 
     @Override
@@ -86,23 +92,23 @@ final class DiffLineCell extends ListCell<DiffLine> {
 
         switch (line.kind()) {
             case HUNK_HEADER -> {
-                getStyleClass().add("diff-line-hunk");
+                getStyleClass().add("is-hunk");
                 markerLabel.setText("");
             }
             case ADDITION -> {
-                getStyleClass().add("diff-line-add");
+                getStyleClass().add("is-add");
                 markerLabel.setText("+");
             }
             case DELETION -> {
-                getStyleClass().add("diff-line-del");
+                getStyleClass().add("is-del");
                 markerLabel.setText("-");
             }
             case CONTEXT -> {
-                getStyleClass().add("diff-line-context");
+                getStyleClass().add("is-context");
                 markerLabel.setText(" ");
             }
             case NOTE -> {
-                getStyleClass().add("diff-line-note");
+                getStyleClass().add("is-note");
                 markerLabel.setText("");
                 textLabel.setText("文件末尾没有换行符（" + line.text() + "）");
                 setTooltip(tooltipFactory.apply(line.text()));

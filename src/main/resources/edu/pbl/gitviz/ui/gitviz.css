@@ -174,7 +174,7 @@
 }
 
 /* ---------- M3 统一交互状态层（ui-design-spec.md §4.5）----------
-   通用基线放在各页面规则之前：已有的具体 hover（如 .preset-delete-button:hover）
+   通用基线放在各页面规则之前：已有的具体 hover（如 .gv-preset-delete:hover）
    特异性相同或更高但出现更晚，会自然覆盖这里，不破坏既有反馈。
    叠加色令牌只在 .root / .root.dark 定义，这里纯引用、不写死色值。
    JavaFX CSS 无 transition，状态切换为瞬时。
@@ -529,17 +529,35 @@
 
 /* ---------- P3 提交历史 ---------- */
 
-.history-view {
+/* 页面本身是 Level 0 画布；筛选栏与摘要区作为 Level 1 卡片浮在上面，
+   列表则不套卡片——整宽数据区加圆角只会让行内容溢出卡角 */
+.gv-history-view {
     -fx-padding: 16;
-    -fx-spacing: 10;
-    -fx-background-color: -gv-card;
+    -fx-spacing: 12;
+    -fx-background-color: -gv-surface;
 }
 
-.commit-table .hash-column {
+/* 列表标题、匹配计数与视图切换同一行；计数紧跟标题，视图切换靠右 */
+.gv-list-head {
+    -fx-padding: 0 0 0 4;
+}
+
+.gv-count {
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+}
+
+.gv-commit-list {
+    -fx-min-width: 0;
+    -fx-background-color: -gv-card;
+    -fx-border-color: -gv-border transparent transparent transparent;
+}
+
+.gv-commit-list .gv-hash-column {
     -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
 }
 
-.commit-table .table-cell {
+.gv-commit-list .table-cell {
     -fx-alignment: center-left;
 }
 
@@ -551,46 +569,54 @@
     -fx-text-fill: -gv-deletion;
 }
 
-.commit-table .table-row-cell:selected .additions,
-.commit-table .table-row-cell:selected .deletions,
-.commit-table .table-row-cell:selected .muted {
-    -fx-text-fill: -gv-on-accent;
+/* 选中行改成 primary-container 浅底。原来铺满 primary 实底，增删色与 muted 都得换成
+   on-accent 白字才读得出来；浅底下三组文字各留自己的语义色，选中状态与增删语义不再互相打架 */
+.gv-commit-list .table-row-cell:filled:selected {
+    -fx-background-color: -gv-info-bg;
+}
+
+.gv-commit-list .table-row-cell:filled:selected .table-cell {
+    -fx-text-fill: -gv-text;
+}
+
+.gv-commit-list .table-row-cell:filled:selected .muted {
+    -fx-text-fill: -gv-muted;
 }
 
 /* ---------- P3 视图切换、摘要区与时间线（§2.2.2 ④⑤⑥） ---------- */
 
-.view-switch .view-toggle {
+.gv-view-switch .gv-view-toggle {
     -fx-font-size: 0.857em;
-    -fx-padding: 3 10;
+    -fx-padding: 4 12;
     -fx-background-color: transparent;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 5;
-    -fx-background-radius: 5;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
     -fx-text-fill: -gv-muted;
     -fx-cursor: hand;
 }
 
-.view-switch .view-toggle:hover {
+.gv-view-switch .gv-view-toggle:hover {
     -fx-background-color: -gv-surface;
 }
 
-.view-switch .view-toggle:selected {
+.gv-view-switch .gv-view-toggle:selected {
     -fx-background-color: -gv-accent;
     -fx-border-color: -gv-accent;
     -fx-text-fill: -gv-on-accent;
 }
 
-.history-split {
+.gv-history-split {
     -fx-background-color: transparent;
     -fx-padding: 0;
 }
 
-.history-split > .split-pane-divider {
+.gv-history-split > .split-pane-divider {
     -fx-background-color: -gv-border;
     -fx-padding: 0 2;
 }
 
-.summary-scroll {
+.gv-summary-scroll {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0;
@@ -598,102 +624,99 @@
     -fx-min-width: 0;
 }
 
-.commit-table {
-    -fx-min-width: 0;
-}
-
-.commit-summary-view {
-    -fx-background-color: -gv-surface;
-    -fx-background-radius: 8;
+.gv-summary-card {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 12;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 8;
-    -fx-padding: 12 14;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 12 16;
     -fx-spacing: 8;
     -fx-min-width: 0;
     -fx-min-height: 0;
 }
 
-.summary-placeholder {
+.gv-summary-placeholder {
     -fx-padding: 24 0;
 }
 
-.summary-subject {
+.gv-summary-subject {
     -fx-font-size: 1.071em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
 
-.summary-meta .label {
+.gv-summary-meta .label {
     -fx-font-size: 0.857em;
 }
 
-.summary-hash {
+.gv-summary-hash {
     -fx-font-size: 0.857em;
     -fx-min-width: 80;
 }
 
-.summary-body-box {
+.gv-summary-body-box {
     -fx-padding: 8 0;
     -fx-border-color: -gv-border transparent transparent transparent;
     -fx-min-height: 0;
 }
 
-.summary-body {
+.gv-summary-body {
     -fx-text-fill: -gv-text;
     -fx-font-size: 0.929em;
 }
 
-.summary-stats {
+.gv-summary-stats {
     -fx-text-fill: -gv-muted;
 }
 
-.summary-actions .button {
+.gv-summary-actions .button {
     -fx-font-size: 0.857em;
 }
 
-.timeline-view {
-    -fx-background-color: -gv-card;
+.gv-timeline-view {
+    -fx-background-color: transparent;
     -fx-min-width: 0;
 }
 
-.timeline-list {
+.gv-timeline-list {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0;
 }
 
-.timeline-list .list-cell {
+.gv-timeline-list .list-cell {
     -fx-background-color: transparent;
     -fx-padding: 0 8;
     -fx-border-color: transparent;
 }
 
 /* 时间线行 hover 用叠加层，不覆盖全局状态基线 */
-.timeline-list .list-cell:filled:hover {
+.gv-timeline-list .list-cell:filled:hover {
     -fx-background-color: -fx-base, -md-sys-color-state-hover;
 }
 
-.timeline-list .list-cell:filled:selected {
+.gv-timeline-list .list-cell:filled:selected {
     -fx-background-color: -gv-info-bg;
 }
 
-.timeline-list .list-cell.timeline-date-cell {
+.gv-timeline-list .list-cell.gv-timeline-date-cell {
     -fx-font-size: 0.929em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
-    -fx-padding: 10 8 4 8;
+    -fx-padding: 8 8 4 8;
 }
 
 /* 日期标题不是提交，即使被点到也不高亮 */
-.timeline-list .list-cell.timeline-date-cell:filled:selected {
+.gv-timeline-list .list-cell.gv-timeline-date-cell:filled:selected {
     -fx-background-color: transparent;
 }
 
-.timeline-list .list-cell.timeline-commit-cell {
+.gv-timeline-list .list-cell.gv-timeline-commit-cell {
     -fx-min-height: 30px;
 }
 
-.timeline-line {
+.gv-timeline-line {
     -fx-background-color: -gv-border;
     -fx-min-width: 2px;
     -fx-pref-width: 2px;
@@ -701,14 +724,14 @@
 }
 
 /* 组内首行上方、末行下方的透明占位：保持圆点居中，竖线不越界 */
-.timeline-spacer {
+.gv-timeline-spacer {
     -fx-background-color: transparent;
     -fx-min-width: 2px;
     -fx-pref-width: 2px;
     -fx-max-width: 2px;
 }
 
-.timeline-dot {
+.gv-timeline-dot {
     -fx-background-color: -gv-accent;
     -fx-background-radius: 6;
     -fx-border-radius: 6;
@@ -716,27 +739,27 @@
     -fx-border-width: 1;
 }
 
-.timeline-dot.merge {
+.gv-timeline-dot.is-merge {
     -fx-background-color: transparent;
     -fx-border-color: -gv-accent;
     -fx-border-width: 2;
 }
 
-.timeline-hash {
+.gv-commit-hash {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 0.857em;
 }
 
-.timeline-subject {
+.gv-commit-cell {
     -fx-text-fill: -gv-text;
 }
 
-.timeline-subject.muted {
+.gv-commit-cell.muted {
     -fx-text-fill: -gv-muted;
 }
 
-.timeline-author,
-.timeline-stats {
+.gv-commit-author,
+.gv-commit-stats {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 0.857em;
 }
@@ -840,41 +863,42 @@
     -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
 }
 
-.commit-detail-view {
-    -fx-padding: 14 16;
+.gv-commit-detail {
+    -fx-padding: 16;
     -fx-spacing: 12;
     -fx-background-color: -gv-surface;
 }
 
-.commit-detail-nav {
-    -fx-padding: 0 0 2 0;
+.gv-commit-nav {
+    -fx-padding: 0 0 4 0;
 }
 
-.breadcrumb-link,
-.parent-link {
-    -fx-padding: 0 2;
+.gv-breadcrumb-link,
+.gv-parent-link {
+    -fx-padding: 0 4;
     -fx-border-color: transparent;
 }
 
-.commit-detail-header {
+.gv-commit-header {
     -fx-background-color: -gv-card;
-    -fx-background-radius: 8;
+    -fx-background-radius: 12;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 8;
-    -fx-padding: 14 16;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 16;
 }
 
-.commit-detail-subject {
+.gv-commit-title {
     -fx-font-size: 1.143em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
 
-.commit-detail-meta .label {
+.gv-commit-meta .label {
     -fx-font-size: 0.929em;
 }
 
-.merge-badge {
+.gv-merge-badge {
     -fx-background-color: -gv-info-bg;
     -fx-text-fill: -gv-accent;
     -fx-background-radius: 4;
@@ -882,17 +906,17 @@
     -fx-font-size: 0.857em;
 }
 
-.copy-hash-button {
+.gv-copy-hash {
     -fx-font-size: 0.786em;
     -fx-padding: 2 8;
 }
 
-.commit-detail-body-box {
+.gv-commit-body-box {
     -fx-padding: 8 0 0 0;
     -fx-border-color: -gv-border transparent transparent transparent;
 }
 
-.commit-detail-body {
+.gv-commit-body {
     -fx-text-fill: -gv-text;
 }
 
@@ -900,21 +924,21 @@
     -fx-text-fill: -gv-deletion;
 }
 
-.commit-detail-split {
+.gv-commit-split {
     -fx-background-color: transparent;
     -fx-padding: 0;
 }
 
-.commit-detail-split > .split-pane-divider {
+.gv-commit-split > .split-pane-divider {
     -fx-background-color: transparent;
     -fx-padding: 0 4;
 }
 
-.detail-card-pane {
+.gv-detail-pane {
     -fx-background-color: -gv-card;
-    -fx-background-radius: 8;
+    -fx-background-radius: 12;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 8;
+    -fx-border-radius: 12;
     -fx-padding: 12;
 }
 
@@ -923,34 +947,31 @@
     -fx-text-fill: -gv-text;
 }
 
-.panel-header-bar {
-    -fx-padding: 0 0 2 0;
+.gv-panel-header {
+    -fx-padding: 0 0 4 0;
 }
 
-.changed-files-list {
+.gv-file-list {
     -fx-background-color: transparent;
     -fx-border-color: -gv-border transparent -gv-border transparent;
 }
 
-.changed-files-list .list-cell {
-    -fx-padding: 6 6;
+.gv-file-list .list-cell {
+    -fx-padding: 4 8;
     -fx-background-color: transparent;
 }
 
-.changed-files-list .list-cell:filled:hover {
+.gv-file-list .list-cell:filled:hover {
     -fx-background-color: -gv-surface;
 }
 
-.changed-files-list .list-cell:filled:selected {
-    -fx-background-color: -gv-accent;
-    -fx-text-fill: -gv-on-accent;
+/* 选中文件用 primary-container 浅底：铺满 primary 实底时四色徽章与增删数字都要改成白字才可读，
+   而"哪一行被选中"和"这是新增还是删除"是两组信息，不该互相牺牲 */
+.gv-file-list .list-cell:filled:selected {
+    -fx-background-color: -gv-info-bg;
 }
 
-.changed-files-list .list-cell:filled:selected .label {
-    -fx-text-fill: -gv-on-accent;
-}
-
-.change-badge {
+.gv-change-badge {
     -fx-font-size: 0.786em;
     -fx-font-weight: bold;
     -fx-background-radius: 4;
@@ -961,190 +982,207 @@
     -fx-text-fill: -gv-text;
 }
 
-.change-type-a {
+/* 内容被改写 / 新增 / 删除 三族分色；结构变化（R/C/T）单独用信息色，见下一条 */
+.gv-change-badge.is-add {
     -fx-text-fill: -gv-addition;
     -fx-border-color: -gv-add-border;
     -fx-background-color: -gv-add-bg;
 }
 
-.change-type-d {
+.gv-change-badge.is-del {
     -fx-text-fill: -gv-deletion;
     -fx-border-color: -gv-del-border;
     -fx-background-color: -gv-del-bg;
 }
 
-.change-type-m,
-.change-type-r,
-.change-type-c,
-.change-type-t {
+/* 修改是"需要注意但不是增删"：用警告族琥珀，与下面的结构性变化区分开（§6.6） */
+.gv-change-badge.is-modify {
+    -fx-text-fill: -gv-warning;
+    -fx-border-color: -gv-warning-border;
+    -fx-background-color: -gv-warning-bg;
+}
+
+/* 重命名 / 复制 / 类型变化：文件还在，只是位置或类型变了，不用增删色渲染 */
+.gv-change-badge.is-info {
     -fx-text-fill: -gv-info;
     -fx-border-color: -gv-info-border;
     -fx-background-color: -gv-info-bg;
 }
 
-.binary-badge {
+.gv-binary-badge {
     -fx-font-size: 0.786em;
     -fx-text-fill: -gv-muted;
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 10;
-    -fx-background-radius: 10;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
     -fx-padding: 1 7;
 }
 
-.file-legend {
+.gv-file-legend {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
-.diff-path-label {
+.gv-diff-path {
     -fx-font-size: 0.929em;
     -fx-text-fill: -gv-text;
 }
 
-.merge-diff-notice {
+.gv-diff-note {
     -fx-background-color: -gv-info-bg;
     -fx-border-color: -gv-info-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
-    -fx-padding: 6 10;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 8 12;
 }
 
-.merge-diff-notice .label {
+.gv-diff-note .label {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-info;
 }
 
-.diff-status-box {
+.gv-diff-status {
     -fx-padding: 24;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 6;
+    -fx-border-radius: 8;
     -fx-background-color: -gv-surface;
-    -fx-background-radius: 6;
+    -fx-background-radius: 8;
 }
 
-.diff-lines-list {
+.gv-diff-list {
     -fx-background-color: -gv-card;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
     -fx-padding: 0;
 }
 
-.diff-lines-list .list-cell {
-    -gv-row-bg: -gv-card;
+/* 行内边距只有 1px 上下：差异行要贴着排才读得出块边界，
+   这里的数值是行高控制值，不是 §4.2 的间距档位 */
+.gv-diff-list .list-cell {
     -fx-padding: 1 8 1 0;
+}
+
+/* 行类型基类：底色取局部别名 -gv-row-bg，下面的 .is-* 分支只换这个别名 */
+.gv-diff-line {
+    -gv-row-bg: -gv-card;
     -fx-background-color: -gv-row-bg;
 }
 
-.diff-gutter {
+.gv-diff-gutter {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-gutter-text;
     -fx-padding: 0 6 0 4;
 }
 
-.diff-code-text {
+.gv-diff-code {
     -fx-font-size: 0.929em;
     -fx-text-fill: -gv-text;
 }
 
-.diff-lines-list .list-cell.diff-line-hunk {
+.gv-diff-list .list-cell.gv-diff-line.is-hunk {
     -gv-row-bg: -gv-info-bg;
 }
 
-.diff-lines-list .list-cell.diff-line-hunk .diff-code-text {
+.gv-diff-list .list-cell.gv-diff-line.is-hunk .gv-diff-code {
     -fx-text-fill: -gv-info;
 }
 
-.diff-lines-list .list-cell.diff-line-add {
+.gv-diff-list .list-cell.gv-diff-line.is-add {
     -gv-row-bg: -gv-add-bg;
 }
 
-.diff-lines-list .list-cell.diff-line-add .diff-gutter {
+.gv-diff-list .list-cell.gv-diff-line.is-add .gv-diff-gutter {
     -fx-background-color: -gv-add-gutter-bg;
     -fx-text-fill: -gv-addition;
 }
 
-.diff-lines-list .list-cell.diff-line-del {
+.gv-diff-list .list-cell.gv-diff-line.is-del {
     -gv-row-bg: -gv-del-bg;
 }
 
-.diff-lines-list .list-cell.diff-line-del .diff-gutter {
+.gv-diff-list .list-cell.gv-diff-line.is-del .gv-diff-gutter {
     -fx-background-color: -gv-del-gutter-bg;
     -fx-text-fill: -gv-deletion;
 }
 
-.diff-lines-list .list-cell.diff-line-note {
+.gv-diff-list .list-cell.gv-diff-line.is-note {
     -gv-row-bg: -gv-surface;
 }
 
-.diff-lines-list .list-cell.diff-line-note .diff-code-text {
+.gv-diff-list .list-cell.gv-diff-line.is-note .gv-diff-code {
     -fx-text-fill: -gv-muted;
 }
 
 /* ---------- P5 差异选项、编码提示与大差异折叠 ---------- */
 
-.diff-option {
+.gv-diff-option {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
-.diff-option .box {
+.gv-diff-option .box {
     -fx-padding: 1 3 1 3;
 }
 
-.diff-option-label {
+.gv-diff-option-label {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
-.diff-context-combo {
+.gv-diff-context-combo {
     -fx-font-size: 0.857em;
     -fx-pref-width: 68px;
 }
 
-.diff-encoding-notice {
+.gv-diff-encoding {
     -fx-background-color: -gv-warning-bg;
     -fx-border-color: -gv-warning-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
-    -fx-padding: 6 10;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 8 12;
 }
 
-.diff-encoding-notice .label {
+.gv-diff-encoding .label {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-warning;
 }
 
-.diff-fold-link {
+.gv-diff-fold {
     -fx-font-size: 0.929em;
 }
 
-.diff-lines-list .list-cell:filled:selected {
+.gv-diff-list .list-cell:filled:selected {
     -fx-background-color: -gv-row-bg;
     -fx-border-color: -gv-accent transparent -gv-accent transparent;
 }
 
 /* ---------- P3 筛选栏（§2.2.2 ③） ---------- */
 
-.filter-bar {
-    -fx-background-color: -gv-surface;
-    -fx-background-radius: 8;
+/* 卡片化：surface-container-lowest 抬到画布之上，控件全部落在卡片内部。
+   匹配计数不在这里——它属于"筛选结果"，跟着列表标题走（system-design.md §2.2.2 ⑤） */
+.gv-filter-bar {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 12;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 8;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 12 16;
+    -fx-spacing: 8;
 }
 
-.filter-bar .combo-box,
-.filter-bar .date-picker,
-.filter-bar .menu-button,
-.filter-bar .check-box,
-.filter-bar .text-field,
-.filter-bar .button {
+.gv-filter-bar .combo-box,
+.gv-filter-bar .date-picker,
+.gv-filter-bar .menu-button,
+.gv-filter-bar .check-box,
+.gv-filter-bar .text-field,
+.gv-filter-bar .button {
     -fx-font-size: 0.857em;
 }
 
 /* 手输的日期无法解析时标红：保留原值，不悄悄清空范围（FilterBar.DateConverter） */
-.filter-bar .date-picker.date-invalid {
+.gv-filter-bar .date-picker.date-invalid {
     -fx-border-color: -gv-deletion;
     -fx-border-radius: 4;
     -fx-border-width: 1;
@@ -1708,16 +1746,16 @@
     -fx-font-size: 0.857em;
 }
 
-.filter-label {
+.gv-filter-label {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
 }
 
-.preset-row {
+.gv-preset-row {
     -fx-padding: 1 0;
 }
 
-.preset-delete-button {
+.gv-preset-delete {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0 5;
@@ -1726,7 +1764,7 @@
     -fx-background-radius: 4;
 }
 
-.preset-delete-button:hover {
+.gv-preset-delete:hover {
     -fx-text-fill: -gv-deletion;
     -fx-background-color: -gv-del-bg;
 }
@@ -1756,15 +1794,17 @@
     -fx-spacing: 12;
 }
 
-/* 海拔：浅色卡片极轻阴影、模态较重阴影（唯一允许的 rgba 例外，见 §4.4） */
+/* 海拔：浅色卡片极轻阴影、模态较重阴影（唯一允许的 rgba 例外，见 §4.4）。
+   P3/P5 的四张 Level 1 卡片：筛选栏、摘要卡、P5 信息头、P5 左右两个面板 */
 .root .gv-card,
 .root .welcome-card,
 .root .recent-panel,
-.root .summary-body-box,
+.root .gv-filter-bar,
+.root .gv-summary-card,
 .root .stats-card,
 .root .stats-overview-card,
-.root .commit-detail-header,
-.root .detail-card-pane {
+.root .gv-commit-header,
+.root .gv-detail-pane {
     -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.05), 6, 0, 0, 2);
 }
 
@@ -1777,10 +1817,11 @@
 .root.dark .gv-dialog,
 .root.dark .welcome-card,
 .root.dark .recent-panel,
-.root.dark .summary-body-box,
+.root.dark .gv-filter-bar,
+.root.dark .gv-summary-card,
 .root.dark .stats-card,
 .root.dark .stats-overview-card,
-.root.dark .commit-detail-header,
-.root.dark .detail-card-pane {
+.root.dark .gv-commit-header,
+.root.dark .gv-detail-pane {
     -fx-effect: null;
 }

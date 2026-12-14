@@ -1,6 +1,5 @@
 package edu.pbl.gitviz.ui;
 
-import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.service.FileChangeFormat;
 import javafx.geometry.Pos;
@@ -10,13 +9,20 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 
-import java.util.Locale;
+import java.util.List;
 import java.util.function.Function;
 
 /**
  * P5 左侧变更文件列表单元格：类型字母徽标 + 简短路径（悬停完整路径） + 增删行或"二进制"。
+ *
+ * <p>徽标底色按变更语义分四族（ui-design-spec.md §6.6）：`A` 新增绿、`M` 修改琥珀、`D` 删除红、
+ * `R`/`C`/`T` 属结构变化而非内容增删，留信息蓝。`M` 原先与 `R`/`C`/`T` 同族，
+ * 分色后"改过内容"与"只是改名"一眼可分。状态类的映射见 {@link UiSupport#changeBadgeStyleClass}。
  */
 final class ChangedFileCell extends ListCell<FileChange> {
+
+    /** 徽标可能挂上的全部状态类，切换行时整体换掉。 */
+    private static final List<String> BADGE_STYLE_CLASSES = List.of("is-add", "is-modify", "is-del", "is-info");
 
     private final Label badge = new Label();
     private final Label pathLabel = new Label();
@@ -29,7 +35,7 @@ final class ChangedFileCell extends ListCell<FileChange> {
 
     ChangedFileCell(Function<String, Tooltip> tooltipFactory) {
         this.tooltipFactory = tooltipFactory;
-        badge.getStyleClass().addAll("mono", "change-badge");
+        badge.getStyleClass().addAll("mono", "gv-change-badge");
         badge.setMinWidth(22);
         badge.setPrefWidth(22);
         badge.setMaxWidth(22);
@@ -38,7 +44,7 @@ final class ChangedFileCell extends ListCell<FileChange> {
         pathLabel.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(pathLabel, Priority.ALWAYS);
 
-        binaryBadge.getStyleClass().add("binary-badge");
+        binaryBadge.getStyleClass().add("gv-binary-badge");
         additions.getStyleClass().add("additions");
         deletions.getStyleClass().add("deletions");
         statsBox.setAlignment(Pos.CENTER_RIGHT);
@@ -54,11 +60,9 @@ final class ChangedFileCell extends ListCell<FileChange> {
             setTooltip(null);
             return;
         }
-        for (ChangeType type : ChangeType.values()) {
-            badge.getStyleClass().remove("change-type-" + type.name().toLowerCase(Locale.ROOT));
-        }
+        badge.getStyleClass().removeAll(BADGE_STYLE_CLASSES);
         badge.setText(change.changeType().name());
-        badge.getStyleClass().add("change-type-" + change.changeType().name().toLowerCase(Locale.ROOT));
+        badge.getStyleClass().add(UiSupport.changeBadgeStyleClass(change.changeType()));
         badge.setTooltip(tooltipFactory.apply(change.changeType().label()));
 
         pathLabel.setText(FileChangeFormat.shortDisplay(change));
