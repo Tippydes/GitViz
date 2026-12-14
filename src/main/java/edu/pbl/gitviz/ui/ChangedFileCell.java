@@ -1,14 +1,17 @@
 package edu.pbl.gitviz.ui;
 
+import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.FileChange;
 import edu.pbl.gitviz.service.FileChangeFormat;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
@@ -21,15 +24,21 @@ import java.util.function.Function;
  */
 final class ChangedFileCell extends ListCell<FileChange> {
 
-    /** 徽标可能挂上的全部状态类，切换行时整体换掉。 */
-    private static final List<String> BADGE_STYLE_CLASSES = List.of("is-add", "is-modify", "is-del", "is-info");
+    /**
+     * 徽标可能挂上的全部状态类，切换行时整体换掉。
+     * 由 {@link UiSupport#changeBadgeStyleClass} 反查生成，那个 switch 是唯一来源。
+     */
+    private static final List<String> BADGE_STYLE_CLASSES = Arrays.stream(ChangeType.values())
+            .map(UiSupport::changeBadgeStyleClass)
+            .distinct()
+            .toList();
 
     private final Label badge = new Label();
     private final Label pathLabel = new Label();
     private final Label binaryBadge = new Label("二进制");
     private final Label additions = new Label();
     private final Label deletions = new Label();
-    private final HBox statsBox = new HBox(6, additions, deletions);
+    private final HBox statsBox = new HBox(8, additions, deletions);
     private final HBox row = new HBox(8, badge, pathLabel, statsBox);
     private final Function<String, Tooltip> tooltipFactory;
 
@@ -41,6 +50,9 @@ final class ChangedFileCell extends ListCell<FileChange> {
         badge.setMaxWidth(22);
         badge.setAlignment(Pos.CENTER);
 
+        // 路径等宽（§6.6），超长时省略中间部分、保留首尾——目录层级和扩展名都比中段更有辨识度
+        pathLabel.getStyleClass().add("mono");
+        pathLabel.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
         pathLabel.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(pathLabel, Priority.ALWAYS);
 

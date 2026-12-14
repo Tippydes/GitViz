@@ -569,10 +569,11 @@
     -fx-text-fill: -gv-deletion;
 }
 
-/* 选中行改成 primary-container 浅底。原来铺满 primary 实底，增删色与 muted 都得换成
-   on-accent 白字才读得出来；浅底下三组文字各留自己的语义色，选中状态与增删语义不再互相打架 */
+/* 选中行改成 primary-container 浅底（§2 表里"选中的提交行"归 -gv-accent-soft）。
+   原来铺满 primary 实底，增删色与 muted 都得换成 on-accent 白字才读得出来；
+   浅底下三组文字各留自己的语义色，选中状态与增删语义不再互相打架 */
 .gv-commit-list .table-row-cell:filled:selected {
-    -fx-background-color: -gv-info-bg;
+    -fx-background-color: -gv-accent-soft;
 }
 
 .gv-commit-list .table-row-cell:filled:selected .table-cell {
@@ -611,6 +612,7 @@
     -fx-padding: 0;
 }
 
+/* 2px 是分隔条的线宽，不是 §4.2 的间距档位（见 §4.2 末条） */
 .gv-history-split > .split-pane-divider {
     -fx-background-color: -gv-border;
     -fx-padding: 0 2;
@@ -666,8 +668,17 @@
     -fx-font-size: 0.929em;
 }
 
+/* 变更概览条：整条 primary-container 浅底，把"改了多少"从一行灰字里拎出来（§6.4）。
+   条上的文字用 -gv-info（primary 加深档），在浅底上比 -gv-muted 更醒目也够对比度 */
+.gv-summary-overview {
+    -fx-background-color: -gv-accent-soft;
+    -fx-background-radius: 8;
+    -fx-padding: 4 8;
+}
+
 .gv-summary-stats {
-    -fx-text-fill: -gv-muted;
+    -fx-text-fill: -gv-info;
+    -fx-font-size: 0.857em;
 }
 
 .gv-summary-actions .button {
@@ -696,8 +707,9 @@
     -fx-background-color: -fx-base, -md-sys-color-state-hover;
 }
 
+/* 与提交列表同一套选中语义：-gv-accent-soft */
 .gv-timeline-list .list-cell:filled:selected {
-    -fx-background-color: -gv-info-bg;
+    -fx-background-color: -gv-accent-soft;
 }
 
 .gv-timeline-list .list-cell.gv-timeline-date-cell {
@@ -731,10 +743,11 @@
     -fx-max-width: 2px;
 }
 
+/* 圆点按 12×12 绘制，9999 让它恒为正圆（§4.3 把 `.timeline-dot` 的 6 列为待收敛项） */
 .gv-timeline-dot {
     -fx-background-color: -gv-accent;
-    -fx-background-radius: 6;
-    -fx-border-radius: 6;
+    -fx-background-radius: 9999;
+    -fx-border-radius: 9999;
     -fx-border-color: -gv-accent;
     -fx-border-width: 1;
 }
@@ -758,7 +771,9 @@
     -fx-text-fill: -gv-muted;
 }
 
+/* 作者与相对时间：Token 表把"作者名、相对时间"一起归 -gv-muted，两者同字号同色 */
 .gv-commit-author,
+.gv-commit-time,
 .gv-commit-stats {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 0.857em;
@@ -902,7 +917,7 @@
     -fx-background-color: -gv-info-bg;
     -fx-text-fill: -gv-accent;
     -fx-background-radius: 4;
-    -fx-padding: 1 6;
+    -fx-padding: 2 8;
     -fx-font-size: 0.857em;
 }
 
@@ -968,7 +983,7 @@
 /* 选中文件用 primary-container 浅底：铺满 primary 实底时四色徽章与增删数字都要改成白字才可读，
    而"哪一行被选中"和"这是新增还是删除"是两组信息，不该互相牺牲 */
 .gv-file-list .list-cell:filled:selected {
-    -fx-background-color: -gv-info-bg;
+    -fx-background-color: -gv-accent-soft;
 }
 
 .gv-change-badge {
@@ -1016,7 +1031,7 @@
     -fx-border-color: -gv-border;
     -fx-border-radius: 4;
     -fx-background-radius: 4;
-    -fx-padding: 1 7;
+    -fx-padding: 2 8;
 }
 
 .gv-file-legend {
@@ -1073,7 +1088,7 @@
 .gv-diff-gutter {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-gutter-text;
-    -fx-padding: 0 6 0 4;
+    -fx-padding: 0 4;
 }
 
 .gv-diff-code {
@@ -1123,7 +1138,7 @@
 }
 
 .gv-diff-option .box {
-    -fx-padding: 1 3 1 3;
+    -fx-padding: 1 4;
 }
 
 .gv-diff-option-label {
@@ -1758,7 +1773,7 @@
 .gv-preset-delete {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-padding: 0 5;
+    -fx-padding: 0 4;
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
     -fx-background-radius: 4;

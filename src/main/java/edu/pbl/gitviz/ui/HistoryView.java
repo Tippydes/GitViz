@@ -501,7 +501,7 @@ public final class HistoryView extends VBox {
             hint.getStyleClass().add("muted");
             hint.setWrapText(true);
             hint.setMaxWidth(420);
-            VBox placeholder = new VBox(6, title, hint);
+            VBox placeholder = new VBox(8, title, hint);
             placeholder.setAlignment(Pos.CENTER);
             return placeholder;
         }
@@ -510,7 +510,7 @@ public final class HistoryView extends VBox {
             title.getStyleClass().add("empty-state-title");
             Hyperlink reset = new Hyperlink("重置筛选");
             reset.setOnAction(event -> filterBar.resetFilters());
-            VBox placeholder = new VBox(6, title, reset);
+            VBox placeholder = new VBox(8, title, reset);
             placeholder.setAlignment(Pos.CENTER);
             return placeholder;
         }
@@ -673,7 +673,7 @@ public final class HistoryView extends VBox {
 
         private final Label additions = new Label();
         private final Label deletions = new Label();
-        private final HBox box = new HBox(6, additions, deletions);
+        private final HBox box = new HBox(8, additions, deletions);
 
         ChangesCell() {
             additions.getStyleClass().add("additions");

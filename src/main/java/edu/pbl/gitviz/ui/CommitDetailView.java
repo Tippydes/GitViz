@@ -72,8 +72,8 @@ public final class CommitDetailView extends VBox {
 
     // 提交信息头控件
     private final Label subjectLabel = new Label();
-    private final FlowPane metaPane = new FlowPane(6, 4);
-    private final VBox bodyContainer = new VBox(6);
+    private final FlowPane metaPane = new FlowPane(8, 4);
+    private final VBox bodyContainer = new VBox(8);
     private final Label timeLabel = new Label();
     private final PauseTransition copyFeedbackTimer = new PauseTransition(Duration.seconds(1.5));
 

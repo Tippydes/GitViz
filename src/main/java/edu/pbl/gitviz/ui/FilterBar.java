@@ -224,7 +224,6 @@ public final class FilterBar extends VBox {
     private void configureAuthors() {
         authorsButton.setTooltip(new Tooltip("按作者筛选，可多选；不选表示全部作者"));
         authorsButton.setPrefWidth(180);
-        authorsButton.getStyleClass().add("gv-author-filter");
         // 按钮文字里可能带下划线（作者名或回退邮箱），不能当助记符解析
         authorsButton.setMnemonicParsing(false);
     }
@@ -320,7 +319,6 @@ public final class FilterBar extends VBox {
 
     private void configurePresets() {
         presetBox.setPrefWidth(190);
-        presetBox.getStyleClass().add("gv-preset-selector");
         presetBox.setTooltip(UiSupport.tooltip("选择并应用已保存的筛选方案；默认方案标有 ★，每项右侧 × 可删除"));
         presetBox.setButtonCell(presetButtonCell);
         presetBox.setCellFactory(listView -> new PresetListCell());

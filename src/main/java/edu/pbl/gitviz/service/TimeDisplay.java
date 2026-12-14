@@ -5,6 +5,8 @@ import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.TimeZoneMode;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -107,6 +109,56 @@ public final class TimeDisplay {
     /** 提交在显示时区下属于哪一天，供按日筛选和分组；时间未知时为 empty。 */
     public Optional<LocalDate> displayDate(CommitRecord commit) {
         return toDisplayTime(commit).map(ZonedDateTime::toLocalDate);
+    }
+
+    /**
+     * 相对时间，如"3 分钟前""2 天前"，用于时间线的提交行（§2.2.2 ④）；时间未知时为 empty，
+     * 调用方据此整段不显示。
+     *
+     * <p>时区只决定"显示成几点"，不改变"多久以前"，所以这里直接比较绝对时刻，
+     * 不需要先换算到显示时区。
+     *
+     * <p>相对时间会随当前时刻变化：调用方每次渲染时传入新的 {@code now}，
+     * 跨过整点或跨天后重新渲染（切筛选、按 F5）才会更新，不另外起定时器。
+     *
+     * @param now 当前时刻，由调用方注入，便于测试固定"今天"
+     */
+    public Optional<String> relative(CommitRecord commit, OffsetDateTime now) {
+        Objects.requireNonNull(commit, "commit");
+        Objects.requireNonNull(now, "now");
+        return toDisplayTime(commit).map(time -> relativeText(time.toInstant(), now.toInstant()));
+    }
+
+    /**
+     * 相对时间的文案分级：一分钟内（含时钟偏差导致的"未来"）说"刚刚"，之后按分/时/天/月/年递进。
+     * 一年按 365 天、一月按 30 天折算，只求读起来合理，不追求日历精确。
+     */
+    private static String relativeText(Instant then, Instant now) {
+        Duration age = Duration.between(then, now);
+        // 提交时间是未来（本机时钟偏慢、或提交者时区超前）时不能说"−3 分钟前"，
+        // 但也不必提醒用户去校时，统一按"刚刚"处理
+        if (age.isNegative() || age.toMinutes() < 1) {
+            return "刚刚";
+        }
+        long minutes = age.toMinutes();
+        if (minutes < 60) {
+            return minutes + " 分钟前";
+        }
+        long hours = age.toHours();
+        if (hours < 24) {
+            return hours + " 小时前";
+        }
+        long days = age.toDays();
+        if (days < 30) {
+            return days + " 天前";
+        }
+        long months = days / 30;
+        if (months < 12) {
+            return months + " 个月前";
+        }
+        // 360～364 天会落在这里（按 30 天算满 12 个月，按 365 天算不满一年），
+        // 说"12 个月前"不如说"1 年前"好读，所以年份至少为 1
+        return Math.max(1, days / 365) + " 年前";
     }
 
     /**

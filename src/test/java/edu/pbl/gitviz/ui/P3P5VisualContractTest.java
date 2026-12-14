@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,12 +53,14 @@ class P3P5VisualContractTest {
             ".gv-commit-cell.muted",
             ".gv-commit-hash",
             ".gv-commit-author",
+            ".gv-commit-time",
             ".gv-commit-stats",
             // P3 摘要卡（§6.4）
             ".gv-summary-card",
             ".gv-summary-subject",
             ".gv-summary-hash",
             ".gv-summary-body-box",
+            ".gv-summary-overview",
             ".gv-summary-actions .button",
             // P5 详情头与分栏（§6.6）
             ".gv-commit-detail",
@@ -114,6 +117,8 @@ class P3P5VisualContractTest {
                     + "|copy-hash|parent-link|breadcrumb|merge-badge|binary|change-badge|list-head|count)");
 
     private static String css;
+    /** 去掉注释后的样式表：旧类名核对只针对选择器，注释里提到旧名不算违规。 */
+    private static String selectorCss;
     /** 选择器 → 规则体；同一个选择器出现在多条规则里时按出现顺序拼接。 */
     private static Map<String, String> rules;
 
@@ -123,7 +128,8 @@ class P3P5VisualContractTest {
             assertTrue(stream != null, "样式表 gitviz.css 应随主资源一起打包");
             css = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
-        rules = parseRules(css);
+        selectorCss = css.replaceAll("(?s)/\\*.*?\\*/", "");
+        rules = parseRules(selectorCss);
     }
 
     @Test
@@ -142,7 +148,7 @@ class P3P5VisualContractTest {
         List<String> remaining = new ArrayList<>();
         for (String legacy : LEGACY_CLASS_NAMES) {
             // 类名边界用 \b 之外的判断：后面不能再跟 - 或字母，否则 .timeline-dot 会误配 .timeline-dotty
-            if (Pattern.compile("\\." + Pattern.quote(legacy) + "(?![-\\w])").matcher(css).find()) {
+            if (Pattern.compile("\\." + Pattern.quote(legacy) + "(?![-\\w])").matcher(selectorCss).find()) {
                 remaining.add("." + legacy);
             }
         }
@@ -167,6 +173,78 @@ class P3P5VisualContractTest {
                 "删除行底色用 -gv-del-bg");
         assertTrue(body(".gv-diff-list .list-cell.gv-diff-line.is-hunk").contains("-gv-info-bg"),
                 "区块头底色用 -gv-info-bg");
+    }
+
+    /**
+     * 选中行用"选中的提交行"令牌（§2 表：`-gv-accent-soft`），不是提示条的 `-gv-info-bg`。
+     * 两者当前都映射 `primary-container`，看着一模一样；一旦只调其中一个，语义错用就会暴露成视觉错位。
+     */
+    @Test
+    void selectedRowsUseTheSelectionTokenNotTheBannerToken() {
+        for (String selector : List.of(
+                ".gv-commit-list .table-row-cell:filled:selected",
+                ".gv-timeline-list .list-cell:filled:selected",
+                ".gv-file-list .list-cell:filled:selected")) {
+            assertTrue(body(selector).contains("-gv-accent-soft"),
+                    selector + " 应按 §2 用选中的提交行令牌 -gv-accent-soft");
+            assertFalse(body(selector).contains("-gv-info-bg"),
+                    selector + " 的 -gv-info-bg 是提示条令牌，不能拿来当选中底色");
+        }
+    }
+
+    /** 时间线圆点是正圆：§4.3 只允许 0/4/8/12/16/24/9999，此前遗留的 6 已收敛。 */
+    @Test
+    void timelineDotIsACircleNotARoundedSquare() {
+        assertTrue(body(".gv-timeline-dot").contains("-fx-background-radius: 9999"),
+                "圆点用 9999，任意尺寸下都是正圆");
+        assertTrue(body(".gv-timeline-dot").contains("-fx-border-radius: 9999"),
+                "空心节点（.is-merge）的描边也要跟着圆");
+    }
+
+    /** 圆角只能落在 §4.3 的六档与胶囊上（`6`、`5`、`10` 这类散值此前在 P3/P5 里出现过）。 */
+    @Test
+    void p3P5RadiiStayOnTheSixStepScale() {
+        Set<String> allowed = Set.of("0", "4", "8", "12", "16", "24", "9999");
+        List<String> offenders = new ArrayList<>();
+        for (Map.Entry<String, String> rule : rules.entrySet()) {
+            if (!P3_P5_SELECTOR.matcher(rule.getKey()).find()) {
+                continue;
+            }
+            Matcher radii = Pattern.compile("-(?:fx-background|fx-border)-radius:\\s*([^;]+);")
+                    .matcher(rule.getValue());
+            while (radii.find()) {
+                for (String token : radii.group(1).trim().split("\\s+")) {
+                    if (!allowed.contains(token)) {
+                        offenders.add(rule.getKey() + " → " + token);
+                    }
+                }
+            }
+        }
+        assertTrue(offenders.isEmpty(), "圆角超出 §4.3 的六档 + 胶囊：" + offenders);
+    }
+
+    /**
+     * 间距只能落在 §4.2 的四档网格上。`1` / `2` 是 §4.2 末条明确豁免的线宽与行高控制值
+     * （差异行的 1px 上下内边距、分隔条的 2px、徽章的 1～2px 内侧微调），其余一律 4 的倍数。
+     */
+    @Test
+    void p3P5PaddingsStayOnTheFourPxGrid() {
+        Set<String> allowed = Set.of("0", "1", "2", "4", "8", "12", "16", "20", "24");
+        List<String> offenders = new ArrayList<>();
+        for (Map.Entry<String, String> rule : rules.entrySet()) {
+            if (!P3_P5_SELECTOR.matcher(rule.getKey()).find()) {
+                continue;
+            }
+            Matcher paddings = Pattern.compile("-fx-(?:padding|spacing):\\s*([^;]+);").matcher(rule.getValue());
+            while (paddings.find()) {
+                for (String token : paddings.group(1).trim().split("\\s+")) {
+                    if (!allowed.contains(token)) {
+                        offenders.add(rule.getKey() + " → " + token);
+                    }
+                }
+            }
+        }
+        assertTrue(offenders.isEmpty(), "内边距/间距出现 4px 网格外的取值：" + offenders);
     }
 
     @Test
@@ -227,9 +305,8 @@ class P3P5VisualContractTest {
 
     /** 把样式表拆成"选择器 → 规则体"；逗号分隔的选择器各自登记，值一致。 */
     private static Map<String, String> parseRules(String stylesheet) {
-        String stripped = stylesheet.replaceAll("(?s)/\\*.*?\\*/", "");
         Map<String, String> parsed = new LinkedHashMap<>();
-        Matcher matcher = RULE.matcher(stripped);
+        Matcher matcher = RULE.matcher(stylesheet);
         while (matcher.find()) {
             String body = matcher.group(2);
             for (String selector : matcher.group(1).split(",")) {

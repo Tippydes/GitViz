@@ -60,7 +60,7 @@ final class DiffPane extends VBox {
     private final Label encodingBannerLabel = new Label();
     private final StackPane diffContentStack = new StackPane();
     private final ListView<DiffLine> diffListView = new ListView<>();
-    private final VBox diffStatusBox = new VBox(10);
+    private final VBox diffStatusBox = new VBox(12);
 
     private final LoadSlot<FileDiff> diffLoadSlot;
 
@@ -84,7 +84,7 @@ final class DiffPane extends VBox {
     private FileDiff currentDiff;
 
     DiffPane(DiffService diffService, Executor backgroundExecutor, Runnable onOptionsChangedRequest) {
-        // 原 CommitDetailView.createDiffPane() 用 new VBox(8, ...) 构造，.detail-card-pane 未定义 -fx-spacing，
+        // 原 CommitDetailView.createDiffPane() 用 new VBox(8, ...) 构造，.gv-detail-pane 未定义 -fx-spacing，
         // 子面板必须显式带上 8px 间距，否则路径栏、横幅与内容区的垂直间距会丢失（AC 3）。
         super(8);
         this.diffService = Objects.requireNonNull(diffService, "diffService");
@@ -121,7 +121,7 @@ final class DiffPane extends VBox {
 
     /** 两处横幅的统一样式配置与初始隐藏（§2.2.4 ④）。 */
     private static HBox createBanner(String styleClass) {
-        HBox banner = new HBox(6);
+        HBox banner = new HBox(8);
         banner.getStyleClass().add(styleClass);
         return banner;
     }
@@ -305,7 +305,7 @@ final class DiffPane extends VBox {
         contextLinesBox.setTooltip(UiSupport.tooltip("上下文行数（0～10），只影响本次浏览"));
         contextLinesBox.valueProperty().addListener((obs, prev, curr) -> onDiffOptionsChanged());
 
-        HBox bar = new HBox(6, ignoreWhitespaceCheck, contextLinesLabel, contextLinesBox);
+        HBox bar = new HBox(8, ignoreWhitespaceCheck, contextLinesLabel, contextLinesBox);
         bar.setAlignment(Pos.CENTER_RIGHT);
         return bar;
     }

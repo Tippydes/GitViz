@@ -19,6 +19,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -219,8 +220,9 @@ public final class TimelineView extends VBox {
         private final Label hashLabel = new Label();
         private final Label subjectLabel = new Label();
         private final Label authorLabel = new Label();
+        private final Label timeLabel = new Label();
         private final Label statsLabel = new Label();
-        private final HBox row = new HBox(6, rail, hashLabel, subjectLabel, authorLabel, statsLabel);
+        private final HBox row = new HBox(8, rail, hashLabel, subjectLabel, authorLabel, timeLabel, statsLabel);
         private final ContextMenu commitMenu = UiSupport.commitContextMenu(
                 this::currentCommit, onOpenDetail, onEditBookmark, onOnlyAuthor);
 
@@ -246,6 +248,7 @@ public final class TimelineView extends VBox {
             subjectLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(subjectLabel, Priority.ALWAYS);
             authorLabel.getStyleClass().add("gv-commit-author");
+            timeLabel.getStyleClass().add("gv-commit-time");
             statsLabel.getStyleClass().add("gv-commit-stats");
             row.setAlignment(Pos.CENTER_LEFT);
             row.setFillHeight(true);
@@ -277,6 +280,12 @@ public final class TimelineView extends VBox {
             }
             subjectLabel.setText(UiSupport.commitSubjectText(commit.subject(), bookmarked));
             authorLabel.setText(commit.authorName());
+            // 相对时间（§2.2.2 ④）：每次渲染都按当前时刻重算，跨过整点后切筛选或按 F5 就会更新。
+            // 时间未知的提交整段不显示，避免留一个空标签把行撑出多余间距。
+            String relative = timeDisplay.getValue().relative(commit, OffsetDateTime.now()).orElse("");
+            timeLabel.setText(relative);
+            timeLabel.setVisible(!relative.isEmpty());
+            timeLabel.setManaged(!relative.isEmpty());
             statsLabel.setText(commit.statsReady()
                     ? "+" + commit.additions() + " −" + commit.deletions()
                     : "统计中");

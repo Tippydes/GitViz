@@ -8,6 +8,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
@@ -28,11 +29,15 @@ import java.util.function.IntSupplier;
  */
 final class DiffLineCell extends ListCell<DiffLine> {
 
-    /** 行类型与 {@code .gv-diff-line} 组合出的状态类，切换行时整体换掉。 */
-    private static final List<String> ROW_STYLE_CLASSES = List.of(
-            "is-hunk", "is-add", "is-del", "is-context", "is-note");
+    /**
+     * 行类型与 {@code .gv-diff-line} 组合出的状态类，切换行时整体换掉。
+     * 由 {@link #styleClassOf} 反查生成，新增行类型时只需要改那一处 switch。
+     */
+    private static final List<String> ROW_STYLE_CLASSES = Arrays.stream(DiffLine.Kind.values())
+            .map(DiffLineCell::styleClassOf)
+            .toList();
 
-    /** CSS 中 {@code .diff-code-text} 在默认界面字号下的实际像素：行号与标记符按它等比缩放。 */
+    /** CSS 中 {@code .gv-diff-code} 在默认界面字号下的实际像素：行号与标记符按它等比缩放。 */
     private static final int BASE_FONT_SIZE = 13;
     private static final double LINE_NUMBER_WIDTH = 48;
     private static final double MARKER_WIDTH = 20;
@@ -67,7 +72,6 @@ final class DiffLineCell extends ListCell<DiffLine> {
         textLabel.setMinWidth(Region.USE_PREF_SIZE);
 
         row.setAlignment(Pos.CENTER_LEFT);
-        row.getStyleClass().add("gv-diff-row");
     }
 
     private static void configureGutter(Label label) {
@@ -90,31 +94,35 @@ final class DiffLineCell extends ListCell<DiffLine> {
         textLabel.setText(line.text());
         setTooltip(null);
 
+        getStyleClass().add(styleClassOf(line.kind()));
         switch (line.kind()) {
-            case HUNK_HEADER -> {
-                getStyleClass().add("is-hunk");
-                markerLabel.setText("");
-            }
-            case ADDITION -> {
-                getStyleClass().add("is-add");
-                markerLabel.setText("+");
-            }
-            case DELETION -> {
-                getStyleClass().add("is-del");
-                markerLabel.setText("-");
-            }
-            case CONTEXT -> {
-                getStyleClass().add("is-context");
-                markerLabel.setText(" ");
-            }
+            case HUNK_HEADER -> markerLabel.setText("");
+            case ADDITION -> markerLabel.setText("+");
+            case DELETION -> markerLabel.setText("-");
+            case CONTEXT -> markerLabel.setText(" ");
             case NOTE -> {
-                getStyleClass().add("is-note");
                 markerLabel.setText("");
                 textLabel.setText("文件末尾没有换行符（" + line.text() + "）");
                 setTooltip(tooltipFactory.apply(line.text()));
             }
         }
         setGraphic(row);
+    }
+
+    /**
+     * 行类型 → {@code .gv-diff-line} 上的状态类。
+     *
+     * <p>这是这组类名的唯一来源：{@link #ROW_STYLE_CLASSES} 由它反查生成，
+     * 新增行类型时只改这里，不会出现"清除时漏掉新状态、回收的单元格残留旧底色"。
+     */
+    static String styleClassOf(DiffLine.Kind kind) {
+        return switch (kind) {
+            case HUNK_HEADER -> "is-hunk";
+            case ADDITION -> "is-add";
+            case DELETION -> "is-del";
+            case CONTEXT -> "is-context";
+            case NOTE -> "is-note";
+        };
     }
 
     /**
