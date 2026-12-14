@@ -1,6 +1,6 @@
 # GitViz 前端视觉规格（令牌 · 样式类 · 断点）
 
-> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，描述本轮视觉改造（#61 起）的**目标态**。落地进度：令牌分层、交互状态层与 `.gv-card` / `.gv-dialog` 骨架已在 #61 落地；工作区外壳与 P1/P2/P9 的 `.gv-*` 类已在 #62 落地；P3–P6 的组件类名仍是旧名，随 #63–#66 逐页迁移。核对现状请直接看代码。
+> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，描述本轮视觉改造（#61 起）的**目标态**。落地进度：令牌分层、交互状态层与 `.gv-card` / `.gv-dialog` 骨架已在 #61 落地；工作区外壳与 P1/P2/P9 的 `.gv-*` 类已在 #62 落地；P4 的组件类名已在 #64 迁移；P3/P5（#63）与 P6/P7/P10（#65）仍用旧名，随各自 ticket 迁移。核对现状请直接看代码。
 > **基线**：`docs/design/visual-redesign/` 下的 `gitviz-m3-ui-design-spec.md` 与 `Gitviz Ui Design.svg`。
 > **分工**：架构、页面职责、交互跳转、持久化字段仍以 `docs/design/system-design.md` 为准；本文件不重复、也不修改它。
 
@@ -220,7 +220,7 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 | 控件 | 类型 | 行高模型 |
 | --- | :---: | --- |
 | `HistoryView.table` | `TableView` | **固定** `ROW_HEIGHT`（`HistoryView.java:591` 的 `setFixedCellSize`） |
-| `StatsView.authorTable` | `TableView` | **固定** `28`（`StatsView.java:524`） |
+| `StatsView.authorTable` | `TableView` | **固定** `28`（`StatsView.java:530`） |
 | `TimelineView.list` | `ListView` | 可变，由单元格内容与内边距决定 |
 | `DiffPane.diffListView` | `ListView` | 可变（开启自动换行时长行会折行） |
 | `CommitDetailView.fileListView` | `ListView` | 可变 |
@@ -309,14 +309,19 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 
 ### 6.5 P4 贡献统计
 
-| 目标类 | 现有类名 | 要点 |
+页面顺序固定为：范围条 → 4 张 KPI 卡 → 图表网格 → 作者明细表。作者明细表**整宽独占网格下方一行**，不与堆叠条并排——6 列数字半宽排不下。所有卡片挂 `.gv-card`（Level 1 骨架），P4 只补内边距。
+
+| 目标类 | 现有类名（迁移前） | 要点 |
 | --- | --- | --- |
-| `.gv-stats-view` | `.stats-view` | 顶部范围条 → KPI 卡 → 图表网格 → 作者明细表 |
-| `.gv-scope-bar` | `.stats-scope-card` / `.stats-scope-text` | **显示 P3 当前筛选条件**，不提供独立的固定三档（见 8.1） |
-| `.gv-kpi-card` | `.stats-overview-card` / `.stats-card` | 数值用强调色区分增删；副标题写口径而非形容词 |
-| `.gv-btn-group` | `.stats-granularity-bar` | 粒度切换（按日/周/月），属分段控件；**不是**统计范围切换 |
-| `.gv-chart` | `.stats-line-chart` / `.stats-bar-chart` / `.stats-stacked-*` | 折线用 `primary` + 渐变面积；堆叠条用 `addition` / `deletion`；图例必须同时有色块与文字 |
-| `.gv-author-table` | `.stats-author-table` | 数字列等宽右对齐，便于纵向比对 |
+| `.gv-stats-view` / `.gv-stats-scroll` | `.stats-view` / `.stats-scroll` | 页面骨架（VBox）与滚动容器（ScrollPane）；内边距 16，卡片统一挂 `.gv-card` |
+| `.gv-scope-bar` / `.gv-scope-badge` / `.gv-scope-text` / `.gv-scope-hint` / `.gv-scope-action` | `.stats-scope-card` / `.stats-scope-badge` / `.stats-scope-text` / `.stats-scope-hint` / `.stats-edit-filters` | **显示 P3 当前筛选条件**，不提供独立的固定三档（见 8.1）。徽章是胶囊（`9999` + `primary-container`）；"修改筛选 / 重置筛选"都只写 P3 的 `FilterState` |
+| `.gv-kpi-card` / `.gv-kpi-title` / `.gv-kpi-value` / `.gv-kpi-sub` | `.stats-overview-card` / `.stats-card` / `.stats-card-title` / `.stats-card-value` / `.stats-card-sub` | 数值用强调色区分增删；副标题写口径而非形容词 |
+| `.gv-btn-group` + 内层 `.toggle-button` | `.stats-granularity-bar` / `.stats-granularity-button` | 粒度切换（按日/周/月），属分段控件；**不是**统计范围切换 |
+| `.gv-chart`（另配 `.gv-bar-chart` / `.gv-line-chart`）、`.gv-chart-subtitle`、`.gv-bar-value`、`.gv-bar-other` | `.stats-bar-chart` / `.stats-line-chart` / `.stats-chart-subtitle` / `.stats-bar-value` / `.stats-bar-other` | 图表共用 `.gv-chart`：绘图区透明、纵向网格线去掉、横向虚线用 `outline-variant`。柱状图 `primary`、"其他"用 `neutral`；折线 `primary` 描边 + 数据点，**不叠面积渐变**（见 8.5） |
+| `.gv-legend-swatch`（`.is-add` / `.is-del`）、`.gv-legend-label` | `.stats-legend-swatch` / `.stats-legend-add` / `.stats-legend-del` / `.stats-legend-label` | 图例必须同时有色块与文字 |
+| `.gv-stacked-scroll` / `.gv-stacked-list` / `.gv-stacked-row` / `.gv-stacked-author` / `.gv-stacked-add` / `.gv-stacked-del` / `.gv-stacked-left` / `.gv-stacked-right` / `.gv-stacked-solo` / `.gv-stacked-total` | `.stats-stacked-*` | 堆叠条用 `addition` / `deletion`；行悬停用 `-gv-hover` 状态层 |
+| `.gv-author-table` / `.gv-num` | `.stats-author-table` / `.stats-table-num` | 数字列等宽右对齐，便于纵向比对；选中行 `-gv-accent-soft`（增删数字保留语义色，不翻白字） |
+| `.gv-empty-card` / `.gv-stats-footer` / `.gv-disclaimer` / `.gv-help-button` / `.gv-clickable` | `.stats-empty-card` / `.stats-footer` / `.stats-disclaimer` / `.stats-help-button` / `.stats-clickable-bar` / `.stats-stacked-clickable` | 空状态、口径说明与柱状图/堆叠条/表格行的下钻光标（`.gv-clickable` 是这三处共用的钩子） |
 
 ### 6.6 P5 提交详情与差异
 
@@ -346,7 +351,7 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 
 还有两个容易踩的点：
 
-1. **P3 与 P4 的基准不是同一个宽度**。P3 判 `HistoryView` 自身宽度（`widthProperty`），P4 判滚动视口宽度（`viewportBounds`，已扣掉内边距与滚动条）。所以同为"内容区 790px"，P3 看到 790、P4 可能看到 770 左右。阈值因此不能合并成一个常量。
+1. **P3 与 P4 的基准不是同一个宽度**。P3 判 `HistoryView` 自身宽度（`widthProperty`），P4 判滚动视口宽度（`viewportBounds`）**再扣掉页面左右内边距（16×2）**。所以同为"内容区 790px"，P3 看到 790、P4 看到 758 左右。阈值因此不能合并成一个常量。
 2. **规格原稿按窗口写"宽屏 ≥1200 / 紧凑 960–1199"，实际落成三档**（见下表）。原稿的窗口阈值换算到内容区后无法同时满足 P3 与 P4，照抄会与 `HistoryView`、`StatsView` 里的常量冲突。
 
 ### 7.1 三档行为
@@ -362,14 +367,15 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 | 阈值 | 判定位置 | 行为 |
 | --- | :---: | --- |
 | 内容区 `< 860px` | `HistoryView.SIDE_BY_SIDE_MIN_WIDTH` | P3 摘要区改到列表下方，上下排列 |
-| 视口 `< 860px` | `StatsView.CHARTS_WIDE_MIN_WIDTH` | P4 图表网格从两列改单列堆叠 |
-| 视口 `< 760px` | `StatsView.CARDS_WIDE_MIN_WIDTH` | P4 的 KPI 卡片从 4 列改 2×2 |
+| 视口扣掉页面内边距后 `< 860px` | `StatsLayout.CHARTS_WIDE_MIN_WIDTH` | P4 图表网格从两列改单列堆叠 |
+| 视口扣掉页面内边距后 `< 760px` | `StatsLayout.CARDS_WIDE_MIN_WIDTH` | P4 的 KPI 卡片从 4 列改 2×2 |
 
 ### 7.3 规则
 
 - **不出现水平滚动条**是硬要求（`system-design.md` §2.1）。任何宽度下内容必须完整可读，允许纵向滚动。
 - 断点切换只改布局方向与网格列数，**不改内容与文案**；不得在窄屏隐藏关键信息（如筛选结果计数、缓存状态）。
 - 三个阈值是常量，改之前先确认 `system-design.md` §2.1 的描述仍成立，并同步更新本节与 8.4 节。
+- P4 的两个阈值放在 `StatsLayout`（纯 Java，不依赖 JavaFX）里判定：`StatsView` 继承 `ScrollPane`（即 `Control`），静态方法挂在它上面会让断点逻辑在无图形环境里无法单测。960×640 下视口约 776，扣掉内边距得 744，正好落在 760 之下——**不要为了方便把判据改回裸视口宽度**，那样 4 列 KPI 会挤在 744 的网格里。
 - 新增页面或弹窗若也要断点行为，按 **内容区宽度**（不是窗口宽度）判断，阈值复用 860 / 760，不新增第三套数值。
 
 ## 8. 明确不做
@@ -402,6 +408,10 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 | 组件类 `.gv-toolbar` 等已存在 | 现有类名无前缀，见第 6 节迁移表 | 本文件第 6 节 |
 
 原稿中对"弹簧物理动效、形状平滑 morph"的描述同样按 5.1 处理：JavaFX CSS 不支持过渡，只能瞬时切换或用 `Timeline` 显式驱动。
+
+### 8.5 P4 折线图不叠面积渐变
+
+设计稿在折线下方画了 `primary` 渐变面积。JavaFX `LineChart` 没有面积填充：要么自绘一层 `Path` / `Area` 叠在绘图区上，并且跟着数据刷新、粒度切换、窗口缩放同步重算几何，错位风险明显高于它带来的信息量。P4 因此落地为 `primary` 描边 + 数据点（§6.5）。若将来要做，应与图表重建逻辑一起设计，不在视觉 ticket 里顺手加。
 
 ## 9. 自检清单
 
