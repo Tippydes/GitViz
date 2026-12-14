@@ -1472,6 +1472,12 @@
     -fx-min-height: 260;
 }
 
+/* 空状态卡的内容居中、留白比普通卡大一圈：选择器要与 `.gv-stats-view .gv-card` 同权重才盖得住，
+   写在它之后即生效（§4.2 的 24 档；原来的 48 不在六档里） */
+.gv-stats-view .gv-empty-card {
+    -fx-padding: 24;
+}
+
 .gv-stats-footer {
     -fx-padding: 0 4;
 }
@@ -1586,10 +1592,10 @@
     -fx-background-color: transparent;
 }
 
-/* 单元格文字保持 modena 默认的左对齐（string 列），只有数字列改右对齐 */
+/* 单元格文字保持 modena 默认色与左对齐（string 列）：这里不能再写 `-fx-text-fill`，
+   它会以 (0,2,0) 压掉 `.additions` / `.deletions` 的 (0,1,0)，作者表的增删数字就丢了语义色 */
 .gv-author-table .table-cell {
     -fx-font-size: 0.857em;
-    -fx-text-fill: -gv-text;
 }
 
 .gv-num {
@@ -1597,23 +1603,19 @@
     -fx-alignment: center-right;
 }
 
-.gv-clickable,
-.gv-author-table .table-row-cell:filled:hover {
+/* 悬停为 8% 状态层；写在选中之前，同一行既选中又悬停时选中底色优先 */
+.gv-clickable {
     -fx-cursor: hand;
 }
 
-/* 悬停写在选中之前：同一行既选中又悬停时，选中底色优先 */
 .gv-author-table .table-row-cell:filled:hover {
+    -fx-cursor: hand;
     -fx-background-color: -gv-hover;
 }
 
 /* 选中行用 -gv-accent-soft 浅底：增删数字保留自己的语义色，不必翻成 on-accent 白字 */
 .gv-author-table .table-row-cell:filled:selected {
     -fx-background-color: -gv-accent-soft;
-}
-
-.gv-author-table .table-row-cell:filled:selected .table-cell {
-    -fx-text-fill: -gv-text;
 }
 
 /* ---------- P8 设置对话框（#18） ---------- */

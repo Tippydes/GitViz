@@ -976,7 +976,6 @@ public final class StatsView extends ScrollPane {
         resetLink.setOnAction(event -> onResetFilters.run());
 
         emptyStateBox.setAlignment(Pos.CENTER);
-        emptyStateBox.setPadding(new Insets(48, 24, 48, 24));
         emptyStateBox.getStyleClass().addAll("gv-card", "gv-empty-card");
         emptyStateBox.getChildren().addAll(emptyTitle, emptyHint, resetLink);
     }
@@ -1065,14 +1064,7 @@ public final class StatsView extends ScrollPane {
      */
     private void applyChartsGrid(boolean singleColumn) {
         chartsGrid.getChildren().clear();
-        chartsGrid.getColumnConstraints().clear();
-        int columns = singleColumn ? 1 : 2;
-        for (int i = 0; i < columns; i++) {
-            ColumnConstraints cc = new ColumnConstraints();
-            cc.setPercentWidth(100.0 / columns);
-            cc.setHgrow(Priority.ALWAYS);
-            chartsGrid.getColumnConstraints().add(cc);
-        }
+        setColumnConstraints(chartsGrid, singleColumn ? 1 : 2);
         chartsGrid.add(barCard, 0, 0);
         chartsGrid.add(lineCard, singleColumn ? 0 : 1, singleColumn ? 1 : 0);
         chartsGrid.add(stackedCard, 0, singleColumn ? 2 : 1);
@@ -1081,15 +1073,20 @@ public final class StatsView extends ScrollPane {
 
     private static void applyGrid(GridPane grid, int columns, List<? extends Node> nodes) {
         grid.getChildren().clear();
+        setColumnConstraints(grid, columns);
+        for (int i = 0; i < nodes.size(); i++) {
+            grid.add(nodes.get(i), i % columns, i / columns);
+        }
+    }
+
+    /** 两处网格共用同一套列宽规则：等分 + 允许拉伸。 */
+    private static void setColumnConstraints(GridPane grid, int columns) {
         grid.getColumnConstraints().clear();
         for (int i = 0; i < columns; i++) {
             ColumnConstraints cc = new ColumnConstraints();
             cc.setPercentWidth(100.0 / columns);
             cc.setHgrow(Priority.ALWAYS);
             grid.getColumnConstraints().add(cc);
-        }
-        for (int i = 0; i < nodes.size(); i++) {
-            grid.add(nodes.get(i), i % columns, i / columns);
         }
     }
 

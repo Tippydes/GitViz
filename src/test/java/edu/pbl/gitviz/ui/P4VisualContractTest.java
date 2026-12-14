@@ -192,6 +192,21 @@ class P4VisualContractTest {
                 "选中行不再把增删数字翻成 on-accent 白字");
     }
 
+    /**
+     * 作者表的数字列同时挂着 {@code .additions} / {@code .deletions}（各 (0,1,0)）。
+     * 一旦在 {@code .gv-author-table .table-cell}（(0,2,0)）或选中行的后代选择器上写
+     * {@code -fx-text-fill}，特异性就会把增删语义色整列压成正文色——这正是"看起来生效、
+     * 实际丢语义"的一类毛病，用规则本体而不是截图来钉。
+     */
+    @Test
+    void authorTableCellRulesDoNotSwallowTheSemanticColours() {
+        String cell = body(".gv-author-table .table-cell");
+        assertFalse(cell.contains("-fx-text-fill"),
+                "通用单元格规则不能写 -fx-text-fill，否则压掉 .additions / .deletions 的语义色");
+        assertFalse(rules.containsKey(".gv-author-table .table-row-cell:filled:selected .table-cell"),
+                "选中行不需要再刷文字色：底色是 -gv-accent-soft 浅底，文字沿用默认色，增删保留语义色");
+    }
+
     /** 圆角只能落在 §4.3 的六档与胶囊上。 */
     @Test
     void p4RadiiStayOnTheSixStepScale() {
