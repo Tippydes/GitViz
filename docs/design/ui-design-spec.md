@@ -150,6 +150,8 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 
 4、8、12、16、20、24 六档。间距不用 `em` 是有意的——间距不需要随字号缩放，用 `em` 会让大字号下的卡片内边距跟着膨胀，把内容挤出可视区。
 
+**六档之外只允许一种例外：胶囊徽章的 `1`–`2px` 纵向内缩。** `.gv-readonly-badge`、`.gv-badge-invalid` 这类徽章的高度基本由文字行高决定，上下再各加 `4px` 会把整条工具栏或列表行撑高，与它们"贴在行内、不改变行高"的定位冲突。新写的规则不得再引入其他散值。
+
 ### 4.3 圆角：六档 + 胶囊
 
 | 档位 | 值 | 用途 |
@@ -162,7 +164,21 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | xl | `24` | 模态对话框（P2、P7、P8、P9、P10） |
 | 胶囊 | `9999` | 导航激活项、`HEAD` 状态条、筛选标签 |
 
-现有样式表中另有 `2`、`3`、`5`、`6`、`10` 五种散值，都落在 P3–P6 的控件上，属历史遗留；`15` 已随弹窗图标收敛为胶囊。其中 **`6` 出现 16 次**，是 `8` 之外最高频的值（`.timeline-dot`、`.diff-lines-list`、`.diff-status-box` 等控件用它），收敛时最需要留意。实施时逐项向最近档位靠：`2` / `3` → `4`；`5` → `4` 或 `8`；`6` → `8`；`10` → `12`（大控件）或 `8`（小控件）。**不得新增六档与胶囊之外的取值。**
+现有样式表中另有 `2`、`3`、`5`、`6`、`10` 五种散值，属历史遗留；`15` 已随弹窗图标收敛为胶囊，`.dialog-warning` 已在 #62 由 `6` 收敛到 `8`。剩余位置按所属页面列在下面，**不在同一处改动里跨页收敛**——视觉改造按页面推进，混在一起会让截图比对失去基准：
+
+| 散值 | 剩余位置 | 归属 |
+| :---: | --- | --- |
+| `5` | `.view-switch .view-toggle` | P3，#63 |
+| `6` | `.timeline-dot` | P3，#63 |
+| `6` | `.merge-diff-notice`、`.diff-status-box`、`.diff-lines-list`、`.diff-encoding-notice` | P5，#63 |
+| `2` / `3` / `10` | `.stats-legend-swatch`、`.stats-stacked-*`、`.stats-bar-chart` | P4，#64 |
+| `10` | `.binary-badge` | P5，#63 |
+| `10` | `.bookmark-tag`、`.bookmark-dangling-badge` | P6，#66 |
+| `6` | `.bookmark-suggestions` | P7，#66 |
+| `3` | `.invalid-field` | P8，待 P8 视觉迁移 |
+| `6` | `.preset-summary-box` | P10，#66 |
+
+其中 **`6` 仍出现在 7 处规则、14 条声明里**，是 `8` 之外最高频的值，收敛时最需要留意。实施时逐项向最近档位靠：`2` / `3` → `4`；`5` → `4` 或 `8`；`6` → `8`；`10` → `12`（大控件）或 `8`（小控件）。**不得新增六档与胶囊之外的取值。**
 
 ### 4.4 海拔：深色主题不用阴影
 
@@ -256,13 +272,16 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 | --- | --- | --- |
 | `.gv-toolbar` | `.workspace-toolbar` | 含首页、仓库下拉、`HEAD` 胶囊、只读徽章、刷新、设置；统一 `54px` 高、底边一条分隔线 |
 | `.gv-readonly-badge` | 新增 | 工具栏常驻"只读"徽章，悬停说明"不会执行任何写操作" |
-| `.gv-head-pill` / `.is-detached` | `.head-label` | 正常态用 `addition-container` + 绿点；分离头指针切 `.is-detached` 用 `warning-container`，并配初学者可读的悬浮说明 |
+| `.gv-head-pill` / `.is-detached` | `.head-label` | 正常态用 `addition-container` + 绿点；分离头指针切 `.is-detached` 用 `warning-container`，并配初学者可读的悬浮说明。胶囊限宽 `320px`、超长分支名按 `ELLIPSIS` 截断，因此**两种状态都要挂悬浮提示**：正常态提示即胶囊全文，分离态提示为初学者解释（已含分支名与短哈希），否则截断后无法看全名 |
 | `.gv-nav-rail` | `.workspace-nav` | **宽 170px**（不是设计稿的 200px）。底色由 `-gv-surface` 改为 `surface-container-low`，与画布拉开层次 |
 | `.gv-nav-item` | `.workspace-nav .toggle-button` | 选中态：容器色填充 + 左侧 4px `primary` 指示条 + 快捷键提示右对齐（`Ctrl+1/2/3`） |
-| `.gv-status-bar` | `.status-bar` | 左：提交总数与筛选后条数；中：缓存状态点（绿=命中、蓝=全量构建、琥珀=重建）；右：快捷键提示 |
+| `.gv-status-bar` | `.status-bar` | 左：提交总数与筛选后条数；中：缓存状态点；右：快捷键提示。三段之间用两端**等权**的弹性空隙分隔，圆点才落在中部而不是紧贴计数；空间不足时两个空隙先各自压到 0，截断顺序与单空隙时一致 |
+| `.gv-cache-dot` / `.is-hit` `.is-build` `.is-rebuild` | 新增 | 缓存语义色圆点：`.is-hit` 绿=缓存命中；`.is-build` 蓝=全量构建**或增量更新**（两者都实际读了 Git）；`.is-rebuild` 琥珀=缓存损坏后重建**或写盘失败**（写失败该用警告色）。无缓存语义（空仓库、缓存关闭、只读跳过）时不画圆点、只留文字——颜色不是唯一信息来源 |
 | `.gv-view-switch` | `.view-switch` | 列表 / 时间线切换，属 P3 视图内控件，不影响导航 |
 
 工具栏与状态栏**不设断点**。两者横跨整窗，而最小窗口是 `960px`，按内容区算的 `860 / 760` 阈值在这两个控件上永远触发不到；写了也只是永不执行的死分支。布局改由三个可伸缩点承担：仓库下拉 `120–260px` 之间压缩、`HEAD` 胶囊超长时文字截断、空白区吸收剩余宽度，因此 `960×640` 下不出现文字截断或控件重叠，也满足 7.3 的"不新增第三套阈值"。
+
+issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，而是由上面这套弹性布局替代。`1200` 在 `960–1200` 之间确实会触发，但一旦下拉可压、胶囊可截断、空白可吸收，再折叠文字只会在中间档凭空少一处信息，还多出一套与 `860 / 760` 并列的口径；7.3 明确不允许新增第三套阈值，因此这里只保留弹性伸缩一种机制。
 
 ### 6.3 P1 欢迎页 / P2 加载 / P9 消息
 
@@ -271,9 +290,9 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 | `.gv-welcome-view` | `.welcome-view` | 居中，内容区最大宽度约 760px |
 | `.gv-welcome-title` | `.welcome-title` | 品牌标题，配一句"全程只读"的定位说明 |
 | `.gv-drop-zone` / `.is-active` | `.drop-zone` / `.drop-zone-active` | 无填充 + `2px` 虚线描边（`-gv-neutral`），拖入时切 `.is-active` 用 `primary-container` 填充与 `primary` 描边高亮 |
-| `.gv-recent-list` / `.gv-recent-item` | `.recent-list` / `.recent-row` | 每条含名称、路径、根哈希胶囊、最近打开时间。容器仍是 `.recent-panel`（Level 1 卡片），`.gv-recent-item` 挂在列表单元格里的行容器上（原 `.recent-row`） |
+| `.gv-recent-list` / `.gv-recent-item` | `.recent-list` / `.recent-row` | 每条含名称、路径、根哈希胶囊、最近打开时间。容器仍是 `.recent-panel`（Level 1 卡片），`.gv-recent-item` 挂在列表单元格里的行容器上（原 `.recent-row`）。**路径失效的那一行不显示最近打开时间与提交数**：右侧改挂徽章与"重新定位…"，徽章文案加长后若再并排时间与计数，名称会被挤到只剩几个字 |
 | `.gv-badge-invalid` | `.recent-warning` | 路径失效时显示琥珀徽章"路径失效 · 可重定位"，不得静默隐藏该条；路径文字保持原样，不再往括号里追加"位置已失效" |
-| `.gv-dialog` | `.loading-dialog` / `.message-dialog` / `.bookmark-dialog` / `.preset-dialog` | 四个弹窗各自有外壳类，需补一个共同基类 `.gv-dialog` 统一内边距、底色与描边。`Dialog` 是带装饰的原生窗口，圆角 `24` 会让四角露出场景底色，因此挂到 `DialogPane` 上时圆角归零（`.dialog-pane.gv-dialog`），层级靠 `surface-container-high` + 描边 + 浅色阴影表达；`scrim` 只对自绘遮罩的容器有意义，本仓库四个弹窗都用 `Dialog`，不铺遮罩 |
+| `.gv-dialog` | `.loading-dialog` / `.message-dialog` / `.bookmark-dialog` / `.preset-dialog` | 四个弹窗各自有外壳类，需补一个共同基类 `.gv-dialog` 统一内边距、底色与描边。`Dialog` 是带装饰的原生窗口，圆角 `24` 会让四角露出场景底色，因此挂到 `DialogPane` 上时圆角归零（`.dialog-pane.gv-dialog`）——**背景与描边两处必须一起归零**，只归零背景会让 `1px` 描边仍按 `24` 画，四角露出一道内弯弧线。层级靠 `surface-container-high` + 描边 + 浅色阴影表达；`scrim` 只对自绘遮罩的容器有意义，本仓库四个弹窗都用 `Dialog`，不铺遮罩 |
 | `.gv-step-list` / `.gv-step-active` | `.loading-step-*` / `.step-active` | 加载步骤清单：`.gv-step-list` 容器、`.gv-step` 每行、`.gv-step-marker` + `.gv-step-done` / `.gv-step-active` / `.gv-step-pending` 标记、`.gv-step-text`（`.is-active` 时为当前步加粗） |
 | `.gv-technical-details` | `.technical-details` | 面向初学者的默认折叠区，git 原始输出只放这里 |
 
@@ -391,7 +410,7 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 - [ ] `gitviz.css` 的 `.root` 块内 `-gv-*` 定义恰好 26 条，与第 2 节同名同集合（第 2 节按语义分组排列，不要求与 `.root` 的物理顺序一致），无新增无遗漏。
 - [ ] 除 `.root` / `.root.dark` 两个根块外，样式表里没有 HEX 字面量，也没有 `white` / `black` 这类命名色，也没有 `rgba(`。唯一例外是 4.4 节的两组 `dropshadow` 阴影色，只许原样用在对应层级的规则里；`transparent` 不算色值。原先的三处遗留已在 #61 收敛。
 - [ ] `grep -c "font-size: *[0-9]*px" src/main/resources/edu/pbl/gitviz/ui/gitviz.css` 结果为 1（仅 `.root`）。
-- [ ] 组件圆角只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中。`2 / 3 / 5 / 6 / 10 / 15` 按 4.3 节逐项收敛：P1、工作区外壳与弹窗已收敛完毕，P3–P6 随 #63–#66 各自迁移时一并处理。焦点环规则沿用了 modena 的多层 `-fx-background-radius`（含 `1` / `2`），属几何构造，不参与收敛。
+- [ ] 组件圆角只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中。`2 / 3 / 5 / 6 / 10 / 15` 按 4.3 节逐项收敛：P1、工作区外壳已收敛完毕，`15` 与 `.dialog-warning` 已在本轮及 #62 收敛；P3–P6 的页内散值与 P7/P8/P10 弹窗内的四处按 4.3 节的表随所属页面处理，不在同一 PR 里跨页改。焦点环规则沿用了 modena 的多层 `-fx-background-radius`（含 `1` / `2`），属几何构造，不参与收敛。
 - [ ] 5.2 表里那 7 个列表控件的重用回调里没有阴影、动画或配色计算；两个固定行高的列表没有在样式表里被写 `-fx-pref-height`。
 - [ ] 窗口缩到 `960 × 640` 时，P1 欢迎页与工作区外壳（工具栏 / 导航 / 状态栏）无水平溢出、无控件重叠，P3、P4、P5、P6 无水平滚动条、无文字截断；P3 摘要已下沉、P4 图表已单列（视口不足 760 时 KPI 转 2×2）。
 - [ ] 浅色与深色两套下，`addition` / `deletion` / `warning` 仍分别是绿 / 红 / 琥珀。

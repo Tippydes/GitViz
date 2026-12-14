@@ -72,30 +72,24 @@ public final class WorkspaceView extends BorderPane {
     private static final String DETAIL_SHORTCUTS = "Alt+↑ / Alt+↓ 上一条 / 下一条 · Esc 返回列表";
     private static final String BOOKMARKS_STORAGE_HINT = "书签与笔记保存在本地 bookmarks.json，修改后立即保存";
 
-    /**
-     * 导航项的内容区宽度：左右内边距 12 + 12 与预留的 2px 焦点环边框（左右各 2），合计 28px。
-     * 图形区要比按钮窄这么多，标题与快捷键提示才能分别贴住左右两端。数值与 {@code .gv-nav-item} 的 CSS 一致。
-     */
-    private static final double NAV_ITEM_CHROME_WIDTH = 28;
-
     /** 下拉框最后一项：回到选择目录的流程（T21）。 */
     private static final RepoChoice OPEN_OTHER = new RepoChoice("打开其他…", null);
 
     /** HEAD 胶囊：圆点 + 文字，正常态绿、分离头指针切 .is-detached 转琥珀（spec 6.2）。 */
     private final Label headDot = new Label();
     private final Label headLabel = new Label();
-    private final HBox headPill = new HBox(6, headDot, headLabel);
+    private final HBox headPill = new HBox(8, headDot, headLabel);
     private final Tooltip headTooltip = new Tooltip();
     private final Label statusSummaryLabel = new Label();
     /** 缓存状态：语义色圆点 + 服务层给的说明文字，P3 状态栏中部（spec 6.2）。 */
     private final Label cacheDot = new Label();
     private final Label cacheLabel = new Label();
-    private final HBox cacheStatusBox = new HBox(6, cacheDot, cacheLabel);
+    private final HBox cacheStatusBox = new HBox(8, cacheDot, cacheLabel);
     private final Label warningLabel = new Label();
     private final Label persistenceLabel = new Label();
     private final Hyperlink openDataDirectoryLink = new Hyperlink("打开数据目录");
     private final Button dismissNoticeButton = new Button("×");
-    private final HBox persistenceStatusBox = new HBox(6, persistenceLabel, openDataDirectoryLink, dismissNoticeButton);
+    private final HBox persistenceStatusBox = new HBox(8, persistenceLabel, openDataDirectoryLink, dismissNoticeButton);
     private final Label shortcutsLabel = new Label();
     /** 临时提示显示几秒后恢复 §2.2.2 ⑦ 的统计，避免永久覆盖。 */
     private final PauseTransition statusHintTimer = new PauseTransition(Duration.seconds(4));
@@ -289,6 +283,10 @@ public final class WorkspaceView extends BorderPane {
     /**
      * HEAD 胶囊的文案与状态。分离头指针不仅要改文字，还要切 {@code .is-detached}
      * 把底色从新增绿换成警告琥珀，并保留面向初学者的悬浮解释（spec 6.2）。
+     *
+     * <p>两种状态都挂 tooltip：胶囊限宽 320 且截断，长分支名（约 30 字以上）在 960 宽下会被省略，
+     * 没有 tooltip 就再也看不到全名，与 AC 第 3 条"无文字截断"冲突。分离头指针优先给解释，
+     * 解释里已经带上了分支名与短哈希。
      */
     private void showHead(HeadInfo head) {
         headLabel.setText(headPillText(head));
@@ -297,7 +295,7 @@ public final class WorkspaceView extends BorderPane {
             headPill.getStyleClass().add("is-detached");
             setHeadTooltip(DETACHED_HEAD_HELP);
         } else {
-            setHeadTooltip(null);
+            setHeadTooltip(headPillText(head));
         }
     }
 
@@ -1001,17 +999,19 @@ public final class WorkspaceView extends BorderPane {
         Pane gap = new Pane();
         HBox.setHgrow(gap, Priority.ALWAYS);
 
-        HBox content = new HBox(6, indicator, label, gap, hint);
+        HBox content = new HBox(8, indicator, label, gap, hint);
         content.setAlignment(Pos.CENTER_LEFT);
+        // 图形区宽度 = 按钮宽度 − 左右内边距与描边：Region.getInsets() 已含 .gv-nav-item 的
+        // padding 12×2 与 border-width 2×2。从布局结果推导而不是手抄 28，改 CSS 时不会静默错位。
         // 首次布局前按钮宽度还是 0，取 max(0, …) 免得算出负的首选宽度
-        content.prefWidthProperty().bind(
-                Bindings.max(0, item.widthProperty().subtract(NAV_ITEM_CHROME_WIDTH)));
+        content.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                () -> Math.max(0, item.getWidth()
+                        - item.getInsets().getLeft() - item.getInsets().getRight()),
+                item.widthProperty()));
         item.setGraphic(content);
     }
 
     private HBox createStatusBar() {
-        Pane spacer = new Pane();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
         warningLabel.getStyleClass().add("status-warning");
         openDataDirectoryLink.getStyleClass().add("status-link");
         dismissNoticeButton.getStyleClass().add("status-dismiss");
@@ -1032,8 +1032,15 @@ public final class WorkspaceView extends BorderPane {
         shortcutsLabel.setMinWidth(0);
         shortcutsLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
 
-        HBox statusBar = new HBox(12, statusSummaryLabel, cacheStatusBox, warningLabel,
-                persistenceStatusBox, spacer, shortcutsLabel);
+        // 左中右三段（spec 6.2）：两端各一个弹性空隙，缓存圆点才会落在中部而不是紧贴计数。
+        // 两个空隙权重相同，空间不足时先各自压到 0，因此 960 宽下的截断顺序与原来一致
+        Pane leftGap = new Pane();
+        HBox.setHgrow(leftGap, Priority.ALWAYS);
+        Pane rightGap = new Pane();
+        HBox.setHgrow(rightGap, Priority.ALWAYS);
+
+        HBox statusBar = new HBox(12, statusSummaryLabel, leftGap, cacheStatusBox, warningLabel,
+                persistenceStatusBox, rightGap, shortcutsLabel);
         statusBar.setAlignment(Pos.CENTER_LEFT);
         statusBar.getStyleClass().add("gv-status-bar");
         return statusBar;

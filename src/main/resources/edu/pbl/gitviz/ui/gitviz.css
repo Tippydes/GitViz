@@ -271,7 +271,7 @@
 /* 内容居中且限宽 760：宽窗口下不被拉成横跨整屏的稀疏两栏（spec 6.3） */
 .gv-welcome-view {
     -fx-background-color: -gv-surface;
-    -fx-padding: 32;
+    -fx-padding: 24;
 }
 
 .gv-welcome-title {
@@ -429,7 +429,7 @@
 /* HEAD 胶囊：正常态新增绿底 + 绿点；分离头指针切 .is-detached 转警告琥珀（spec 6.2）。
    文字用 on-surface，浅深两套主题下都远高于 4.5:1，不跟随容器色翻转 */
 .gv-head-pill {
-    -fx-padding: 4 10;
+    -fx-padding: 4 8;
     -fx-background-color: -gv-add-bg;
     -fx-background-radius: 9999;
     -fx-border-color: -gv-add-border;
@@ -1661,8 +1661,8 @@
     -fx-text-fill: -gv-warning;
     -fx-background-color: -gv-warning-bg;
     -fx-border-color: -gv-warning-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
     -fx-padding: 8 10;
 }
 
@@ -1871,9 +1871,11 @@
 
 /* JavaFX 的 Dialog 是带装饰的原生窗口，DialogPane 的背景铺满整个窗口：
    圆角 24 会让四角露出场景底色（深色下是一块白三角）。因此挂到 DialogPane 上时圆角归零，
-   层级改由底色 + 描边 + 浅色阴影表达；24 圆角留给自绘遮罩的容器（spec 5、6.3） */
+   层级改由底色 + 描边 + 浅色阴影表达；24 圆角留给自绘遮罩的容器（spec 5、6.3）。
+   背景与描边两处必须一起归零：只归零背景会让 1px 描边仍按 24 圆角画，四角露出一道内弯弧线 */
 .dialog-pane.gv-dialog {
     -fx-background-radius: 0;
+    -fx-border-radius: 0;
 }
 
 /* 海拔：浅色卡片极轻阴影、模态较重阴影（唯一允许的 rgba 例外，见 §4.4） */
