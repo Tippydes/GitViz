@@ -1,6 +1,6 @@
 # GitViz 前端视觉规格（令牌 · 样式类 · 断点）
 
-> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，描述本轮视觉改造（#61 起）的**目标态**。落地进度：令牌分层、交互状态层与 `.gv-card` / `.gv-dialog` 骨架已在 #61 落地；工作区外壳与 P1/P2/P9 的 `.gv-*` 类已在 #62 落地；P4 的组件类名已在 #64 迁移；P3/P5（#63）与 P6/P7/P10（#65）仍用旧名，随各自 ticket 迁移。核对现状请直接看代码。
+> **状态**：本文件是 GitViz 视觉、配色与 CSS 的唯一规格源，描述本轮视觉改造（#61 起）的**目标态**。落地进度：令牌分层、交互状态层与 `.gv-card` / `.gv-dialog` 骨架已在 #61 落地；工作区外壳与 P1/P2/P9 的 `.gv-*` 类已在 #62 落地；P3/P5 的组件类（筛选栏、时间线、摘要卡、详情头、文件变更、差异行）已在 #63 落地；P4 的组件类已在 #64 迁移；P6/P7/P10（#65）与 P8 仍是旧类名，随各自 ticket 迁移。核对现状请直接看代码。
 > **基线**：`docs/design/visual-redesign/` 下的 `gitviz-m3-ui-design-spec.md` 与 `Gitviz Ui Design.svg`。
 > **分工**：架构、页面职责、交互跳转、持久化字段仍以 `docs/design/system-design.md` 为准；本文件不重复、也不修改它。
 
@@ -150,6 +150,8 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 
 4、8、12、16、20、24 六档。间距不用 `em` 是有意的——间距不需要随字号缩放，用 `em` 会让大字号下的卡片内边距跟着膨胀，把内容挤出可视区。
 
+同一套 `-fx-padding` 里还混着两类不是"间距"的量，不受六档约束：**线宽**（如 `.gv-history-split > .split-pane-divider` 的 `0 2`、分隔条与焦点环的 1～2px）和**行高控制值**（如差异行的 `1 8` 上下 1px，贴着排才读得出块边界）。它们改大会直接改变控件厚薄或每行高度，不是"留白多一点少一点"，因此按实际绘制需要取值，审查时不要按六档判违规。
+
 ### 4.3 圆角：六档 + 胶囊
 
 | 档位 | 值 | 用途 |
@@ -162,20 +164,17 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | xl | `24` | 模态对话框（P2、P7、P8、P9、P10） |
 | 胶囊 | `9999` | 导航激活项、`HEAD` 状态条、筛选标签 |
 
-现有样式表中另有 `3`、`5`、`6`、`10` 四种散值，属历史遗留；`2` 与 P4 的 `3` 已随 #64 收敛为 `4`，`15` 已随弹窗图标收敛为胶囊，`.dialog-warning` 已在 #62 由 `6` 收敛到 `8`。剩余位置按所属页面列在下面，**不在同一处改动里跨页收敛**——视觉改造按页面推进，混在一起会让截图比对失去基准：
+现有样式表中另有 `3`、`5`、`6`、`10` 四种散值，属历史遗留；`15` 已随弹窗图标收敛为胶囊，`.dialog-warning` 已在 #62 由 `6` 收敛到 `8`，P3/P5 的 `.view-switch` `5`、`.timeline-dot` `6`、`.merge-diff-notice` / `.diff-status-box` / `.diff-lines-list` / `.diff-encoding-notice` `6`、`.binary-badge` `10` 已在 #63 一并收敛（`.timeline-dot` 圆点改为 `9999`），P4 的 `2` / `3` / `5px` 也已在 #64 收敛为 `4`。剩余位置按所属页面列在下面，**不在同一处改动里跨页收敛**——视觉改造按页面推进，混在一起会让截图比对失去基准：
 
 | 散值 | 剩余位置 | 归属 |
 | :---: | --- | --- |
-| `5` | `.view-switch .view-toggle` | P3，#63 |
-| `6` | `.timeline-dot` | P3，#63 |
-| `6` | `.merge-diff-notice`、`.diff-status-box`、`.diff-lines-list`、`.diff-encoding-notice` | P5，#63 |
-| `10` | `.binary-badge` | P5，#63 |
 | `10` | `.bookmark-tag`、`.bookmark-dangling-badge` | P6，#66 |
 | `6` | `.bookmark-suggestions` | P7，#66 |
 | `3` | `.invalid-field` | P8，待 P8 视觉迁移 |
 | `6` | `.preset-summary-box` | P10，#66 |
+| `5` | `.status-dismiss` 的 `padding: 0 5`（#62 遗留） | P2，#67 走查 |
 
-其中 **`6` 仍出现在 7 处规则、14 条声明里**，是 `8` 之外最高频的值，收敛时最需要留意。实施时逐项向最近档位靠：`2` / `3` → `4`；`5` → `4` 或 `8`；`6` → `8`；`10` → `12`（大控件）或 `8`（小控件）。**不得新增六档与胶囊之外的取值。**
+其中 **`6` 仍出现在 2 处规则、4 条声明里**（`.bookmark-suggestions`、`.preset-summary-box` 各自的背景与描边），是 `8` 之外最高频的值，收敛时最需要留意。实施时逐项向最近档位靠：`2` / `3` → `4`；`5` → `4` 或 `8`；`6` → `8`；`10` → `12`（大控件）或 `8`（小控件）。**不得新增六档与胶囊之外的取值。**
 
 ### 4.4 海拔：深色主题不用阴影
 
@@ -259,9 +258,9 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 
 ### 6.1 类名规则
 
-组件使用 **`.gv-*`** 前缀的语义类名。下表"现有类名"列是迁移前的实际类名，供实施时定位；**迁移时先加新类、再删旧类，一次只动一个页面**，避免整表重命名导致截图比对失效。标"新增"的表示当前无对应类。
+组件使用 **`.gv-*`** 前缀的语义类名。下表"现有类名"列是迁移前的实际类名，供实施时定位；**迁移时先加新类、再删旧类，一次只动一个页面**，避免整表重命名导致截图比对失效。一个 ticket 覆盖多个页面时按 ticket 一起迁（#63 一次迁完 P3 与 P5），代价只是截图比对失去基准，换取的是同一 ticket 内不留半套旧类名。标"新增"的表示当前无对应类。
 
-状态变体用 `.is-*`：`.is-detached`（分离头指针）、`.is-active`（拖放悬停）、`.is-invalidated`（失效书签、路径已失效的最近仓库行）、`.is-add` / `.is-del` / `.is-hunk` / `.is-context`（差异行）。
+状态变体用 `.is-*`：`.is-detached`（分离头指针）、`.is-active`（拖放悬停）、`.is-invalidated`（失效书签、路径已失效的最近仓库行）、`.is-add` / `.is-del` / `.is-hunk` / `.is-context` / `.is-note`（差异行）、`.is-add` / `.is-modify` / `.is-del` / `.is-info`（文件状态徽章）、`.is-merge`（时间线空心节点）。
 
 ### 6.2 工作区外壳
 
@@ -299,11 +298,11 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 
 | 目标类 | 现有类名 | 要点 |
 | --- | --- | --- |
-| `.gv-filter-bar` | `.filter-bar` | 搜索框、作者/时间/方案下拉、保存方案、重置、右侧匹配计数 |
-| `.gv-commit-list` | `.commit-table` | 虚拟化 `TableView`，遵循 5.2 红线 |
-| `.gv-timeline-view` | `.timeline-view` / `.timeline-list` | 按日期分组：`.timeline-line` 竖线、`.timeline-dot` 圆点、`.timeline-spacer` 占位 |
-| `.gv-commit-cell` | `.timeline-subject` / `.timeline-hash` / `.timeline-author` / `.timeline-stats` | 主行标题，副行分支与标签胶囊、等宽短哈希、作者与相对时间，右侧 `+N/-M` 与书签星标 |
-| `.gv-summary-card` | `.commit-summary-view` / `.summary-body-box` | 完整哈希可复制、作者/时间/父提交、变更概览条（`primary-container` 浅底）、文件列表、底部主次按钮 |
+| `.gv-filter-bar` | `.filter-bar` | 搜索框、作者/时间/方案下拉、保存方案、重置。**匹配计数不在这里**——它属于"筛选结果"，跟着列表标题走（见下一行，`system-design.md` §2.2.2 ⑤） |
+| `.gv-commit-list` | `.commit-table` | 虚拟化 `TableView`，遵循 5.2 红线；标题行 `.gv-list-head` 里的匹配计数用 `.gv-count`，选中行底色为 `primary-container`（`-gv-accent-soft`）而非 `primary` 实底（实底下增删数字与 `muted` 都要翻成白字才可读） |
+| `.gv-timeline-view` | `.timeline-view` / `.timeline-list` | 按日期分组：`.gv-timeline-line` 竖线、`.gv-timeline-dot` 圆点（合并提交加 `.is-merge`，空心；圆角 `9999` 恒为正圆）、`.gv-timeline-spacer` 占位；内层 `ListView` 挂 `.gv-timeline-list` |
+| `.gv-commit-cell` | `.timeline-subject` / `.timeline-hash` / `.timeline-author` / `.timeline-stats` | 主行标题 `.gv-commit-cell`（空说明加 `.muted`），副位 `.gv-commit-hash` 等宽短哈希、`.gv-commit-author` 作者、`.gv-commit-time` 相对时间（"3 分钟前"，由 `TimeDisplay.relative` 按当前时刻重算，提交时间未知时整段不显示）、`.gv-commit-stats` 右侧 `+N/-M` 与书签星标。分支/标签胶囊需要 `git for-each-ref`，不在只读白名单内，本页不含 |
+| `.gv-summary-card` | `.commit-summary-view` / `.summary-body-box` | 完整哈希可复制、作者/时间/父提交、变更概览条 `.gv-summary-overview`（`primary-container` 浅底，文字用 `-gv-info`）、文件列表、底部主次按钮 |
 | `.gv-chip` | `.git-pill` | 分支 / 标签胶囊，圆角 `9999`，`label` 级字号 |
 
 ### 6.5 P4 贡献统计
@@ -327,9 +326,9 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 | 目标类 | 现有类名 | 要点 |
 | --- | --- | --- |
 | `.gv-commit-detail` | `.commit-detail-view` | 面包屑返回 + 标题 + 折叠的技术详情 + 紧凑元信息条 |
-| `.gv-file-cell` | `.changed-files-list` + `.change-type-*` | 状态徽章目标态：`A` 用 `addition` 族、`M` 用 `warning` 族、`D` 用 `deletion` 族，`R`（重命名）/`C`（复制）/`T`（类型变更）用 `info` 族。现状 `M` 与 `R`/`C`/`T` 同用 `info` 族，实施时要单独把 `.change-type-m` 切到 `warning`，并**同时**更新文件状态图例（`.file-legend`）的说明文字，不得出现"列表说修改、图例说新增"的矛盾。路径等宽、超长中间省略，右侧增删行数 |
-| `.gv-diff-line` + `.is-add` / `.is-del` / `.is-hunk` / `.is-context` | `.diff-line-add` / `.diff-line-del` / `.diff-line-hunk` / `.diff-line-context` | 行底色严格用 `-gv-add-bg` / `-gv-del-bg` / `-gv-info-bg`；禁止自造色值 |
-| `.gv-diff-gutter` | `.diff-gutter` | 旧/新双列行号右对齐，用 `-gv-gutter-text`，`+` 行用 `-gv-add-gutter-bg` |
+| `.gv-file-list` / `.gv-change-badge` | `.changed-files-list` + `.change-type-*` | 列表本体挂 `.gv-file-list`，文件行用 `.gv-file-list .list-cell`（不为行另设类名），状态徽章 `.gv-change-badge` 加状态类：`A` → `.is-add`（`addition` 族）、`M` → `.is-modify`（`warning` 族）、`D` → `.is-del`（`deletion` 族）、`R`/`C`/`T` → `.is-info`（`info` 族）。文件状态图例（`.gv-file-legend`）是**纯文字、不含色块**，不承诺任何颜色，因此分色后无需改图例文案，也不存在"列表说修改、图例说新增"的矛盾。路径等宽（`mono`），超长时由 `OverrunStyle.CENTER_ELLIPSIS` 省略中段、保留首尾——目录层级与扩展名比中段更有辨识度；完整路径见悬停提示。右侧增删行数 |
+| `.gv-diff-line` + `.is-add` / `.is-del` / `.is-hunk` / `.is-context` | `.diff-line-add` / `.diff-line-del` / `.diff-line-hunk` / `.diff-line-context` | 行底色严格用 `-gv-add-bg` / `-gv-del-bg` / `-gv-info-bg`；禁止自造色值。行类型是 `.gv-diff-line` 上的状态类（另有 `.is-note` 表示"文件末尾没有换行符"这类说明行） |
+| `.gv-diff-gutter` | `.diff-gutter` | 旧/新双列行号右对齐，用 `-gv-gutter-text`，`+` 行用 `-gv-add-gutter-bg`；代码文本 `.gv-diff-code` |
 | `.gv-diff-note` | `.diff-line-note` / `.merge-diff-notice` | 二进制文件、合并提交等无法逐行比对时的说明，不用红色错误样式 |
 
 ### 6.7 P6 / P7 / P8 / P10
@@ -419,7 +418,7 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 - [ ] `gitviz.css` 的 `.root` 块内 `-gv-*` 定义恰好 26 条，与第 2 节同名同集合（第 2 节按语义分组排列，不要求与 `.root` 的物理顺序一致），无新增无遗漏。
 - [ ] 除 `.root` / `.root.dark` 两个根块外，样式表里没有 HEX 字面量，也没有 `white` / `black` 这类命名色，也没有 `rgba(`。唯一例外是 4.4 节的两组 `dropshadow` 阴影色，只许原样用在对应层级的规则里；`transparent` 不算色值。原先的三处遗留已在 #61 收敛。
 - [ ] `grep -c "font-size: *[0-9]*px" src/main/resources/edu/pbl/gitviz/ui/gitviz.css` 结果为 1（仅 `.root`）。
-- [ ] 组件圆角只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中。`2 / 3 / 5 / 6 / 10 / 15` 按 4.3 节逐项收敛：P1、工作区外壳、P4 已收敛完毕，`15` 与 `.dialog-warning` 已在本轮及 #62 收敛；P3/P5/P6 的页内散值与 P7/P8/P10 弹窗内的四处按 4.3 节的表随所属页面处理，不在同一 PR 里跨页改。焦点环规则沿用了 modena 的多层 `-fx-background-radius`（含 `1` / `2`），属几何构造，不参与收敛。
+- [ ] 组件圆角只出现在 `0 / 4 / 8 / 12 / 16 / 24 / 9999` 中。`2 / 3 / 5 / 6 / 10 / 15` 按 4.3 节逐项收敛：P1、工作区外壳、P3/P5、P4 已收敛完毕，`15` 与 `.dialog-warning` 已在本轮及 #62 收敛；P6 的页内散值与 P7/P8/P10 弹窗内的四处按 4.3 节的表随所属页面处理，不在同一 PR 里跨页改。焦点环规则沿用了 modena 的多层 `-fx-background-radius`（含 `1` / `2`），属几何构造，不参与收敛。
 - [ ] 5.2 表里那 7 个列表控件的重用回调里没有阴影、动画或配色计算；两个固定行高的列表没有在样式表里被写 `-fx-pref-height`。
 - [ ] 窗口缩到 `960 × 640` 时，P1 欢迎页与工作区外壳（工具栏 / 导航 / 状态栏）无水平溢出、无控件重叠，P3、P4、P5、P6 无水平滚动条、无文字截断；P3 摘要已下沉、P4 图表已单列（视口不足 760 时 KPI 转 2×2）。
 - [ ] 浅色与深色两套下，`addition` / `deletion` / `warning` 仍分别是绿 / 红 / 琥珀。

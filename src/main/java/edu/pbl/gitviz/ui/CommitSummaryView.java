@@ -54,7 +54,9 @@ public final class CommitSummaryView extends VBox {
 
     private final Label placeholder = new Label("选择一条提交以查看摘要");
     private final Label subjectLabel = new Label();
-    private final FlowPane metaPane = new FlowPane(6, 4);
+    private final FlowPane metaPane = new FlowPane(8, 4);
+    private final HBox overviewBar = new HBox(8);
+    private final Label overviewLabel = new Label();
     private final HBox hashRow = new HBox(8);
     private final Label hashLabel = new Label();
     private final Button copyButton = new Button("复制");
@@ -81,7 +83,7 @@ public final class CommitSummaryView extends VBox {
         this.statusHint = Objects.requireNonNull(statusHint, "statusHint");
         this.bodyLoadSlot = new LoadSlot<>(backgroundExecutor);
 
-        getStyleClass().add("commit-summary-view");
+        getStyleClass().add("gv-summary-card");
         setAlignment(Pos.TOP_LEFT);
         configure();
         clear();
@@ -90,24 +92,31 @@ public final class CommitSummaryView extends VBox {
     }
 
     private void configure() {
-        placeholder.getStyleClass().addAll("muted", "summary-placeholder");
-        subjectLabel.getStyleClass().add("summary-subject");
+        placeholder.getStyleClass().addAll("muted", "gv-summary-placeholder");
+        subjectLabel.getStyleClass().add("gv-summary-subject");
         subjectLabel.setWrapText(true);
-        metaPane.getStyleClass().add("summary-meta");
+        metaPane.getStyleClass().add("gv-summary-meta");
         metaPane.setAlignment(Pos.TOP_LEFT);
-        hashRow.getStyleClass().add("summary-hash-row");
+        // 变更概览条：整条 primary-container 浅底（§6.4），与上面一行纯文字的元信息分开
+        overviewBar.getStyleClass().add("gv-summary-overview");
+        overviewBar.setAlignment(Pos.CENTER_LEFT);
+        overviewBar.setMinWidth(0);
+        overviewBar.setMaxWidth(Double.MAX_VALUE);
+        overviewLabel.getStyleClass().add("gv-summary-stats");
+        overviewLabel.setWrapText(true);
+        overviewBar.getChildren().add(overviewLabel);
         hashRow.setAlignment(Pos.CENTER_LEFT);
         hashRow.setMinWidth(0);
         hashRow.setMaxWidth(Double.MAX_VALUE);
-        hashLabel.getStyleClass().addAll("mono", "muted", "summary-hash");
+        hashLabel.getStyleClass().addAll("mono", "muted", "gv-summary-hash");
         hashLabel.setWrapText(true);
         hashLabel.setMinWidth(80);
         hashLabel.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(hashLabel, Priority.ALWAYS);
-        bodyBox.getStyleClass().add("summary-body-box");
+        bodyBox.getStyleClass().add("gv-summary-body-box");
         VBox.setVgrow(bodyBox, Priority.ALWAYS);
 
-        copyButton.getStyleClass().add("copy-hash-button");
+        copyButton.getStyleClass().add("gv-copy-hash");
         copyButton.setTooltip(UiSupport.tooltip("复制完整哈希到剪贴板"));
         copyButton.setOnAction(event -> {
             if (current == null) {
@@ -132,11 +141,11 @@ public final class CommitSummaryView extends VBox {
                 onEditBookmark.accept(current);
             }
         });
-        actionBar.getStyleClass().add("summary-actions");
+        actionBar.getStyleClass().add("gv-summary-actions");
         actionBar.getChildren().addAll(viewDiff, editNote);
         actionBar.setAlignment(Pos.CENTER_LEFT);
 
-        getChildren().addAll(placeholder, subjectLabel, metaPane, hashRow, bodyBox, actionBar);
+        getChildren().addAll(placeholder, subjectLabel, metaPane, overviewBar, hashRow, bodyBox, actionBar);
     }
 
     /**
@@ -171,13 +180,10 @@ public final class CommitSummaryView extends VBox {
         items.add(label("时间", timeDisplay.getValue().formatWithOffset(commit)));
         items.add(UiSupport.dot());
         addParentItem(items, commit, visibleHashes);
-        items.add(UiSupport.dot());
-        Label stats = new Label(commit.statsReady()
+        metaPane.getChildren().setAll(items);
+        overviewLabel.setText(commit.statsReady()
                 ? "变更 " + commit.filesChanged() + " 个文件 · +" + commit.additions() + " −" + commit.deletions()
                 : "文件变更：后台统计中…");
-        stats.getStyleClass().add("summary-stats");
-        items.add(stats);
-        metaPane.getChildren().setAll(items);
         hashLabel.setText(commit.hash());
 
         loadBodyAsync(repoRoot, commit);
@@ -193,6 +199,7 @@ public final class CommitSummaryView extends VBox {
         visibleHashes = Set.of();
         subjectLabel.setText("");
         metaPane.getChildren().clear();
+        overviewLabel.setText("");
         hashLabel.setText("");
         bodyBox.getChildren().clear();
         setBodyShown(false);
@@ -229,7 +236,7 @@ public final class CommitSummaryView extends VBox {
             return;
         }
         Label label = new Label(preview(body, BODY_MAX_LINES));
-        label.getStyleClass().add("summary-body");
+        label.getStyleClass().add("gv-summary-body");
         label.setWrapText(true);
         bodyBox.getChildren().setAll(label);
         setBodyShown(true);
@@ -270,7 +277,7 @@ public final class CommitSummaryView extends VBox {
             String shortHash = UiSupport.shortHash(hash);
             if (visibleHashes.contains(hash)) {
                 Hyperlink link = new Hyperlink(shortHash);
-                link.getStyleClass().addAll("mono", "parent-link");
+                link.getStyleClass().addAll("mono", "gv-parent-link");
                 link.setTooltip(UiSupport.tooltip("点击在列表中定位父提交 " + shortHash));
                 link.setOnAction(event -> onParentSelected.accept(hash));
                 items.add(link);
@@ -287,7 +294,7 @@ public final class CommitSummaryView extends VBox {
 
     private void showContent(boolean shown) {
         // bodyBox 的可见性由正文读取结果单独控制；这里只切换摘要区整体
-        for (Node node : List.of(placeholder, subjectLabel, metaPane, hashRow, actionBar)) {
+        for (Node node : List.of(placeholder, subjectLabel, metaPane, overviewBar, hashRow, actionBar)) {
             node.setVisible(shown);
             node.setManaged(shown);
         }
