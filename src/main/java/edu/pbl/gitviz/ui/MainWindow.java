@@ -114,7 +114,9 @@ public final class MainWindow {
 
         root.getChildren().addAll(content, inputBlocker);
         Scene scene = new Scene(root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
-        Appearance.update(context.settings().theme(), context.settings().uiFontSize());
+        AppSettings initialSettings = context.settings();
+        Appearance.update(initialSettings.theme(), initialSettings.styleMode(), initialSettings.themePalette(),
+                initialSettings.uiFontSize());
         Appearance.apply(root);
         // 差异区初始值来自设置（§2.2.4 ⑤）：启动时注入一次，之后随设置保存更新
         workspaceView.applyDiffSettings(context.settings());
@@ -640,9 +642,26 @@ public final class MainWindow {
         if (inFlight != null) {
             return;
         }
-        SettingsDialog.show(stage, context.settings(), section,
-                        context.registry(), context.persistence(), context.backgroundExecutor())
-                .ifPresent(context::applySettings);
+        Optional<AppSettings> chosen = SettingsDialog.show(stage, context.settings(), section,
+                context.registry(), context.persistence(), context.backgroundExecutor(),
+                this::previewAppearance);
+        if (chosen.isPresent()) {
+            context.applySettings(chosen.get());
+        } else {
+            // 取消、关闭或按 Esc：还原预览期间改过的根节点样式类
+            applyAppearance(context.settings());
+        }
+    }
+
+    /** P8 外观项即时预览（§2.2.7 ①、T18）：只改根节点样式类与字号，不重建场景图。 */
+    private void previewAppearance(AppSettings preview) {
+        applyAppearance(preview);
+    }
+
+    /** 把设置中的外观四项应用到主窗口根节点；保存后与取消预览都走这里。 */
+    private void applyAppearance(AppSettings settings) {
+        Appearance.update(settings.theme(), settings.styleMode(), settings.themePalette(), settings.uiFontSize());
+        Appearance.apply(root);
     }
 
     /**
@@ -650,8 +669,7 @@ public final class MainWindow {
      * git 路径变化后重新检测并更新胶囊。
      */
     private void onSettingsChanged(AppSettings previous, AppSettings current) {
-        Appearance.update(current.theme(), current.uiFontSize());
-        Appearance.apply(root);
+        applyAppearance(current);
         workspaceView.applyDiffSettings(current);
         // 上限调小时，超出的记录要按"保留"方式归档并删缓存（§3.6⑤），否则列表看着变短、缓存却还占着
         if (previous == null || previous.maxRecentRepos() != current.maxRecentRepos()) {
