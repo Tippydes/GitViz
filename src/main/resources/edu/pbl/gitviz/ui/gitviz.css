@@ -1488,6 +1488,25 @@
     -fx-font-weight: bold;
 }
 
+/* 全局 `.toggle-button:focused` / `:disabled` 同样与 `.gv-btn-group .toggle-button` 同权重、
+   出现更早，会分别被单层底色/文字色盖掉（ui-design-spec.md §4.5）：焦点环按全局写法保留
+   多层背景并在最上层追加 10% 叠加，禁用态同时置灰容器与文字。写在 `:selected` 之后，
+   保证聚焦或禁用时状态层优先 */
+.gv-btn-group .toggle-button:focused {
+    -fx-focus-color: -gv-accent;
+    -fx-faint-focus-color: -md-sys-color-primary-container;
+    -fx-background-color:
+        -fx-focus-color, -fx-inner-border, -gv-surface,
+        -fx-faint-focus-color, -gv-surface, -md-sys-color-state-focus;
+    -fx-background-insets: -2, 1, 2, -1.4, 2.6, 2.6;
+    -fx-background-radius: 4, 2, 1, 4, 1, 1;
+}
+
+.gv-btn-group .toggle-button:disabled {
+    -fx-background-color: -gv-surface, -md-sys-color-state-disabled-container;
+    -fx-text-fill: -md-sys-color-state-disabled-text;
+}
+
 /* 绘图区不画底色、纵向网格线去掉，只留横向虚线（弱化到边框色），避免与卡片底色叠出灰块 */
 .gv-chart .chart-plot-background {
     -fx-background-color: transparent;

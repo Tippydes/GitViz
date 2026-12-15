@@ -208,9 +208,11 @@ class P4VisualContractTest {
     }
 
     /**
-     * 粒度分段控件的 hover / pressed 状态层：全局 `.toggle-button:hover` / `:pressed` 与本页的
-     * `.gv-btn-group .toggle-button` 同权重但出现更早，不显式补规则就会被单层底色整条盖掉
-     * （ui-design-spec.md §4.5）。`:selected` 必须排在两者之后，同权重下选中底色优先。
+     * 粒度分段控件的 hover / pressed / focused / disabled 状态层：全局对应的
+     * `.toggle-button:...` 规则与本页的 `.gv-btn-group .toggle-button` 同权重但出现更早，
+     * 不显式补规则就会被单层底色/文字色整条盖掉（ui-design-spec.md §4.5）。
+     * 顺序：`:selected` 排在 hover / pressed 之后，同权重下选中底色优先；`:focused` / `:disabled`
+     * 排在 `:selected` 之后，聚焦焦点环与禁用置灰不会被选中态压掉。
      */
     @Test
     void segmentedControlKeepsItsStateLayersAndSelectionPriority() {
@@ -220,16 +222,31 @@ class P4VisualContractTest {
         String pressed = body(".gv-btn-group .toggle-button:pressed");
         assertTrue(pressed.contains("-gv-surface") && pressed.contains("-md-sys-color-state-pressed"),
                 "按下要保留两层背景：底色在下、10% 状态层在上");
+        String focused = body(".gv-btn-group .toggle-button:focused");
+        assertTrue(focused.contains("-gv-surface") && focused.contains("-md-sys-color-state-focus")
+                        && focused.contains("-fx-focus-color") && focused.contains("-fx-background-insets"),
+                "聚焦要保留多层焦点环背景，并在最上层追加 10% 状态叠加");
+        String disabled = body(".gv-btn-group .toggle-button:disabled");
+        assertTrue(disabled.contains("-gv-surface") && disabled.contains("-md-sys-color-state-disabled-container")
+                        && disabled.contains("-md-sys-color-state-disabled-text"),
+                "禁用态要同时置灰容器（12%）与文字（38%），不能看起来仍可点");
         int hoverAt = selectorCss.indexOf(".gv-btn-group .toggle-button:hover");
         int pressedAt = selectorCss.indexOf(".gv-btn-group .toggle-button:pressed");
         int selectedAt = selectorCss.indexOf(".gv-btn-group .toggle-button:selected");
-        assertTrue(hoverAt >= 0 && pressedAt >= 0 && selectedAt >= 0,
-                "三个状态规则都应存在于样式表");
+        int focusedAt = selectorCss.indexOf(".gv-btn-group .toggle-button:focused");
+        int disabledAt = selectorCss.indexOf(".gv-btn-group .toggle-button:disabled");
+        assertTrue(hoverAt >= 0 && pressedAt >= 0 && selectedAt >= 0 && focusedAt >= 0 && disabledAt >= 0,
+                "五个状态规则都应存在于样式表");
         assertTrue(selectedAt > hoverAt && selectedAt > pressedAt,
                 "`:selected` 要写在 hover / pressed 之后，选中态的底色才不会被状态层盖掉");
+        assertTrue(focusedAt > selectedAt && disabledAt > selectedAt,
+                "`:focused` / `:disabled` 要写在 `:selected` 之后，焦点环与禁用置灰才不会被选中态盖掉");
     }
 
-    /** 圆角只能落在 ui-design-spec.md §4.3 的六档与胶囊上。 */
+    /**
+     * 圆角只能落在 ui-design-spec.md §4.3 的六档与胶囊上；`:focused` 焦点环沿用 modena 的
+     * 多层背景构造（ui-design-spec.md §9 自检清单），其几何圆角不参与收敛判定。
+     */
     @Test
     void p4RadiiStayOnTheSixStepScale() {
         Set<String> allowed = Set.of("0", "4", "8", "12", "16", "24", "9999");
@@ -336,7 +353,7 @@ class P4VisualContractTest {
     private static List<String> radiusOffenders(Set<String> allowed) {
         List<String> offenders = new ArrayList<>();
         for (Map.Entry<String, String> rule : rules.entrySet()) {
-            if (!P4_SELECTOR.matcher(rule.getKey()).find()) {
+            if (!P4_SELECTOR.matcher(rule.getKey()).find() || rule.getKey().contains(":focused")) {
                 continue;
             }
             Matcher radii = Pattern.compile("-(?:fx-background|fx-border)-radius:\\s*([^;]+);")
