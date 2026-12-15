@@ -26,6 +26,7 @@ import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
@@ -38,7 +39,8 @@ import java.util.function.Consumer;
  * P6 书签笔记页（§2.2.5 ①②）：集中展示当前仓库的全部书签，可搜索、按标签筛选、排序。
  *
  * <p>卡片显示短哈希、提交标题、标签、笔记第一行、作者、提交时间与笔记更新时间；提交已不在历史中的
- * 书签以灰色虚线卡片标出"已失效"，仍用创建时的快照显示标题与作者。双击有效书签进入 P5（T12），
+ * 书签以警告虚线卡片（{@code .is-invalidated}）标出"已失效"，仍用创建时的快照显示标题与作者。
+ * 双击有效书签进入 P5（T12），
  * 双击失效书签由 {@code onDangling} 弹出 P9 说明与"保留 / 删除书签"（T23）；Enter 或右键"编辑…"
  * 打开 P7（T14）。
  *
@@ -58,9 +60,12 @@ public final class BookmarksView extends VBox {
     private final TextField searchField = new TextField();
     private final FlowPane tagBar = new FlowPane(6, 6);
     private final ComboBox<BookmarkQuery.Sort> sortBox = new ComboBox<>();
+    /** 只显示提交仍在当前历史中的书签；失效书签默认仍然列出（§2.2.5 ②、issue #65）。 */
+    private final ToggleButton onlyValidToggle = new ToggleButton("仅看有效书签");
     private final ListView<BookmarkEntry> list = new ListView<>();
     private final Label footerLabel = new Label();
     /** 两种空状态各建一次：每敲一个字都重建占位节点没有意义，也会让滚动位置与焦点闪一下。 */
+    private final Label noMatchHintLabel = new Label(noMatchHint(false));
     private final Node noBookmarksPlaceholder = createNoBookmarksPlaceholder();
     private final Node noMatchPlaceholder = createNoMatchPlaceholder();
 
@@ -78,7 +83,7 @@ public final class BookmarksView extends VBox {
         this.onEdit = Objects.requireNonNull(onEdit, "onEdit");
         this.onDangling = Objects.requireNonNull(onDangling, "onDangling");
 
-        getStyleClass().add("bookmarks-view");
+        getStyleClass().add("gv-bookmarks-view");
         getChildren().addAll(createHeader(), createToolbar(), createTagBar(), createList(), createFooter());
         VBox.setVgrow(list, Priority.ALWAYS);
         configureKeyboardAndMouse();
@@ -148,7 +153,14 @@ public final class BookmarksView extends VBox {
         Label tagTitle = new Label("标签");
         tagTitle.getStyleClass().add("muted");
         tagBar.setAlignment(Pos.CENTER_LEFT);
-        VBox box = new VBox(4, tagTitle, tagBar);
+        tagBar.setMaxWidth(Double.MAX_VALUE);
+        onlyValidToggle.getStyleClass().add("gv-only-valid-toggle");
+        onlyValidToggle.setMinWidth(Region.USE_PREF_SIZE);
+        onlyValidToggle.setOnAction(event -> applyQuery());
+        HBox filterRow = new HBox(8, tagBar, onlyValidToggle);
+        filterRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(tagBar, Priority.ALWAYS);
+        VBox box = new VBox(4, tagTitle, filterRow);
         box.getStyleClass().add("bookmarks-tag-bar");
         return box;
     }
@@ -168,16 +180,23 @@ public final class BookmarksView extends VBox {
 
     /** 有书签、只是当前搜索/标签条件筛不出结果时的提示。 */
     private Node createNoMatchPlaceholder() {
-        return placeholder("没有符合条件的书签", "换个关键词，或点标签栏的“全部”看所有书签。");
+        noMatchHintLabel.getStyleClass().add("muted");
+        noMatchHintLabel.setWrapText(true);
+        noMatchHintLabel.setMaxWidth(460);
+        return placeholder("没有符合条件的书签", noMatchHintLabel);
     }
 
     private Node placeholder(String titleText, String hintText) {
-        Label title = new Label(titleText);
-        title.getStyleClass().add("empty-state-title");
         Label hint = new Label(hintText);
         hint.getStyleClass().add("muted");
         hint.setWrapText(true);
         hint.setMaxWidth(460);
+        return placeholder(titleText, hint);
+    }
+
+    private Node placeholder(String titleText, Label hint) {
+        Label title = new Label(titleText);
+        title.getStyleClass().add("empty-state-title");
         VBox placeholder = new VBox(6, title, hint);
         placeholder.setAlignment(Pos.CENTER);
         return placeholder;
@@ -281,11 +300,13 @@ public final class BookmarksView extends VBox {
 
     private void applyQuery() {
         BookmarkQuery query = new BookmarkQuery(searchField.getText(), selectedTag, sortBox.getValue());
-        List<BookmarkEntry> visible = query.apply(entries);
+        boolean onlyValid = onlyValidToggle.isSelected();
+        List<BookmarkEntry> visible = query.apply(visibleEntries(entries, onlyValid));
         list.getItems().setAll(visible);
         summaryLabel.setText("显示 " + visible.size() + " / " + entries.size() + " 条");
         int dangling = (int) entries.stream().filter(entry -> !entry.valid()).count();
         footerLabel.setText("共 " + entries.size() + " 条书签（" + dangling + " 条失效）");
+        noMatchHintLabel.setText(noMatchHint(onlyValid));
         // 仓库本来就没有书签，才提示"去提交历史里加一条"；只是筛不出结果时要说清是条件的问题，
         // 否则底部写着"共 N 条书签"、中间却说"这个仓库还没有书签"（§2.2.5 ②）
         list.setPlaceholder(entries.isEmpty() ? noBookmarksPlaceholder : noMatchPlaceholder);
@@ -328,6 +349,42 @@ public final class BookmarksView extends VBox {
         }
         String firstLine = text.substring(0, lineEnd).strip();
         return firstLine.length() <= maxLength ? firstLine : firstLine.substring(0, maxLength) + "…";
+    }
+
+    /**
+     * 筛不出结果时的提示文案：打开"仅看有效书签"后失效书签被隐藏，必须告诉用户先关掉开关，
+     * 而不只是让他换关键词（§2.2.5 ②、初学者文案要求见 {@code AGENTS.md}）。
+     */
+    static String noMatchHint(boolean onlyValid) {
+        if (onlyValid) {
+            return "当前只显示有效书签，关闭“仅看有效书签”即可查看失效书签；"
+                    + "也可以换个关键词，或点标签栏的“全部”。";
+        }
+        return "换个关键词，或点标签栏的“全部”看所有书签。";
+    }
+
+    /**
+     * "仅看有效书签"开关的视图层过滤（§2.2.5 ②、issue #65）。
+     *
+     * <p>只决定列不列出，不删除任何记录：关掉开关后失效书签立即回到列表。过滤放在界面层是
+     * 有意的——{@link BookmarkQuery} 与 {@code BookmarkService} 的检索/持久化语义不因这个
+     * 显示开关而改变（issue 的"不改动 BookmarkService"）。
+     *
+     * @param entries  全部书签
+     * @param onlyValid 是否只保留提交仍在当前历史中的书签
+     */
+    static List<BookmarkEntry> visibleEntries(List<BookmarkEntry> entries, boolean onlyValid) {
+        Objects.requireNonNull(entries, "entries");
+        if (!onlyValid) {
+            return List.copyOf(entries);
+        }
+        List<BookmarkEntry> valid = new ArrayList<>(entries.size());
+        for (BookmarkEntry entry : entries) {
+            if (entry.valid()) {
+                valid.add(entry);
+            }
+        }
+        return List.copyOf(valid);
     }
 
     private final class BookmarkCell extends ListCell<BookmarkEntry> {
@@ -403,10 +460,11 @@ public final class BookmarksView extends VBox {
             }
 
             VBox card = new VBox(6, titleRow);
-            card.getStyleClass().add("bookmark-card");
+            card.getStyleClass().add("gv-bookmark-card");
             card.setMaxWidth(Double.MAX_VALUE);
             if (!entry.valid()) {
-                card.getStyleClass().add("dangling");
+                // 失效书签用语义状态类（spec §6.7），快照入口与编辑/跳转按钮都保留
+                card.getStyleClass().add("is-invalidated");
             }
 
             if (!bookmark.tags().isEmpty()) {
@@ -415,7 +473,7 @@ public final class BookmarksView extends VBox {
                     Label label = new Label(tag);
                     label.getStyleClass().add("bookmark-tag-label");
                     HBox chip = new HBox(label);
-                    chip.getStyleClass().add("bookmark-tag");
+                    chip.getStyleClass().add("gv-tag");
                     tags.getChildren().add(chip);
                 }
                 card.getChildren().add(tags);

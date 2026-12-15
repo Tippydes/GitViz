@@ -102,7 +102,8 @@ final class BookmarkDialog {
     private void configureContent() {
         DialogPane pane = dialog.getDialogPane();
         Appearance.style(pane);
-        pane.getStyleClass().add("bookmark-dialog");
+        // 通用弹窗基类（底色/描边/圆角/间距统一由 .gv-dialog 提供）+ P7 自身类名（spec §6.7）
+        pane.getStyleClass().addAll("gv-dialog", "gv-bookmark-dialog");
         pane.setPrefWidth(640);
 
         Label heading = new Label(editing ? "编辑书签与笔记" : "添加书签与笔记");
@@ -267,7 +268,7 @@ final class BookmarkDialog {
             remove.setTooltip(UiSupport.tooltip("删除标签“" + tags.get(i) + "”"));
             remove.setOnAction(event -> removeTag(index));
             HBox chip = new HBox(4, label, remove);
-            chip.getStyleClass().add("bookmark-tag");
+            chip.getStyleClass().add("gv-tag");
             chip.setAlignment(Pos.CENTER_LEFT);
             tagPane.getChildren().add(chip);
         }

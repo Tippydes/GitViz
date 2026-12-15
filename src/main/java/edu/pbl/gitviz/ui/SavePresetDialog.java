@@ -85,7 +85,8 @@ final class SavePresetDialog {
     private void configureContent() {
         DialogPane pane = dialog.getDialogPane();
         Appearance.style(pane);
-        pane.getStyleClass().add("preset-dialog");
+        // 通用弹窗基类 + P10 自身类名（spec §6.7）
+        pane.getStyleClass().addAll("gv-dialog", "gv-preset-dialog");
         pane.setPrefWidth(480);
 
         Label heading = new Label("保存筛选方案");

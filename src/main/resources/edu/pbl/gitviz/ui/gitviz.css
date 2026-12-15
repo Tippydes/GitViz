@@ -1868,7 +1868,7 @@
 
 /* ---------- P7 书签编辑对话框（§2.2.5 ③④⑤） ---------- */
 
-.bookmark-dialog .dialog-title {
+.gv-bookmark-dialog .dialog-title {
     -fx-font-size: 1.286em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
@@ -1885,12 +1885,13 @@
     -fx-text-fill: -gv-text;
 }
 
-.bookmark-tag {
+/* 标签胶囊：label 级内联小控件，圆角散值 10 按 §4.3 收到 8（小控件档），不用 12 */
+.gv-tag {
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 10;
-    -fx-background-radius: 10;
-    -fx-padding: 2 4 2 8;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 4 8;
 }
 
 .bookmark-tag-label {
@@ -1914,8 +1915,8 @@
 .bookmark-suggestions {
     -fx-background-color: -gv-card;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
 }
 
 .bookmark-note {
@@ -1952,9 +1953,9 @@
 
 /* ---------- P6 书签笔记页（§2.2.5 ①②） ---------- */
 
-.bookmarks-view {
+.gv-bookmarks-view {
     -fx-padding: 16;
-    -fx-spacing: 10;
+    -fx-spacing: 8;
     -fx-background-color: -gv-card;
 }
 
@@ -1963,13 +1964,14 @@
     -fx-font-size: 0.857em;
 }
 
+/* 筛选标签：按 §4.3 的胶囊档收圆角 9999，padding 收到 4px 网格（4 12） */
 .bookmark-tag-filter {
     -fx-font-size: 0.857em;
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 12;
-    -fx-background-radius: 12;
-    -fx-padding: 2 10;
+    -fx-border-radius: 9999;
+    -fx-background-radius: 9999;
+    -fx-padding: 4 12;
     -fx-text-fill: -gv-text;
 }
 
@@ -1982,6 +1984,30 @@
     -fx-background-color: -gv-nav-selected;
     -fx-border-color: -gv-nav-selected;
     -fx-text-fill: -md-sys-color-on-primary-container;
+}
+
+/* "仅看有效书签"开关：按效果图放在标签筛选行右侧，做成紧凑胶囊按钮；
+   选中态/悬停态与同排筛选标签一致（§4.5 状态层） */
+.gv-only-valid-toggle {
+    -fx-font-size: 0.857em;
+    -fx-padding: 4 12;
+    -fx-background-color: -gv-surface;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 9999;
+    -fx-background-radius: 9999;
+    -fx-text-fill: -gv-muted;
+    -fx-cursor: hand;
+}
+
+.gv-only-valid-toggle:hover {
+    -fx-background-color: -gv-hover;
+}
+
+.gv-only-valid-toggle:selected {
+    -fx-background-color: -gv-nav-selected;
+    -fx-border-color: -gv-nav-selected;
+    -fx-text-fill: -md-sys-color-on-primary-container;
+    -fx-font-weight: bold;
 }
 
 .bookmark-list {
@@ -1999,28 +2025,30 @@
     -fx-background-color: transparent;
 }
 
-.bookmark-list .list-cell:filled:hover .bookmark-card {
+.bookmark-list .list-cell:filled:hover .gv-bookmark-card {
     -fx-border-color: -gv-accent;
 }
 
-.bookmark-list .list-cell:filled:selected .bookmark-card {
+.bookmark-list .list-cell:filled:selected .gv-bookmark-card {
     -fx-background-color: -gv-info-bg;
     -fx-border-color: -gv-info-border;
 }
 
-.bookmark-card {
+/* 卡片圆角按 §4.3 md 档取 12（书签卡归卡片级） */
+.gv-bookmark-card {
     -fx-background-color: -gv-card;
     -fx-border-color: -gv-border;
     -fx-border-width: 1;
-    -fx-border-radius: 8;
-    -fx-background-radius: 8;
-    -fx-padding: 10 12;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 12;
 }
 
-/* 失效书签：灰色虚线框，与有效卡片刻意区分（§2.2.5 ②） */
-.bookmark-card.dangling {
-    -fx-background-color: -gv-surface;
-    -fx-border-color: -gv-neutral;
+/* 失效书签：警告容器底 + 警告描边虚线框，与有效卡片刻意区分（§2.2.5 ② / spec 6.7）。
+   保留标题、作者、时间的快照与"重新定位/查看"入口，不自动删除书签 */
+.gv-bookmark-card.is-invalidated {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
     -fx-border-style: segments(5, 4) line-cap round;
 }
 
@@ -2036,19 +2064,20 @@
     -fx-text-fill: -gv-text;
 }
 
-.bookmark-card.dangling .bookmark-card-title {
+.gv-bookmark-card.is-invalidated .bookmark-card-title {
     -fx-text-fill: -gv-muted;
 }
 
+/* "已失效"徽章：warning 配色保持不动（spec 6.7），圆角 10→8、padding 1 8→4 8 按 §4.2 收到 4px 网格 */
 .bookmark-dangling-badge {
     -fx-font-size: 0.786em;
     -fx-text-fill: -gv-warning;
     -fx-background-color: -gv-warning-bg;
     -fx-border-color: -gv-warning-border;
     -fx-border-width: 1;
-    -fx-border-radius: 10;
-    -fx-background-radius: 10;
-    -fx-padding: 1 8;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 4 8;
 }
 
 .bookmark-card-note {
@@ -2068,7 +2097,7 @@
 
 /* ---------- P10 保存筛选方案对话框与 P3 筛选方案下拉项（§2.2.2 ③、§2.2.7(b)） ---------- */
 
-.preset-dialog .dialog-title {
+.gv-preset-dialog .dialog-title {
     -fx-font-size: 1.286em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
@@ -2077,9 +2106,9 @@
 .preset-summary-box {
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 6;
-    -fx-background-radius: 6;
-    -fx-padding: 10 12;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 12;
 }
 
 .preset-summary-box .label {
