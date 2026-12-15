@@ -246,7 +246,7 @@ JavaFX CSS 不支持 `transition`，因此 `:hover` / `:pressed` / `:selected` �
 
 - 明暗：由 `Appearance` 给根节点加 `dark` 类（`Appearance.DARK_CLASS`），CSS 用 `.root.dark` 选择器；本规格若改用 `.gv-dark`，必须同步改选择器，**不能两套并存**。
 - 风格模式：根节点挂 `.gv-m3-standard` / `.gv-m3-expressive`，`gitviz.css` 末尾的 `.root.gv-m3-expressive` 规则放大圆角并把主按钮与筛选 / 状态胶囊改为全圆角，代码区不参与。
-- 预设色板：按 #66 的工程取舍采用**预计算静态色板类**（钴蓝工坊 / 青松代码 / 紫罗兰探索 / 琥珀暖阳），由根节点 `.gv-palette-*` 类选择 `gitviz.css` 中对应的根令牌块，不引入 CAM16/HCT 运行时引擎；语义色 `addition` / `deletion` / `warning` 在四套色板下保持不变。
+- 预设色板：按 #66 的工程取舍采用**预计算静态色板类**（钴蓝工坊 / 青松代码 / 紫罗兰探索 / 琥珀暖阳），由根节点 `.gv-palette-*` 类选择 `gitviz.css` 中对应的根令牌块，不引入 CAM16/HCT 运行时引擎；语义色 `addition` / `deletion` / `warning` 在四套色板下保持不变。琥珀暖阳的种子 `#B45309` 与 `warning` 同值，主色因此取同色系更深的 `#92400E`（深色 `#FDBA74`，加深档 `#78350F`），避免主操作与警告徽章撞色。
 - 运行时变量注入（若将来引入动态种子色）：算出的变量声明必须与字号**合并写入根节点 `style` 同一串**，避免两次 `setStyle` 互相覆盖；当前只写 `-fx-font-size`，不与样式表色板块冲突。
 
 ### 5.4 不动的东西

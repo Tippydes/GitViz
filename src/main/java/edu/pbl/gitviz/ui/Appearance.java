@@ -73,14 +73,6 @@ final class Appearance {
         return fontSize;
     }
 
-    static StyleMode styleMode() {
-        return styleMode;
-    }
-
-    static ThemePalette palette() {
-        return palette;
-    }
-
     /** 风格模式对应的根节点样式类（spec 5.3）。 */
     static String styleClass(StyleMode mode) {
         return switch (Objects.requireNonNull(mode, "mode")) {

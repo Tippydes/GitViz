@@ -1,8 +1,9 @@
 /* GitViz 样式。颜色只在 .root 上定义一次，其余地方引用这些变量。 */
 
 /* 语义层 -md-sys-color-* 是颜色的唯一事实源；兼容层 -gv-* 只做别名引用。
-   色值为默认钴蓝种子的一次采样（见 docs/design/ui-design-spec.md §3），
-   运行时 Appearance 注入的变量块优先级高于这里的回退默认值。 */
+   色值为默认钴蓝种子的一次采样（见 docs/design/ui-design-spec.md §3）；
+   四套预设色板是预计算的静态根令牌块（.root.gv-palette-* 与 .root.dark.gv-palette-*），
+   Appearance 只在根节点切换样式类，不注入变量。 */
 
 .root,
 .root.gv-palette-cobalt {
@@ -264,7 +265,9 @@
     -md-sys-color-primary-container-outline: #6D28D9;
 }
 
-/* 色板：琥珀暖阳（种子 #B45309） · 浅色 */
+/* 色板：琥珀暖阳（种子 #B45309） · 浅色
+   种子与领域语义色 warning（#B45309）同值；主色取同色系更深的 #92400E（加深档 #78350F），
+   避免主按钮与警告徽章撞色，warning 语义色仍保持锁定不变。 */
 .root.gv-palette-amber {
     -md-sys-color-on-surface: #1F1408;
     -md-sys-color-on-surface-variant: #594636;
@@ -277,15 +280,16 @@
     -md-sys-color-surface-container: #FBF6EF;
     -md-sys-color-surface-container-high: #FAF4EC;
     -md-sys-color-surface-container-highest: #F9F3EA;
-    -md-sys-color-primary: #B45309;
+    -md-sys-color-primary: #92400E;
     -md-sys-color-on-primary: #FFFFFF;
     -md-sys-color-primary-container: #FEF3C7;
     -md-sys-color-on-primary-container: #78350F;
-    -md-sys-color-primary-strong: #92400E;
+    -md-sys-color-primary-strong: #78350F;
     -md-sys-color-primary-container-outline: #FCD34D;
 }
 
-/* 色板：琥珀暖阳（种子 #B45309） · 深色 */
+/* 色板：琥珀暖阳（种子 #B45309） · 深色
+   主色取偏橙的 #FDBA74，与仍为 #FBBF24 的 warning 语义色区分开。 */
 .root.dark.gv-palette-amber {
     -md-sys-color-on-surface: #F7EEE4;
     -md-sys-color-on-surface-variant: #C9B6A2;
@@ -298,7 +302,7 @@
     -md-sys-color-surface-container: #281C11;
     -md-sys-color-surface-container-high: #322417;
     -md-sys-color-surface-container-highest: #40301F;
-    -md-sys-color-primary: #FCD34D;
+    -md-sys-color-primary: #FDBA74;
     -md-sys-color-on-primary: #451A03;
     -md-sys-color-primary-container: #78350F;
     -md-sys-color-on-primary-container: #FEF3C7;
@@ -2126,17 +2130,9 @@
 
 /* ---------- M3 风格模式（#66、ui-design-spec.md §4.3、§5.3） ----------
    .gv-m3-standard 与 .gv-m3-expressive 只挂在场景根节点（Appearance），不散落到子控件。
-   标准模式保持 §4.3 的六档基线；高表现力整体放大一档（4px），主按钮与筛选胶囊改为全圆角胶囊，
-   代码区（差异行、提交表行、文件行）不参与放大，保留方正形状形成对比。 */
-
-.root.gv-m3-standard .gv-card,
-.root.gv-m3-standard .gv-summary-card,
-.root.gv-m3-standard .gv-filter-bar,
-.root.gv-m3-standard .gv-commit-header,
-.root.gv-m3-standard .gv-detail-pane {
-    -fx-background-radius: 12;
-    -fx-border-radius: 12;
-}
+   标准模式直接沿用 §4.3 的六档基线，不额外覆写；高表现力整体放大一档（4px），
+   主按钮与筛选胶囊改为全圆角胶囊，代码区（差异行、提交表行、文件行）不参与放大，
+   保留方正形状形成对比；拖放区基线已是 16，再放大超出 2–4px 约定，保持不参与。 */
 
 /* 主按钮（:default）与筛选 / 状态胶囊用全圆角；次级按钮、图标按钮和分段开关保持标准圆角 */
 .root.gv-m3-expressive .button:default,
@@ -2183,10 +2179,4 @@
 .root.gv-m3-expressive .gv-merge-badge {
     -fx-background-radius: 8;
     -fx-border-radius: 8;
-}
-
-/* 拖放区 16 → 24 */
-.root.gv-m3-expressive .gv-drop-zone {
-    -fx-background-radius: 24;
-    -fx-border-radius: 24;
 }

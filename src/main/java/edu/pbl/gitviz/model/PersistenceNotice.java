@@ -165,6 +165,23 @@ public record PersistenceNotice(
                 null);
     }
 
+    /**
+     * 旧版本文件迁移前无法写出 {@code .vN.bak} 备份：中止迁移、保留原文件不动并禁止本次写回。
+     * 绝不能把这种情况当成文件损坏去改名隔离（§3.5、§3.7）。
+     */
+    public static PersistenceNotice versionBackupFailed(String displayName, String fileName, Throwable cause) {
+        String label = nonBlank(displayName, "数据");
+        String tech = "文件：" + fileName + (cause == null ? "" : "\n原因：" + cause);
+        return new PersistenceNotice(
+                Kind.RECOVERED_OR_REPAIRED,
+                label + "文件迁移前备份失败（本次只读）",
+                "无法把旧版本 " + fileName + " 复制为迁移前备份，程序已中止迁移并保留原文件不动。"
+                        + "为避免丢失原配置，本次运行不会写回该文件；请检查磁盘空间或目录权限后重新启动。",
+                true,
+                true,
+                tech);
+    }
+
     /** 文件 schemaVersion 高于当前程序支持的格式版本：尽力读取并禁止本次写回。 */
     public static PersistenceNotice higherSchemaVersion(String displayName, String fileName,
                                                         int fileVersion, int supportedVersion) {

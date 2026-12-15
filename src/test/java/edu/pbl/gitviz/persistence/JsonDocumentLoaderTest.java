@@ -171,6 +171,42 @@ class JsonDocumentLoaderTest {
     }
 
     @Test
+    void migrationVersionBackupFailureAbortsWithoutQuarantiningOrOverwritingOriginal() throws Exception {
+        Path dataRoot = temp.resolve("data-version-backup-fail");
+        Path file = dataRoot.resolve("settings.json");
+        Files.createDirectories(dataRoot);
+        String v1Content = "{\"schemaVersion\":1,\"theme\":\"DARK\",\"fontSize\":16,\"label\":\"原配置\"}";
+        Files.writeString(file, v1Content, StandardCharsets.UTF_8);
+        // 目标备份路径被目录占住，模拟磁盘满 / 权限不足导致复制 v1 备份失败
+        Path versionBackup = file.resolveSibling("settings.json.v1.bak");
+        Files.createDirectory(versionBackup);
+        Files.writeString(versionBackup.resolve("blocker"), "x", StandardCharsets.UTF_8);
+
+        AtomicBoolean writeAttempted = new AtomicBoolean(false);
+        List<PersistenceNotice> notices = new ArrayList<>();
+        JsonDocumentLoader.LoadOutcome<SampleSettings> outcome = JsonDocumentLoader.load(
+                CLOCK, AppLog.disabled(), false,
+                (target, content) -> writeAttempted.set(true),
+                notices::add,
+                settingsSpec(file, 2, Map.of(1, document -> document)));
+
+        assertEquals(SampleSettings.defaults(), outcome.value(), "备份失败应中止迁移并回退默认值");
+        assertFalse(outcome.persistent(), "备份失败时本次运行必须禁止写回该文件");
+        assertFalse(writeAttempted.get(), "备份失败后不得写回迁移结果");
+        assertEquals(v1Content, Files.readString(file, StandardCharsets.UTF_8),
+                "原文件必须原样保留，不能被当作损坏文件隔离");
+        assertEquals(0, findFilesMatching(dataRoot, "settings.json.corrupt-").size(),
+                "备份失败不能触发损坏隔离");
+        assertEquals(1, notices.size());
+        PersistenceNotice notice = notices.get(0);
+        assertEquals(PersistenceNotice.Kind.RECOVERED_OR_REPAIRED, notice.kind());
+        assertTrue(notice.persistent(), "备份失败导致本次只读时必须持续提示");
+        assertTrue(notice.isWarning());
+        assertTrue(notice.summary().contains("备份失败") && notice.summary().contains("本次只读"));
+        assertTrue(notice.detail().contains("原文件"));
+    }
+
+    @Test
     void higherSchemaVersionReadsBestEffortDisablesWriteBackAndEmitsPersistentNotice() throws Exception {
         Path dataRoot = temp.resolve("data");
         Path file = dataRoot.resolve("settings.json");

@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -59,7 +60,8 @@ class ThemeAppearanceTest {
             assertTrue(rules.containsKey(".root.dark." + cssClass),
                     "深色色板缺少选择器 .root.dark." + cssClass);
         }
-        assertTrue(selectorCss.contains(".gv-m3-standard"), "必须保留标准风格类");
+        assertFalse(rules.keySet().stream().anyMatch(selector -> selector.startsWith(".root.gv-m3-standard")),
+                "标准模式直接沿用 §4.3 基线，不再重复声明圆角");
         assertTrue(selectorCss.contains(".gv-m3-expressive"), "必须提供高表现力风格类");
     }
 
@@ -112,6 +114,9 @@ class ThemeAppearanceTest {
                     assertEquals(base.get(role), tokens.get(role),
                             palette + (dark ? " 深色" : " 浅色") + " 不能改动语义色 " + role);
                 }
+                // 主色不能与警告语义色相同（琥珀暖阳避免与 #B45309 撞色）
+                assertNotEquals(tokens.get("warning"), tokens.get("primary"),
+                        palette + (dark ? " 深色" : " 浅色") + " 主色不能与警告语义色同值");
                 // 非文本语义色（增删数字、图表、徽章）至少达到 WCAG AA 图形 3:1
                 for (String role : List.of("addition", "deletion", "warning")) {
                     List<String> failures = new ArrayList<>();
@@ -140,6 +145,8 @@ class ThemeAppearanceTest {
                 "高表现力下卡片圆角应比标准的 12 放大一档");
         assertTrue(radiiOf(".root.gv-m3-expressive .gv-diff-note").contains("12"),
                 "提示条圆角 8 → 12");
+        assertFalse(rules.containsKey(".root.gv-m3-expressive .gv-drop-zone"),
+                "拖放区基线已是 16，再放大一档会超出 2–4px 的约定，保持不参与放大");
         List<String> allowedRadii = List.of("0", "4", "8", "12", "16", "24", "9999");
         for (String selector : expressiveSelectors) {
             for (String radius : radiiOf(selector)) {
