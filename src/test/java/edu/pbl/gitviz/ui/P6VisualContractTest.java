@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,9 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * P6 书签页与 P7/P10 弹窗的样式类契约（ui-design-spec.md §6.7、§4.3）。
  *
- * <p>与 {@link P3P5VisualContractTest} 同一思路：目标 {@code .gv-*} 选择器必须存在，迁移前的旧类名
- * 必须从样式表消失；失效书签的警告态及其选中/悬停组合必须保留警告令牌，避免改名只做一半或
- * 选中态把警告色盖掉。
+ * <p>与 {@link P3P5VisualContractTest}、{@link P4VisualContractTest} 同一思路：目标 {@code .gv-*}
+ * 选择器必须存在，迁移前的旧类名必须从样式表与相关 Java 源码字面量中消失（JavaFX 遇到不存在的
+ * 类名不报错，只会静默失效）；失效书签的警告态及其选中/悬停组合必须保留警告令牌，避免改名只做
+ * 一半或选中态把警告色盖掉。
  */
 class P6VisualContractTest {
 
@@ -36,14 +39,26 @@ class P6VisualContractTest {
             ".gv-only-valid-toggle:selected",
             ".bookmark-tag-filter",
             ".gv-bookmark-dialog .dialog-title",
-            ".gv-preset-dialog .dialog-title");
+            ".gv-preset-dialog .dialog-title",
+            ".root.gv-m3-expressive .gv-bookmark-card");
 
     /** 迁移前的 P6/P7/P10 类名：选择器中必须不再出现（子元素如 .bookmark-card-title 不算）。 */
     private static final List<String> LEGACY_CLASS_NAMES = List.of(
             "bookmarks-view", "bookmark-card", "bookmark-tag", "bookmark-dialog", "preset-dialog", "dangling");
 
+    /** 挂载 P6/P7/P10 样式类的 Java 源码：字符串字面量里也不能再出现旧类名。 */
+    private static final Path UI_SOURCE_DIR = Path.of("src", "main", "java", "edu", "pbl", "gitviz", "ui");
+    private static final List<Path> UI_SOURCE_FILES = List.of(
+            UI_SOURCE_DIR.resolve("BookmarksView.java"),
+            UI_SOURCE_DIR.resolve("BookmarkDialog.java"),
+            UI_SOURCE_DIR.resolve("SavePresetDialog.java"));
+
     private static final Pattern RULE = Pattern.compile("([^{}]+)\\{([^}]*)}");
     private static final Pattern HEX_COLOR = Pattern.compile("#[0-9A-Fa-f]{3,8}");
+
+    /** P6/P7/P10 及其共用弹窗规则：选择器前缀覆盖 bookmark / preset / only-valid / tag / dialog。 */
+    private static final Pattern P6P7P10_SELECTOR = Pattern.compile(
+            "\\.(gv-)?(bookmark|preset|only-valid|tag|dialog)");
 
     private static String selectorCss;
     private static Map<String, String> rules;
@@ -80,6 +95,29 @@ class P6VisualContractTest {
         assertTrue(remaining.isEmpty(), "旧类名仍在样式表中：" + remaining);
     }
 
+    /**
+     * Java 侧同样不能留旧类名：CSS 里删了、代码里还挂着，控件就悄悄失去样式。
+     * 扫三个页面的字符串字面量，按空白拆成样式类 token 逐一比对（旧名作为其他类名的子串不算）。
+     */
+    @Test
+    void legacyClassNamesAreGoneFromUiSources() throws IOException {
+        List<String> remaining = new ArrayList<>();
+        for (Path source : UI_SOURCE_FILES) {
+            assertTrue(Files.exists(source),
+                    "找不到 Java 源码（测试以项目根为工作目录）：" + source.toAbsolutePath());
+            String text = Files.readString(source, StandardCharsets.UTF_8);
+            Matcher literal = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(text);
+            while (literal.find()) {
+                for (String token : literal.group(1).trim().split("\\s+")) {
+                    if (LEGACY_CLASS_NAMES.contains(token)) {
+                        remaining.add(source.getFileName() + " → " + token);
+                    }
+                }
+            }
+        }
+        assertTrue(remaining.isEmpty(), "Java 源码仍在挂迁移前的旧样式类：" + remaining);
+    }
+
     @Test
     void invalidatedCardKeepsWarningColourWhenHoveredOrSelected() {
         String invalidated = body(".gv-bookmark-card.is-invalidated");
@@ -110,14 +148,21 @@ class P6VisualContractTest {
         }
     }
 
+    /** Expressive 模式整体放大一档（§5.3）：书签卡基线 12 属卡片档，放大到 16 而非留在 12。 */
+    @Test
+    void expressiveModeRaisesBookmarkCardToTheNextCardTier() {
+        String body = body(".root.gv-m3-expressive .gv-bookmark-card");
+        assertTrue(body.contains("-fx-background-radius: 16"), "Expressive 下书签卡圆角应为 16");
+        assertTrue(body.contains("-fx-border-radius: 16"), "Expressive 下书签卡描边圆角应为 16");
+        assertFalse(body.contains("-fx-background-radius: 12"),
+                "书签卡不能同时留在 8 → 12 的二级卡片组里，会覆盖成 12");
+    }
+
     @Test
     void p6P7P10RulesNeverHardcodeColour() {
-        List<String> p6Selectors = List.of(".gv-bookmark", ".gv-tag", ".gv-only-valid-toggle",
-                ".bookmark-tag-filter", ".gv-dialog");
         List<String> offenders = new ArrayList<>();
         for (Map.Entry<String, String> rule : rules.entrySet()) {
-            boolean inScope = p6Selectors.stream().anyMatch(rule.getKey()::contains);
-            if (!inScope || rule.getKey().contains(".root.gv-m3-expressive")) {
+            if (!P6P7P10_SELECTOR.matcher(rule.getKey()).find()) {
                 continue;
             }
             Matcher hex = HEX_COLOR.matcher(rule.getValue());

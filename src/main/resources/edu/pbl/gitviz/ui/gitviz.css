@@ -2234,21 +2234,21 @@
     -fx-border-radius: 12;
 }
 
-/* 卡片与面板 12 → 16 */
+/* 卡片与面板 12 → 16（书签卡基线已是 12，按 §5.3 整体放大一档同为 16） */
 .root.gv-m3-expressive .gv-card,
 .root.gv-m3-expressive .welcome-card,
 .root.gv-m3-expressive .recent-panel,
 .root.gv-m3-expressive .gv-filter-bar,
 .root.gv-m3-expressive .gv-summary-card,
 .root.gv-m3-expressive .gv-commit-header,
-.root.gv-m3-expressive .gv-detail-pane {
+.root.gv-m3-expressive .gv-detail-pane,
+.root.gv-m3-expressive .gv-bookmark-card {
     -fx-background-radius: 16;
     -fx-border-radius: 16;
 }
 
 /* 二级卡片与提示条 8 → 12 */
 .root.gv-m3-expressive .notice-banner,
-.root.gv-m3-expressive .gv-bookmark-card,
 .root.gv-m3-expressive .gv-summary-overview,
 .root.gv-m3-expressive .gv-diff-note,
 .root.gv-m3-expressive .gv-diff-encoding {
