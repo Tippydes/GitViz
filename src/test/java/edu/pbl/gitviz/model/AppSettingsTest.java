@@ -20,6 +20,8 @@ class AppSettingsTest {
         assertEquals(AppSettings.SCHEMA_VERSION, settings.schemaVersion());
         assertNull(settings.gitExecutable(), "默认从 PATH 查找");
         assertEquals(Theme.SYSTEM, settings.theme());
+        assertEquals(StyleMode.STANDARD, settings.styleMode());
+        assertEquals(ThemePalette.COBALT, settings.themePalette());
         assertEquals(14, settings.uiFontSize());
         assertEquals(DateTimeFormats.DEFAULT, settings.dateTimePattern());
         assertEquals(TimeZoneMode.COMMIT, settings.timeZoneMode());
@@ -33,7 +35,8 @@ class AppSettingsTest {
     @Test
     void aBlankGitPathMeansLookupFromPath() {
         AppSettings settings = defaultsWith(builder -> new AppSettings(AppSettings.SCHEMA_VERSION, "   ",
-                builder.theme(), builder.uiFontSize(), builder.dateTimePattern(), builder.timeZoneMode(),
+                builder.theme(), builder.styleMode(), builder.themePalette(), builder.uiFontSize(),
+                builder.dateTimePattern(), builder.timeZoneMode(),
                 builder.maxRecentRepos(), builder.diffFontSize(), builder.diffContextLines(),
                 builder.ignoreWhitespace(), builder.largeDiffThreshold(), builder.cacheEnabled(),
                 builder.lastBrowseDir(), builder.window()));
@@ -75,23 +78,26 @@ class AppSettingsTest {
         AppSettings defaults = AppSettings.defaults();
 
         assertThrows(IllegalArgumentException.class, () -> new AppSettings(AppSettings.SCHEMA_VERSION, null,
-                defaults.theme(), defaults.uiFontSize(), defaults.dateTimePattern(), defaults.timeZoneMode(),
+                defaults.theme(), defaults.styleMode(), defaults.themePalette(), defaults.uiFontSize(),
+                defaults.dateTimePattern(), defaults.timeZoneMode(),
                 defaults.maxRecentRepos(), 9, defaults.diffContextLines(), defaults.ignoreWhitespace(),
                 defaults.largeDiffThreshold(), defaults.cacheEnabled(), null, defaults.window()));
         assertThrows(IllegalArgumentException.class, () -> new AppSettings(AppSettings.SCHEMA_VERSION, null,
-                defaults.theme(), defaults.uiFontSize(), defaults.dateTimePattern(), defaults.timeZoneMode(),
+                defaults.theme(), defaults.styleMode(), defaults.themePalette(), defaults.uiFontSize(),
+                defaults.dateTimePattern(), defaults.timeZoneMode(),
                 defaults.maxRecentRepos(), defaults.diffFontSize(), 11, defaults.ignoreWhitespace(),
                 defaults.largeDiffThreshold(), defaults.cacheEnabled(), null, defaults.window()));
         assertThrows(IllegalArgumentException.class, () -> new AppSettings(AppSettings.SCHEMA_VERSION, null,
-                defaults.theme(), defaults.uiFontSize(), defaults.dateTimePattern(), defaults.timeZoneMode(),
+                defaults.theme(), defaults.styleMode(), defaults.themePalette(), defaults.uiFontSize(),
+                defaults.dateTimePattern(), defaults.timeZoneMode(),
                 defaults.maxRecentRepos(), defaults.diffFontSize(), defaults.diffContextLines(),
                 defaults.ignoreWhitespace(), 999, defaults.cacheEnabled(), null, defaults.window()));
     }
 
     @Test
     void diffOptionsComeFromTheSettings() {
-        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, null, Theme.SYSTEM, 14,
-                DateTimeFormats.DEFAULT, TimeZoneMode.COMMIT, 10, 20, 8, true, 20000, true, null,
+        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, null, Theme.SYSTEM, StyleMode.STANDARD,
+                ThemePalette.COBALT, 14, DateTimeFormats.DEFAULT, TimeZoneMode.COMMIT, 10, 20, 8, true, 20000, true, null,
                 WindowState.defaults());
 
         DiffOptions options = settings.diffOptions();
@@ -131,12 +137,14 @@ class AppSettingsTest {
     @Test
     void theConstructorRejectsValuesOutsideTheTable() {
         assertThrows(IllegalArgumentException.class, () -> defaultsWith(builder -> new AppSettings(
-                AppSettings.SCHEMA_VERSION, null, builder.theme(), 11, builder.dateTimePattern(),
+                AppSettings.SCHEMA_VERSION, null, builder.theme(), builder.styleMode(), builder.themePalette(), 11,
+                builder.dateTimePattern(),
                 builder.timeZoneMode(), builder.maxRecentRepos(), builder.diffFontSize(),
                 builder.diffContextLines(), builder.ignoreWhitespace(), builder.largeDiffThreshold(),
                 builder.cacheEnabled(), builder.lastBrowseDir(), builder.window())));
         assertThrows(IllegalArgumentException.class, () -> defaultsWith(builder -> new AppSettings(
-                AppSettings.SCHEMA_VERSION, null, builder.theme(), builder.uiFontSize(), "HH:mm",
+                AppSettings.SCHEMA_VERSION, null, builder.theme(), builder.styleMode(), builder.themePalette(),
+                builder.uiFontSize(), "HH:mm",
                 builder.timeZoneMode(), builder.maxRecentRepos(), builder.diffFontSize(),
                 builder.diffContextLines(), builder.ignoreWhitespace(), builder.largeDiffThreshold(),
                 builder.cacheEnabled(), builder.lastBrowseDir(), builder.window())));
@@ -165,17 +173,38 @@ class AppSettingsTest {
 
     @Test
     void restoringDefaultsKeepsWindowAndLastBrowseDirectory() {
-        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, "C:\\git.exe", Theme.DARK, 18,
+        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, "C:\\git.exe", Theme.DARK,
+                StyleMode.EXPRESSIVE, ThemePalette.PINE, 18,
                 "MM-dd HH:mm", TimeZoneMode.LOCAL, 4, 20, 8, true, 20000, false,
                 "D:\\pbl", new WindowState(1.0, 2.0, 1000, 700, false, 0.5));
 
         AppSettings restored = settings.withGeneralDefaults();
 
         assertEquals(Theme.SYSTEM, restored.theme());
+        assertEquals(StyleMode.STANDARD, restored.styleMode());
+        assertEquals(ThemePalette.COBALT, restored.themePalette());
         assertEquals(14, restored.uiFontSize());
         assertNull(restored.gitExecutable());
         assertEquals("D:\\pbl", restored.lastBrowseDir(), "窗口与浏览目录不是这个对话框里改的");
         assertEquals(settings.window(), restored.window());
+    }
+
+    @Test
+    void withAppearanceReplacesOnlyThePreviewedAppearanceFields() {
+        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, "C:\\git.exe", Theme.LIGHT,
+                StyleMode.EXPRESSIVE, ThemePalette.PINE, 18,
+                "MM-dd HH:mm", TimeZoneMode.LOCAL, 4, 20, 8, true, 20000, false,
+                "D:\\pbl", new WindowState(1.0, 2.0, 1000, 700, false, 0.5));
+
+        AppSettings preview = settings.withAppearance(Theme.DARK, StyleMode.STANDARD, ThemePalette.AMBER, 16);
+
+        assertEquals(Theme.DARK, preview.theme());
+        assertEquals(StyleMode.STANDARD, preview.styleMode());
+        assertEquals(ThemePalette.AMBER, preview.themePalette());
+        assertEquals(16, preview.uiFontSize());
+        assertEquals(settings.gitExecutable(), preview.gitExecutable(), "预览不应改其他设置");
+        assertEquals(settings.window(), preview.window());
+        assertEquals(settings.maxRecentRepos(), preview.maxRecentRepos());
     }
 
     private static AppSettings defaultsWith(java.util.function.UnaryOperator<AppSettings> change) {

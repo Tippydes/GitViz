@@ -2,7 +2,9 @@ package edu.pbl.gitviz.ui;
 
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.DateTimeFormats;
+import edu.pbl.gitviz.model.StyleMode;
 import edu.pbl.gitviz.model.Theme;
+import edu.pbl.gitviz.model.ThemePalette;
 import edu.pbl.gitviz.model.TimeZoneMode;
 import edu.pbl.gitviz.service.CacheClearResult;
 import edu.pbl.gitviz.service.CacheUsage;
@@ -58,13 +60,17 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * P8 设置对话框（§2.2.7(a)）：四个分组——常规、Git 环境、差异显示、缓存与数据。
  *
- * <p>对话框只改<b>副本</b>：{@link AppSettings} 不可变，控件里的值在点"保存"之前不影响界面（T18）。
- * 点"保存"时逐项校验，任何一项不合法就红框提示并禁用保存（T19）；"恢复默认"只重置控件，仍需保存。
- * "立即清除全部缓存"是唯一例外：P9 确认后马上执行，不等待保存（§2.2.7 ④）。
+ * <p>对话框只改<b>副本</b>：{@link AppSettings} 不可变，除外观四项（主题、视觉风格、主题色板、界面字号）
+ * 通过 {@link Appearance} 即时预览外，其余控件里的值在点"保存"之前不影响界面（T18）。
+ * 点"取消"或关闭窗口时由 {@link MainWindow} 还原预览前的外观。点"保存"时逐项校验，任何一项不合法就红框提示
+ * 并禁用保存（T19）；"恢复默认"只重置控件，仍需保存。"立即清除全部缓存"是唯一例外：
+ * P9 确认后马上执行，不等待保存（§2.2.7 ④）。
  */
 final class SettingsDialog {
 
@@ -75,8 +81,11 @@ final class SettingsDialog {
 
     private final Dialog<AppSettings> dialog = new Dialog<>();
     private final AppSettings current;
+    private final Consumer<AppSettings> previewListener;
 
     private final ComboBox<Theme> themeBox = new ComboBox<>();
+    private final ComboBox<StyleMode> styleBox = new ComboBox<>();
+    private final ComboBox<ThemePalette> paletteBox = new ComboBox<>();
     private final Spinner<Integer> fontSpinner = new Spinner<>();
     private final ComboBox<String> patternBox = new ComboBox<>();
     private final ComboBox<TimeZoneMode> zoneBox = new ComboBox<>();
@@ -113,6 +122,8 @@ final class SettingsDialog {
     private CacheUsage lastUsage = new CacheUsage(0, 0);
     /** 对话框关闭后丢弃仍在路上的后台回调，避免往已销毁的控件写文字。 */
     private boolean closed;
+    /** 程序化装载控件值时置位，避免把初始值触发成用户预览。 */
+    private boolean suppressPreview;
 
     /** git 路径的文件系统校验状态；只有语法检查在 FX 线程上做（见 {@link #gitPathProblem()}）。 */
     private enum GitPathState {
@@ -136,11 +147,12 @@ final class SettingsDialog {
     private int detectGeneration;
 
     private SettingsDialog(AppSettings current, RepositoryRegistry registry, PersistenceService persistence,
-                           Executor background) {
+                           Executor background, Consumer<AppSettings> previewListener) {
         this.current = Objects.requireNonNull(current, "current");
         this.registry = Objects.requireNonNull(registry, "registry");
         this.persistence = Objects.requireNonNull(persistence, "persistence");
         this.background = Objects.requireNonNull(background, "background");
+        this.previewListener = Objects.requireNonNull(previewListener, "previewListener");
     }
 
     /**
@@ -150,8 +162,9 @@ final class SettingsDialog {
      */
     static Optional<AppSettings> show(Window owner, AppSettings current, Section section,
                                       RepositoryRegistry registry, PersistenceService persistence,
-                                      Executor background) {
-        return new SettingsDialog(current, registry, persistence, background).open(owner, section);
+                                      Executor background, Consumer<AppSettings> previewListener) {
+        return new SettingsDialog(current, registry, persistence, background, previewListener)
+                .open(owner, section);
     }
 
     private Optional<AppSettings> open(Window owner, Section section) {
@@ -194,8 +207,16 @@ final class SettingsDialog {
         // 输入一变就更新红框与提示；保存按钮的可用性由上面的绑定控制
         for (Spinner<Integer> spinner : List.of(
                 fontSpinner, recentSpinner, diffFontSpinner, contextLinesSpinner, largeDiffSpinner)) {
-            spinner.getEditor().textProperty().addListener((observable, previous, value) -> refreshValidity());
+            spinner.getEditor().textProperty().addListener((observable, previous, value) -> {
+                refreshValidity();
+                if (spinner == fontSpinner) {
+                    previewAppearance();
+                }
+            });
         }
+        themeBox.valueProperty().addListener((observable, previous, value) -> previewAppearance());
+        styleBox.valueProperty().addListener((observable, previous, value) -> previewAppearance());
+        paletteBox.valueProperty().addListener((observable, previous, value) -> previewAppearance());
         gitField.textProperty().addListener((observable, previous, value) -> scheduleGitPathCheck());
 
         loadValues(current);
@@ -237,18 +258,16 @@ final class SettingsDialog {
 
     private GridPane buildGeneralGrid() {
         themeBox.getItems().setAll(Theme.values());
-        themeBox.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(Theme theme) {
-                return theme == null ? "" : theme.label();
-            }
-
-            @Override
-            public Theme fromString(String text) {
-                return null;
-            }
-        });
+        themeBox.setConverter(labelConverter(Theme::label));
         themeBox.setMaxWidth(Double.MAX_VALUE);
+
+        styleBox.getItems().setAll(StyleMode.values());
+        styleBox.setConverter(labelConverter(StyleMode::label));
+        styleBox.setMaxWidth(Double.MAX_VALUE);
+
+        paletteBox.getItems().setAll(ThemePalette.values());
+        paletteBox.setConverter(labelConverter(ThemePalette::label));
+        paletteBox.setMaxWidth(Double.MAX_VALUE);
 
         configureIntSpinner(fontSpinner, fontHint,
                 AppSettings.MIN_FONT_SIZE, AppSettings.MAX_FONT_SIZE, AppSettings.DEFAULT_FONT_SIZE, 1, 110,
@@ -258,17 +277,8 @@ final class SettingsDialog {
         patternBox.setMaxWidth(Double.MAX_VALUE);
 
         zoneBox.getItems().setAll(TimeZoneMode.values());
-        zoneBox.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(TimeZoneMode mode) {
-                return mode == null ? "" : (mode == TimeZoneMode.COMMIT ? "提交者时区" : "本机时区");
-            }
-
-            @Override
-            public TimeZoneMode fromString(String text) {
-                return null;
-            }
-        });
+        zoneBox.setConverter(labelConverter(
+                mode -> mode == TimeZoneMode.COMMIT ? "提交者时区" : "本机时区"));
         zoneBox.setMaxWidth(Double.MAX_VALUE);
 
         configureIntSpinner(recentSpinner, recentHint,
@@ -277,10 +287,12 @@ final class SettingsDialog {
 
         GridPane grid = grid();
         addRow(grid, 0, "主题", themeBox, hint("浅色 / 跟随系统 / 深色"));
-        addRow(grid, 1, "界面字号", fontSpinner, fontHint);
-        addRow(grid, 2, "时间格式", patternBox, hint("只能从预设列表中选择"));
-        addRow(grid, 3, "时间显示方式", zoneBox, hint("提交者时区（与 git log 输出一致）/ 本机时区（按当前电脑换算）"));
-        addRow(grid, 4, "最近仓库数", recentSpinner, recentHint);
+        addRow(grid, 1, "视觉风格", styleBox, hint("M3 标准 / 高表现力：高表现力放大圆角，主按钮与筛选胶囊采用全圆角"));
+        addRow(grid, 2, "主题色板", paletteBox, hint("四套预设只换主色，新增绿 / 删除红 / 警告琥珀保持不变"));
+        addRow(grid, 3, "界面字号", fontSpinner, fontHint);
+        addRow(grid, 4, "时间格式", patternBox, hint("只能从预设列表中选择"));
+        addRow(grid, 5, "时间显示方式", zoneBox, hint("提交者时区（与 git log 输出一致）/ 本机时区（按当前电脑换算）"));
+        addRow(grid, 6, "最近仓库数", recentSpinner, recentHint);
         return grid;
     }
 
@@ -482,6 +494,21 @@ final class SettingsDialog {
         }
     }
 
+    /** 枚举下拉框只显示中文标签、不接受自由输入（fromString 返回 null）。 */
+    private static <T> StringConverter<T> labelConverter(Function<T, String> label) {
+        return new StringConverter<>() {
+            @Override
+            public String toString(T value) {
+                return value == null ? "" : label.apply(value);
+            }
+
+            @Override
+            public T fromString(String text) {
+                return null;
+            }
+        };
+    }
+
     private static Label hint(String text) {
         Label label = new Label(text);
         label.getStyleClass().add("form-hint");
@@ -490,8 +517,19 @@ final class SettingsDialog {
     }
 
     private void loadValues(AppSettings settings) {
-        themeBox.getSelectionModel().select(settings.theme());
-        setIntSpinnerValue(fontSpinner, settings.uiFontSize());
+        suppressPreview = true;
+        try {
+            themeBox.getSelectionModel().select(settings.theme());
+            styleBox.getSelectionModel().select(settings.styleMode());
+            paletteBox.getSelectionModel().select(settings.themePalette());
+            setIntSpinnerValue(fontSpinner, settings.uiFontSize());
+            loadNonAppearanceValues(settings);
+        } finally {
+            suppressPreview = false;
+        }
+    }
+
+    private void loadNonAppearanceValues(AppSettings settings) {
         patternBox.getSelectionModel().select(settings.dateTimePattern());
         if (patternBox.getSelectionModel().isEmpty()) {
             patternBox.getSelectionModel().select(DateTimeFormats.DEFAULT);
@@ -519,6 +557,29 @@ final class SettingsDialog {
         AppSettings defaults = current.withGeneralDefaults();
         loadValues(defaults);
         refreshValidity();
+        previewAppearance();
+    }
+
+    /**
+     * 外观四项的即时预览（§2.2.7 ①）：把控件里的主题 / 风格 / 色板 / 字号拼成候选设置交给主窗口，
+     * 主窗口更新根节点样式类；对话框自身是独立场景，随后跟着重挂同一组类。
+     * 字号输入非法时沿用当前字号，只预览其他已选外观项。
+     */
+    private void previewAppearance() {
+        if (suppressPreview || closed) {
+            return;
+        }
+        Theme theme = themeBox.getValue();
+        StyleMode styleMode = styleBox.getValue();
+        ThemePalette palette = paletteBox.getValue();
+        if (theme == null || styleMode == null || palette == null) {
+            return;
+        }
+        int previewFont = fontSizeProblem() == null
+                ? Integer.parseInt(fontSpinner.getEditor().getText().strip())
+                : current.uiFontSize();
+        previewListener.accept(current.withAppearance(theme, styleMode, palette, previewFont));
+        Appearance.apply(dialog.getDialogPane());
     }
 
     private void chooseExecutable() {
@@ -737,6 +798,8 @@ final class SettingsDialog {
         return new AppSettings(AppSettings.SCHEMA_VERSION,
                 normalizedExecutable(),
                 themeBox.getValue(),
+                styleBox.getValue(),
+                paletteBox.getValue(),
                 Integer.parseInt(fontSpinner.getEditor().getText().strip()),
                 patternBox.getValue(),
                 zoneBox.getValue(),

@@ -5,7 +5,9 @@ import com.google.gson.JsonObject;
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.DateTimeFormats;
 import edu.pbl.gitviz.model.PersistenceNotice;
+import edu.pbl.gitviz.model.StyleMode;
 import edu.pbl.gitviz.model.Theme;
+import edu.pbl.gitviz.model.ThemePalette;
 import edu.pbl.gitviz.model.TimeZoneMode;
 import edu.pbl.gitviz.model.WindowState;
 
@@ -27,6 +29,10 @@ import java.util.function.Consumer;
  */
 public final class SettingsStore {
 
+    /** settings.json 的逐级格式迁移：v1 没有风格模式与色板字段，补齐默认值后由解码器统一校验。 */
+    private static final Map<Integer, SchemaMigration> MIGRATIONS = Map.of(
+            1, SettingsStore::migrateV1ToV2);
+
     private final Consumer<String> writeSink;
 
     /** 只读模式或文件版本高于当前程序时为 false：本次运行只改内存，绝不覆写磁盘文件。 */
@@ -47,7 +53,7 @@ public final class SettingsStore {
         Objects.requireNonNull(runtime, "runtime");
         Path file = runtime.dataDirectory().settingsFile();
         JsonDocumentLoader.LoadOutcome<AppSettings> outcome = JsonDocumentLoader.load(runtime,
-                documentSpec(file, GitVizJson.SCHEMA_VERSION, Map.of()));
+                documentSpec(file, AppSettings.SCHEMA_VERSION, MIGRATIONS));
         return new SettingsStore(content -> runtime.submitWrite(file, content), outcome.persistent(),
                 outcome.loadedSchemaVersion(), outcome.value());
     }
@@ -67,7 +73,7 @@ public final class SettingsStore {
         Path file = data.settingsFile();
         JsonDocumentLoader.LoadOutcome<AppSettings> outcome = JsonDocumentLoader.load(
                 clock, AppLog.disabled(), false, executor::submit, noticeSink,
-                documentSpec(file, GitVizJson.SCHEMA_VERSION, Map.of()));
+                documentSpec(file, AppSettings.SCHEMA_VERSION, MIGRATIONS));
         return new SettingsStore(content -> executor.submit(file, content), outcome.persistent(),
                 outcome.loadedSchemaVersion(), outcome.value());
     }
@@ -86,6 +92,20 @@ public final class SettingsStore {
                 GitVizJson::toJson,
                 JsonDocumentLoader.ValidationMode.SETTINGS
         );
+    }
+
+    /** v1 → v2：外观新增两个带默认值的枚举设置项，老文件没有它们时补默认值（§3.5）。 */
+    private static JsonObject migrateV1ToV2(JsonObject document) {
+        JsonObject migrated = document.deepCopy();
+        AppSettings defaults = AppSettings.defaults();
+        // 只补缺失字段：若 v1 文件手工加了同名字段，保留原值交由 decode 逐字段校验与回退
+        if (!migrated.has("styleMode")) {
+            migrated.addProperty("styleMode", defaults.styleMode().name());
+        }
+        if (!migrated.has("themePalette")) {
+            migrated.addProperty("themePalette", defaults.themePalette().name());
+        }
+        return migrated;
     }
 
     /**
@@ -108,6 +128,12 @@ public final class SettingsStore {
         Theme theme = JsonFieldReader.enumWithFallback(
                 root, "theme", Theme.class, defaults.theme(),
                 reason -> repair.accept("theme " + reason));
+        StyleMode styleMode = JsonFieldReader.enumWithFallback(
+                root, "styleMode", StyleMode.class, defaults.styleMode(),
+                reason -> repair.accept("styleMode " + reason));
+        ThemePalette themePalette = JsonFieldReader.enumWithFallback(
+                root, "themePalette", ThemePalette.class, defaults.themePalette(),
+                reason -> repair.accept("themePalette " + reason));
         int uiFontSize = JsonFieldReader.intInRangeWithFallback(
                 root, "uiFontSize", AppSettings.MIN_FONT_SIZE, AppSettings.MAX_FONT_SIZE,
                 defaults.uiFontSize(), reason -> repair.accept("uiFontSize " + reason));
@@ -146,9 +172,9 @@ public final class SettingsStore {
                 reason -> repair.accept("lastBrowseDir " + reason));
         WindowState window = decodeWindow(root.get("window"), ctx);
 
-        return new AppSettings(ctx.targetSchemaVersion(), gitExecutable, theme, uiFontSize, pattern, timeZoneMode,
-                maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace, largeDiffThreshold, cacheEnabled,
-                lastBrowseDir, window);
+        return new AppSettings(ctx.targetSchemaVersion(), gitExecutable, theme, styleMode, themePalette,
+                uiFontSize, pattern, timeZoneMode, maxRecentRepos, diffFontSize, diffContextLines,
+                ignoreWhitespace, largeDiffThreshold, cacheEnabled, lastBrowseDir, window);
     }
 
     /**
