@@ -9,7 +9,6 @@ import edu.pbl.gitviz.model.RangeType;
 import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.model.WindowState;
 import edu.pbl.gitviz.persistence.DataDirectory;
-import edu.pbl.gitviz.service.Authors;
 import edu.pbl.gitviz.service.BookmarkEntry;
 import edu.pbl.gitviz.service.BookmarkService;
 import edu.pbl.gitviz.service.CacheStatus;
@@ -251,7 +250,7 @@ public final class DeliveryWalkthrough {
             CommitBookmark draft2 = bookmarks.draftFor(reopened.repoId(), toRewrite);
             bookmarks.saveEdits(draft2, "这条笔记在 rebase 之后应保留", List.of("待复查"));
             waitForContent(dataRoot.resolve("bookmarks.json"), "待复查");
-            repo.git("commit", "--amend", "-m", "改写后的提交说明");
+            repo.amendMessage("改写后的提交说明");
             RepositorySession rewritten = loader.load(repo.root());
             check("历史改写后转为全量构建: " + rewritten.cacheStatus().describe(),
                     rewritten.cacheStatus().kind() == CacheStatus.Kind.FULL_BUILD
@@ -317,6 +316,10 @@ public final class DeliveryWalkthrough {
         return state.criteria(LocalDate.of(2026, 12, 15));
     }
 
+    /**
+     * 走查用的简化演示仓库（15 条提交）。截图工具 {@link ScreenshotApp} 另造一个 23 条提交的演示仓库，
+     * 两者的文件与时间线不同、各自独立维护，不共用构造代码。
+     */
     private static TestRepo buildChineseRepository(Path base) {
         TestRepo repo = TestRepo.init(base);
         repo.author("张明", "zhangming@example.com").at("2026-11-01T09:00:00+08:00")

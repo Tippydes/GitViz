@@ -1,10 +1,8 @@
 package edu.pbl.gitviz.delivery;
 
-import edu.pbl.gitviz.model.ActiveTab;
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.CommitBookmark;
 import edu.pbl.gitviz.model.CommitRecord;
-import edu.pbl.gitviz.model.RepositoryRecord;
 import edu.pbl.gitviz.model.StyleMode;
 import edu.pbl.gitviz.model.Theme;
 import edu.pbl.gitviz.model.ThemePalette;
@@ -30,8 +28,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
@@ -127,7 +123,6 @@ public final class ScreenshotApp extends Application {
             try {
                 addBookmarks();
                 Object workspace = field(window, "workspaceView");
-                RepositoryRecord rec = session.record();
                 Method setSession = workspace.getClass().getMethod("setSession",
                         RepositorySession.class, List.class, boolean.class);
                 setSession.invoke(workspace, session,
@@ -240,14 +235,18 @@ public final class ScreenshotApp extends Application {
                 .findFirst()
                 .orElse(null);
         if (dialog == null) {
-            System.err.println("没有找到对话框窗口: " + name + "（期望标题: " + expectedTitle + "）");
-            snapshot(name);
+            fail(new IllegalStateException("没有找到对话框窗口: " + name + "（期望标题: " + expectedTitle + "）"));
+            return;
+        }
+        String title = dialog instanceof Stage dialogStage ? dialogStage.getTitle() : null;
+        if (!expectedTitle.equals(title)) {
+            fail(new IllegalStateException("对话框标题不符合预期: " + name + "，期望“" + expectedTitle + "”，实际“" + title + "”"));
             return;
         }
         try {
             WritableImage image = dialog.getScene().snapshot(null);
             writePng(image, name);
-            System.out.println("对话框标题: " + (dialog instanceof Stage s ? s.getTitle() : "(非 Stage)"));
+            System.out.println("对话框标题: " + title);
         } finally {
             dialog.hide();
         }

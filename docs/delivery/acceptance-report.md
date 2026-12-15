@@ -2,7 +2,7 @@
 
 对应 issue：`#21 交付验证：验收走查、大仓库实测、README 与测试说明`  
 验证环境：Windows 11（10.0，amd64，24 个逻辑核），JDK 17.0.21（Microsoft），Git 2.55.0，2026-12-15。  
-自动化测试：全量 630 个用例全部通过（`./mvnw test`，输出见第 6 节）。
+自动化测试：全量 637 个用例全部通过（`./mvnw test`，输出摘要见 [test-summary.log](test-summary.log)）。
 
 本报告记录四类证据：
 
@@ -19,16 +19,18 @@
 
 | # | 验收标准 | 验证方式与结果 | 证据 |
 | :---: | --- | --- | --- |
-| 1 | 能够选择有效的本地 Git 仓库并显示提交历史 | **通过**。真实界面打开中文路径仓库（23 条提交、3 位作者、含合并提交），P1 欢迎页 → P3 提交列表渲染正常；服务层走查确认首次打开全量构建、提交与中文说明完整。 | [p1-welcome.png](../screenshots/p1-welcome.png)、[p3-history.png](../screenshots/p3-history.png)、`DeliveryWalkthrough.log` |
+| 1 | 能够选择有效的本地 Git 仓库并显示提交历史 | **通过**。真实界面打开中文路径仓库（23 条提交、3 位作者、含合并提交），P1 欢迎页 → P3 提交列表渲染正常；服务层走查确认首次打开全量构建、提交与中文说明完整。 | [p1-welcome.png](../screenshots/p1-welcome.png)、[p3-history.png](../screenshots/p3-history.png)、`walkthrough.log` |
 | 2 | 能够按作者或时间筛选提交记录 | **通过**。真实界面 P3 筛选栏含作者、时间范围、起止日期、包含合并提交、关键词、筛选方案；走查脚本验证按作者 + 关键词命中 2 条、按时间范围（2026-12）命中 6 条；相对时间范围按注入的“今天”重算（`FilterPresetServiceTest`）。 | P3 截图中的筛选栏；`walkthrough.log`；`CommitFilterTest`、`FilterStateTest` |
 | 3 | 能够展示至少一种作者贡献统计图表和一种时间分布图表 | **通过**。真实界面 P4 展示作者提交次数柱状图（3 位作者）、时间分布折线图、增删行堆叠条与作者明细；走查脚本确认 `StatsService.summarize` 输出 3 位作者的柱子与 8 个时间桶。 | [p4-stats.png](../screenshots/p4-stats.png)；`walkthrough.log`；`StatsServiceTest` |
-| 4 | 能够查看选定提交涉及的文件及文本差异 | **通过**。真实界面 P5 打开提交「补充筛选引擎测试」，左侧显示变更文件清单（含增删行数），右侧显示新增代码的文本差异；走查脚本通过 `DiffService` 读取目标提交的文件清单与文本差异，并确认中文路径文件正常。 | [p5-diff.png](../screenshots/p5-diff.png)；`walkthrough.log`；`DiffServiceTest` |
+| 4 | 能够查看选定提交涉及的文件及文本差异 | **通过**。真实界面 P5 打开提交「补充筛选引擎测试」，左侧显示变更文件清单（含增删行数），右侧显示新增代码的文本差异；走查脚本通过 `DiffService` 读取目标提交的文件清单与文本差异（`diff != null`），中文文件路径 `docs/需求说明.md` 另在缓存 `file_changes.csv` 中核对。 | [p5-diff.png](../screenshots/p5-diff.png)；`walkthrough.log`；`DiffServiceTest` |
 | 5 | 面对无效路径、非 Git 目录或 Git 命令失败时，能够显示明确提示而非直接崩溃 | **通过**。`DeliveryWalkthrough` 验证非 Git 目录得到 `NOT_A_REPOSITORY`、不存在路径得到 `PATH_MISSING`，提示标题与说明为中文，失败后不产生仓库记录、不创建 `repositories.json` 与缓存目录；真实界面截图展示 P9“所选文件夹不是 Git 仓库”的标题、原因、路径与“重新选择…”/“关闭”按钮。其余错误类型由 `ErrorInfoTest` / `ErrorTypeTest` 覆盖。 | [p9-error.png](../screenshots/p9-error.png)；`walkthrough.log`；`ErrorInfoTest`、`ErrorTypeTest` |
 | 6 | 提交项目源代码、README、开题报告和必要的测试说明 | **通过**。源代码在 `src/`；[README](../README.md) 包含简介、功能截图、运行要求、构建/运行/测试命令与数据目录说明；开题报告在 [proposal.md](../design/proposal.md)；测试说明在 [testing.md](../testing.md)，按 §3.8 逐条映射到测试类并列出需手工检查项。 | 仓库文件本身 |
 
 ## 2. §2.3.4 四个典型场景走查
 
-走查脚本 `DeliveryWalkthrough` 用真实 Git 仓库与真实的 `~/.gitviz` 数据目录（位于 `target/验收演示/完整走查/用户数据/.gitviz`）执行，覆盖服务层与持久化层的完整调用链；界面截图用于核对页面呈现。日志：[walkthrough.log](walkthrough.log)。
+走查脚本 `DeliveryWalkthrough` 用真实 Git 仓库与独立的持久化数据目录（通过 `PersistenceService.open` 指向 `target/验收演示/完整走查/用户数据/.gitviz`，与真实的 `~/.gitviz` 同构，不触碰用户目录）执行，覆盖服务层与持久化层的完整调用链；界面截图用于核对页面呈现。日志：[walkthrough.log](walkthrough.log)。
+
+服务层走查仓库 `target/验收演示/完整走查/repo` 有 15 条提交（场景二新增 2 条后为 17 条），界面截图使用另一个 23 条提交的演示仓库 `target/验收演示/第9组-记账本/repo`；两者都是中文路径、中文提交说明的仓库，场景走查按服务层仓库计数，截图只用于核对页面呈现。
 
 ### 场景一：首次使用，分析小组的课程项目仓库
 
@@ -67,7 +69,7 @@
 
 | 步骤 | 预期 | 实际结果 |
 | --- | --- | --- |
-| 移除前统计 | P9 说明将影响的书签、方案与缓存大小 | 统计为书签 2、方案 1、缓存 4,859 字节 |
+| 移除前统计 | P9 说明将影响的书签、方案与缓存大小 | 统计为书签 2、方案 1、缓存 4,856 字节 |
 | 选择“保留书签与方案” | 记录归档、缓存删除、书签与方案保留 | 记录 `archived = true` 且不再出现在最近列表；缓存目录删除；书签 2 条、方案 1 个保留 |
 | 再次打开该仓库 | 书签与方案自动恢复 | 重新打开后记录取消归档，书签 2 条、方案 1 个仍在 |
 | 选择“一并删除” | 按书签 → 方案 → 记录 → 缓存的顺序删除且无孤儿 | 书签 2、方案 1、记录、缓存全部删除；内存与文件中无孤儿数据（跨步骤崩溃顺序由 `RepositoryRemovalServiceTest#aCrashAfterAnyStepLeavesNoOrphanedUserData` 覆盖） |
@@ -78,7 +80,7 @@
 | --- | --- |
 | 仓库位于中文路径 | 走查与截图使用 `target/验收演示/第9组-记账本/repo`、`target/验收演示/完整走查/repo`，路径含中文与汉字目录名，打开正常 |
 | 中文提交说明 | 15 条/23 条提交说明均为中文，P3 列表、提交摘要与差异页显示正常；`commits.csv` 内容含中文且可读 |
-| 中文文件名与路径 | 变更文件含 `docs/需求说明.md`，P3/P5 与缓存 `file_changes.csv` 均原样保留 |
+| 中文文件名与路径 | 变更文件含 `docs/需求说明.md`，走查脚本核对缓存 `file_changes.csv` 原样保留 |
 | 缓存编码 | `commits.csv`、`file_changes.csv` 以 UTF-8 BOM 开头、CRLF 换行，可被中文 Windows Excel 识别；自动化断言见 `AnalysisCacheTest` 与 `DeliveryWalkthrough` |
 | 含中文的界面截图 | [p1-welcome.png](../screenshots/p1-welcome.png)、[p3-history.png](../screenshots/p3-history.png)、[p4-stats.png](../screenshots/p4-stats.png)、[p5-diff.png](../screenshots/p5-diff.png)、[p6-bookmarks.png](../screenshots/p6-bookmarks.png) |
 
@@ -104,8 +106,8 @@
 | 缓存命中打开（大型仓库） | 不到 300 ms | 10,336 条：中位数 **386 ms**（308–463 ms）；10,341 条：中位数 **295 ms**（256–375 ms） | 与 300 ms 估算接近；万条规模可能超过 300 ms，已更新设计文档中“P2 不出现”的表述 |
 | 缓存命中打开（小仓库 23 条） | 不到 300 ms | 中位数 **236 ms**（216–276 ms） | 符合 |
 | 增量打开（大型仓库，新增 5 条） | 数秒内 | **968 ms**，状态“已增量更新 5 条” | 符合 |
-| 一次筛选（大型仓库） | 数毫秒 | 仅作者（命中 3,491 条）：中位数 **0.40–2.01 ms**；作者 + 近 90 天 + 关键词（命中 38 条）：中位数 **0.91–1.33 ms**；P95 ≤ 3.5 ms | 优于估算 |
-| 一次统计（大型仓库） | 几十毫秒 | 全量 10,341 条：中位数 **2.90–7.67 ms**；筛选后 38 条：**< 0.1 ms**；P95 ≤ 10.3 ms | 优于估算 |
+| 一次筛选（大型仓库） | 数毫秒 | 仅作者（命中 3,491 条）：中位数 **0.40–2.01 ms**、P95 0.48–3.48 ms；作者 + 近 90 天 + 关键词（命中 38 条）：中位数 **0.91–1.33 ms**、P95 1.23–3.52 ms | 优于估算 |
+| 一次统计（大型仓库） | 几十毫秒 | 全量 10,336 条：中位数 **7.67 ms**；全量 10,341 条：中位数 **2.90 ms**；筛选后 38 条：**< 0.1 ms**；全量 P95 4.63–10.32 ms、筛选后 P95 0.15–0.63 ms | 优于估算 |
 | 缓存体积（大型仓库） | 约 6 MB（1 万提交、4 万变更） | **5.14 MB** = 5,384,785 字节：`commits.csv` 2,060,801 B、`file_changes.csv` 3,323,663 B、`meta.json` 321 B | 与估算一致；每提交行约 199 B、每文件变更行约 112 B |
 
 说明：缓存命中与增量耗时包含检查路径、Git 环境、读取 HEAD、校验缓存与解析 CSV；筛选/统计只度量内存计算，不含界面渲染与关键词 300 ms 防抖。两次独立进程运行（全量打开后、增量更新后）的结果分别列入，差异主要来自系统文件缓存与 JIT 状态。
@@ -122,12 +124,12 @@
 
 ## 6. 自动化测试与交付物核对
 
-- 全量测试命令：`.\mvnw.cmd test`（本机使用 `JAVA_HOME=$HOME/.jdks/ms-17.0.21.0.2 ./mvnw test`），结果 **Tests run: 630, Failures: 0, Errors: 0, Skipped: 0**（2026-12-15）。
+- 全量测试命令：`.\mvnw.cmd test`（本机使用 `JAVA_HOME=$HOME/.jdks/ms-17.0.21.0.2 ./mvnw test`），结果 **Tests run: 637, Failures: 0, Errors: 0, Skipped: 0**（2026-12-15，已同步 main 上 #77 的测试）。
 - 新增/更新的交付物：
   - `README.md`：功能、截图、运行要求、构建/运行/测试命令、`~/.gitviz` 每个文件的说明与可删除性；
   - `docs/testing.md`：测试情况说明、§3.8 映射、手工检查清单；
-  - `docs/delivery/acceptance-report.md` 与三份原始日志：本报告；
+  - `docs/delivery/acceptance-report.md`：本报告；同目录保存走查日志与实测日志（`walkthrough.log`、`benchmark-*.log`）及测试摘要 `test-summary.log`；
   - `docs/design/system-design.md`：实测结果与估算修正；
   - `docs/screenshots/*.png`：当前界面功能截图；
-  - `src/test/java/edu/pbl/gitviz/service/DeliveryBenchmark.java`、`src/test/java/edu/pbl/gitviz/delivery/DeliveryWalkthrough.java`、`ScreenshotApp.java` / `ScreenshotLauncher.java`：可复现的实测、走查与截图脚本（非 JUnit，不改变 630 个自动化用例的数量）。
+  - `src/test/java/edu/pbl/gitviz/service/DeliveryBenchmark.java`、`src/test/java/edu/pbl/gitviz/delivery/DeliveryWalkthrough.java`、`ScreenshotApp.java` / `ScreenshotLauncher.java`：可复现的实测、走查与截图脚本（非 JUnit，不改变 637 个自动化用例的数量）。
 - 未在本报告脚本内覆盖、仍列入手工检查清单的项目：用 Excel 实际打开 CSV、多显示器窗口位置恢复、真实鼠标拖放/系统目录选择器、P2 取消操作、P7/P10 对话框交互、全视觉矩阵检查（#67）。

@@ -53,7 +53,7 @@ macOS、Linux 或 Git Bash：
 ./mvnw test
 ```
 
-- `javafx:run` 启动程序，`test` 运行全部自动化测试（79 个测试类、630 个用例）。
+- `javafx:run` 启动程序，`test` 运行全部自动化测试（80 个测试类、637 个用例）。
 - 第一次运行会下载 Maven 和依赖，需要联网，可能要几分钟。
 - 在 IDE 里直接运行时，入口类选 `edu.pbl.gitviz.Launcher`。
 - 测试覆盖范围、系统设计文档 §3.8 逐条对应关系、需手工检查的项目见 [测试说明](docs/testing.md)；大仓库性能实测与四场景验收走查记录见 [交付验收报告](docs/delivery/acceptance-report.md)。

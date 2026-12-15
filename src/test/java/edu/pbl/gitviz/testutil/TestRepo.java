@@ -167,6 +167,14 @@ public final class TestRepo {
         return commitWith(message, "--allow-empty");
     }
 
+    /** 改写最新一条提交的说明（{@code git commit --amend}），说明经 UTF-8 文件传入。 */
+    public String amendMessage(String message) {
+        writeIdentity();
+        git("commit", "-q", "--amend", "--allow-empty-message", "--cleanup=verbatim",
+                "-F", messageFile(message).toString());
+        return advance(head());
+    }
+
     public TestRepo branch(String name) {
         git("branch", name);
         return this;

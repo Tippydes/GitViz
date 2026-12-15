@@ -8,7 +8,6 @@ import edu.pbl.gitviz.service.git.GitEnvironment;
 import edu.pbl.gitviz.service.git.GitService;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -50,6 +49,11 @@ public final class DeliveryBenchmark {
         Path repo = Path.of(args[0]).toAbsolutePath().normalize();
         Path dataDir = Path.of(args[1]).toAbsolutePath().normalize();
         String phase = args[2];
+        if (!List.of("open", "incremental", "all").contains(phase)) {
+            System.err.println("未知阶段: " + phase + "（可选 open|incremental|all）");
+            System.exit(2);
+            return;
+        }
         if (!Files.isDirectory(repo)) {
             System.err.println("仓库不存在: " + repo);
             System.exit(2);
@@ -70,13 +74,11 @@ public final class DeliveryBenchmark {
             } else {
                 session = measureIncrementalOpen(loader, repo, cacheRoot);
             }
-
-            if ("open".equals(phase) || "all".equals(phase) || "incremental".equals(phase)) {
-                measureCacheHit(loader, repo);
-            }
+            // 先等缓存与仓库记录全部落盘，再统计体积和测缓存命中，避免读到写到一半的目录
+            data.awaitWrites();
+            measureCacheHit(loader, repo);
             measureFilterAndStats(session);
             printCacheSizes(cacheRoot);
-            data.awaitWrites();
         } finally {
             data.close();
         }
