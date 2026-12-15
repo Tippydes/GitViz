@@ -37,8 +37,8 @@ macOS、Linux 或 Git Bash：
 | 脚本 | 位置 | 用途 | 运行方式（先编译并生成 classpath） |
 | --- | --- | --- | --- |
 | `DeliveryBenchmark` | `src/test/java/edu/pbl/gitviz/service/DeliveryBenchmark.java` | 在大仓库上实测首次全量打开、缓存命中、增量打开、筛选、统计与缓存体积（放在 `service` 包是为了使用包内的测试数据目录工具并直接度量服务层 API） | 见下 |
-| `DeliveryWalkthrough` | `src/test/java/edu/pbl/gitviz/delivery/DeliveryWalkthrough.java` | 用中文路径/中文提交说明仓库走查 §2.3.4 四个场景与验收标准 1–5，共 39 项 PASS/FAIL | 见下 |
-| `ScreenshotLauncher` | `src/test/java/edu/pbl/gitviz/delivery/ScreenshotLauncher.java`（应用类为同目录 `ScreenshotApp.java`） | 启动真实 `MainWindow`，截取 P1/P3/P4/P5/P6/P8/P9 页面为 PNG | 见下 |
+| `DeliveryWalkthrough` | `src/test/java/edu/pbl/gitviz/delivery/DeliveryWalkthrough.java` | 用中文路径/中文提交说明仓库走查 §2.3.4 四个场景与验收标准 1–5，共 40 项 PASS/FAIL | 见下 |
+| `ScreenshotLauncher` | `src/test/java/edu/pbl/gitviz/delivery/ScreenshotLauncher.java`（应用类为同目录 `ScreenshotApp.java`） | 启动真实 `MainWindow`，截取 P1、P3、P3 筛选生效、P4、P5、P6、带最近记录的 P1、P8、P9 共 9 张 PNG | 见下 |
 
 ```bash
 # 以 Windows + Git Bash 为例，JDK 17；PowerShell 把 $(cat ...) 换成 (Get-Content ...)
@@ -54,8 +54,9 @@ java -Dfile.encoding=UTF-8 -cp "$CP" edu.pbl.gitviz.service.DeliveryBenchmark <�
 # 四场景走查（自动创建中文路径演示仓库并输出逐项 PASS/FAIL）
 java -Dfile.encoding=UTF-8 -cp "$CP" edu.pbl.gitviz.delivery.DeliveryWalkthrough
 
-# 界面截图（user.home 指向临时目录以隔离 ~/.gitviz；会短暂弹出程序窗口）
-java -Dfile.encoding=UTF-8 -Duser.home=target/bench/shot-home -cp "$CP" \
+# 界面截图（会短暂弹出程序窗口；数据目录由工具自己隔离到 <screenshotDir>/home/.gitviz 并每次清空，
+# 不需要 -Duser.home，也不会碰真实的 ~/.gitviz）
+java -Dfile.encoding=UTF-8 -cp "$CP" \
      edu.pbl.gitviz.delivery.ScreenshotLauncher "target/验收演示/第9组-记账本" "target/bench/shots"
 ```
 
@@ -104,7 +105,7 @@ java -Dfile.encoding=UTF-8 -Duser.home=target/bench/shot-home -cp "$CP" \
 
 ## 5. 需要手工检查的项目
 
-以下项目依赖真实桌面环境、真实 Excel 或多显示器，未纳入自动化测试；本次交付用 `ScreenshotLauncher` 截取了 P1/P3/P4/P5/P6/P8/P9 的界面截图、用 `DeliveryWalkthrough` 在服务层走查了 §2.3.4 四场景（记录见 [验收报告](delivery/acceptance-report.md)），但下面各项均未由脚本完成，需在真机上人工复核：
+以下项目依赖真实桌面环境、真实 Excel 或多显示器，未纳入自动化测试；本次交付用 `ScreenshotLauncher` 截取了 P1/P3/P3 筛选生效/P4/P5/P6/带最近记录的 P1/P8/P9 的界面截图、用 `DeliveryWalkthrough` 在服务层走查了 §2.3.4 四场景（记录见 [验收报告](delivery/acceptance-report.md)），但下面各项均未由脚本完成，需在真机上人工复核：
 
 1. **用 Excel 打开 CSV 中文不乱码**：打开 `~/.gitviz/cache/{repoId}/commits.csv` 与 `file_changes.csv`，确认中文提交说明与中文路径正常显示、无乱码（自动化已断言文件以 UTF-8 BOM 开头并使用 CRLF）。
 2. **多显示器下窗口位置恢复**：在副屏移动/调整窗口后退出再启动，窗口回到原显示器原位置；把窗口拖到副屏再拔掉副屏后启动，窗口回到主屏居中显示（不落在屏幕外）。

@@ -71,6 +71,7 @@ public final class DeliveryWalkthrough {
         Path cacheRoot = new DataDirectory(dataRoot).cacheDirectory();
         Clock clock = Clock.systemDefaultZone();
 
+        // 必须放在 GitViz 仓库工作区之外：放在 target 下会被 git 向上发现 GitViz 自己的 .git，变成有效仓库
         Path notGit = Files.createTempDirectory("gitviz-walkthrough-notgit-");
         Files.writeString(notGit.resolve("说明.txt"), "普通文档目录\n");
         Path dataBefore = dataRoot.resolve("repositories.json");
@@ -83,7 +84,6 @@ public final class DeliveryWalkthrough {
              SettingsService settings = SettingsService.open(persistence)) {
             BookmarkService bookmarks = BookmarkService.open(persistence, registry);
             FilterPresetService presets = FilterPresetService.open(persistence, registry);
-            RepositoryRemovalService removal = new RepositoryRemovalService(registry, bookmarks, presets);
             RepositoryLoader loader = registry.newLoader(new GitService());
 
             // 场景三：选错目录（打开非 Git 目录）
@@ -120,19 +120,26 @@ public final class DeliveryWalkthrough {
             registry.recordOpened(record);
 
             // 场景一：(4) 筛选（作者 + 时间 + 关键词（且））
+            LocalDate today = LocalDate.of(2026, 12, 15);
             TimeDisplay display = TimeDisplay.defaults();
             FilterState state = new FilterState();
             state.authorEmails().add("zhangming@example.com");
-            state.criteria(LocalDate.of(2026, 12, 15));
             state.keywordProperty().set("筛选");
-            FilterCriteria criteria = state.criteria(LocalDate.of(2026, 12, 15));
+            FilterCriteria criteria = state.criteria(today);
             List<CommitRecord> filtered = CommitFilter.matching(first.commits(), criteria, display);
             check("按作者 + 关键词筛选得到预期提交: " + filtered.size() + " 条",
                     filtered.size() == 2 && filtered.stream().allMatch(c -> c.subject().contains("筛选")));
             FilterCriteria byDate = new FilterCriteria(Set.of(), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), false, "");
             List<CommitRecord> december = CommitFilter.matching(first.commits(), byDate, display);
             check("按时间范围筛选（2026-12）得到预期提交: " + december.size() + " 条",
-                    december.size() == 6 && december.stream().allMatch(c -> c.subject().length() > 0));
+                    december.size() == 6 && december.stream().allMatch(c -> display.displayDate(c)
+                            .map(d -> d.getYear() == 2026 && d.getMonthValue() == 12).orElse(false)));
+            // 场景一：(7) 点"重置"恢复全部条件（§2.2.2 ③）
+            state.reset();
+            List<CommitRecord> afterReset = CommitFilter.matching(first.commits(), state.criteria(today), display);
+            check("点重置后恢复全部条件: " + afterReset.size() + " 条",
+                    state.criteria(today).isAll()
+                            && afterReset.size() == CommitFilter.matching(first.commits(), FilterCriteria.all(), display).size());
 
             // 场景一：(4) 统计
             StatsService.Report report = StatsService.summarize(first.commits(), FilterCriteria.all(), display);
@@ -296,6 +303,9 @@ public final class DeliveryWalkthrough {
                     && bookmarks.forRepository(current.repoId()).isEmpty()
                     && presets.forRepository(current.repoId()).isEmpty());
         }
+
+        // 非 Git 目录建在系统临时目录里，走完即清理
+        deleteTree(notGit);
 
         System.out.println("\n== 走查汇总 ==");
         System.out.println("通过 " + passed + " 项，失败 " + FAILURES.size() + " 项");

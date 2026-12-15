@@ -25,6 +25,8 @@
 | ![欢迎页](docs/screenshots/p1-welcome.png) | ![贡献统计](docs/screenshots/p4-stats.png) |
 | **提交详情与差异（P5）** | **书签笔记（P6）** |
 | ![提交详情](docs/screenshots/p5-diff.png) | ![书签笔记](docs/screenshots/p6-bookmarks.png) |
+| **筛选生效（P3）** | **最近仓库列表（P1）** |
+| ![筛选生效](docs/screenshots/p3-filtered.png) | ![最近仓库列表](docs/screenshots/p1-welcome-recent.png) |
 | **设置（P8）** | **错误提示（P9）** |
 | ![设置](docs/screenshots/p8-settings.png) | ![错误提示](docs/screenshots/p9-error.png) |
 

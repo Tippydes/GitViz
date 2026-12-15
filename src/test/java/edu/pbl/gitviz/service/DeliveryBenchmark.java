@@ -29,11 +29,12 @@ import java.util.stream.Stream;
  * <pre>
  * mvnw.cmd -q -DskipTests test-compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt -DincludeScope=test
  * java -Dfile.encoding=UTF-8 -cp "target/test-classes;target/classes;$(cat target/cp.txt)" \
- *      edu.pbl.gitviz.service.DeliveryBenchmark &lt;repoPath&gt; &lt;dataDir&gt; open|incremental|all
+ *      edu.pbl.gitviz.service.DeliveryBenchmark &lt;repoPath&gt; &lt;dataDir&gt; open|incremental
  * </pre>
  *
  * <p>open 阶段会写入缓存与 repositories.json（数据目录由调用方指定，通常是 target/bench/data，不触碰真实的
- * {@code ~/.gitviz}）；改完增量提交后用同一个数据目录再次以 incremental 运行。
+ * {@code ~/.gitviz}）；改完增量提交后用同一个数据目录再次以 incremental 运行。增量阶段依赖"先跑过 open"，
+ * 所以没有 all 阶段：两个阶段之间必须由人在仓库里新增提交。
  */
 public final class DeliveryBenchmark {
 
@@ -42,15 +43,15 @@ public final class DeliveryBenchmark {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3) {
-            System.err.println("用法: DeliveryBenchmark <repoPath> <dataDir> open|incremental|all");
+            System.err.println("用法: DeliveryBenchmark <repoPath> <dataDir> open|incremental");
             System.exit(2);
             return;
         }
         Path repo = Path.of(args[0]).toAbsolutePath().normalize();
         Path dataDir = Path.of(args[1]).toAbsolutePath().normalize();
         String phase = args[2];
-        if (!List.of("open", "incremental", "all").contains(phase)) {
-            System.err.println("未知阶段: " + phase + "（可选 open|incremental|all）");
+        if (!List.of("open", "incremental").contains(phase)) {
+            System.err.println("未知阶段: " + phase + "（可选 open|incremental）");
             System.exit(2);
             return;
         }
@@ -69,7 +70,7 @@ public final class DeliveryBenchmark {
             Path cacheRoot = new DataDirectory(data.dataRoot()).cacheDirectory();
 
             RepositorySession session;
-            if ("open".equals(phase) || "all".equals(phase)) {
+            if ("open".equals(phase)) {
                 session = measureFullOpen(loader, registry, repo, cacheRoot);
             } else {
                 session = measureIncrementalOpen(loader, repo, cacheRoot);

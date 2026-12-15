@@ -6,6 +6,7 @@ import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.model.StyleMode;
 import edu.pbl.gitviz.model.Theme;
 import edu.pbl.gitviz.model.ThemePalette;
+import edu.pbl.gitviz.service.FilterState;
 import edu.pbl.gitviz.service.RepositorySession;
 import edu.pbl.gitviz.testutil.TestRepo;
 import edu.pbl.gitviz.ui.AppContext;
@@ -34,12 +35,14 @@ import java.util.stream.Stream;
 /**
  * #21 交付验证用的界面截图工具：驱动真实的 {@link MainWindow} 打开演示仓库，把各页面快照写为 PNG。
  *
- * <p>不是自动化测试（类名不含 Test），也不纳入 surefire。运行前用 {@code -Duser.home=<临时目录>} 隔离
- * {@code ~/.gitviz}，主类选 {@link ScreenshotLauncher}。
+ * <p>不是自动化测试（类名不含 Test），也不纳入 surefire。数据目录由工具自己隔离到输出目录下的
+ * {@code home/.gitviz}（见 {@link #prepare(String[])}），不需要也不接受外部 {@code -Duser.home}，
+ * 主类选 {@link ScreenshotLauncher}。
  *
  * <p>用法：{@code ScreenshotLauncher <demoBaseDir> <screenshotDir>}
  * 先在 demoBaseDir 里用 {@link TestRepo} 造一个中文路径、中文提交说明的演示仓库，再依次截取
- * P1 欢迎页、P3 提交历史、P4 贡献统计、P5 提交差异、P6 书签笔记与带最近记录的 P1。
+ * P1 欢迎页、P3 提交历史、P3 筛选生效、P4 贡献统计、P5 提交差异、P6 书签笔记、带最近记录的 P1、
+ * P9 错误提示与 P8 设置。
  */
 public final class ScreenshotApp extends Application {
 
@@ -71,6 +74,15 @@ public final class ScreenshotApp extends Application {
         Path notGit = Files.createTempDirectory("gitviz-notgit-");
         Files.writeString(notGit.resolve("说明.txt"), "这里只是存放文档的普通文件夹，不是 Git 仓库。\n");
         Files.createDirectories(out);
+        // MainWindow 走 AppContext.createDefault()，数据目录固定是 user.home/.gitviz。这里无条件改写
+        // user.home，绝不依赖调用方记得传 -Duser.home：漏传时程序会写用户真实数据并抢占 app.lock。
+        // 目录归本工具所有，每次运行先清空：残留的 repositories.json / settings.json 会让程序恢复上次的
+        // 子页与缓存状态，截出来的"P3"就不再是首次打开的 P3。
+        Path home = out.resolve("home");
+        deleteTree(home);
+        Files.createDirectories(home);
+        System.setProperty("user.home", home.toString());
+        System.out.println("数据目录已隔离到: " + home.resolve(".gitviz"));
         configure(base.resolve("repo"), notGit, out);
     }
 
@@ -109,8 +121,8 @@ public final class ScreenshotApp extends Application {
                 return false;
             }
             session = current;
-            Object stage2 = field(window, "stage2Token");
-            return current.statsReady() && stage2 == null;
+            Object stage2Token = field(window, "stage2Token");
+            return current.statsReady() && stage2Token == null;
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -119,24 +131,40 @@ public final class ScreenshotApp extends Application {
     private void captureWorkspace() {
         after(500, () -> {
             snapshot("p3-history.png");
-            // 给两条提交写书签，供 P6 截图与 P3 书签标记使用
             try {
-                addBookmarks();
                 Object workspace = field(window, "workspaceView");
-                Method setSession = workspace.getClass().getMethod("setSession",
-                        RepositorySession.class, List.class, boolean.class);
-                setSession.invoke(workspace, session,
-                        context.registry().recentRepositories(context.settings().maxRecentRepos()), false);
-                Method showStats = workspace.getClass().getMethod("showStats");
-                showStats.invoke(workspace);
+                // 验收标准 2（按作者或时间筛选）需要一张筛选生效的 P3 截图，截完立刻重置回"全部"
+                FilterState filterState = (FilterState) field(workspace, "filterState");
+                filterState.onlyAuthor("zhangming@example.com");
+                filterState.keywordProperty().set("筛选");
+                after(500, () -> {
+                    snapshot("p3-filtered.png");
+                    filterState.reset();
+                    captureBookmarksAndStats(workspace);
+                });
             } catch (ReflectiveOperationException e) {
                 fail(e);
-                return;
             }
-            after(700, () -> {
-                snapshot("p4-stats.png");
-                openDetail();
-            });
+        });
+    }
+
+    private void captureBookmarksAndStats(Object workspace) {
+        // 给两条提交写书签，供 P6 截图与 P3 书签标记使用
+        try {
+            addBookmarks();
+            Method setSession = workspace.getClass().getMethod("setSession",
+                    RepositorySession.class, List.class, boolean.class);
+            setSession.invoke(workspace, session,
+                    context.registry().recentRepositories(context.settings().maxRecentRepos()), false);
+            Method showStats = workspace.getClass().getMethod("showStats");
+            showStats.invoke(workspace);
+        } catch (ReflectiveOperationException e) {
+            fail(e);
+            return;
+        }
+        after(700, () -> {
+            snapshot("p4-stats.png");
+            openDetail();
         });
     }
 
@@ -301,7 +329,26 @@ public final class ScreenshotApp extends Application {
     private void finish() {
         stage.hide();
         context.shutdown();
+        deleteTree(notGitPath);
         Platform.exit();
+    }
+
+    /** 递归删除目录；只用于本工具自己创建的目录（演示仓库、隔离数据目录、系统临时目录里的非 Git 目录）。 */
+    private static void deleteTree(Path root) {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.delete(p);
+                } catch (IOException ignored) {
+                    // 清理失败时后续步骤（git init、启动程序）会给出更明确的错误
+                }
+            });
+        } catch (IOException ignored) {
+            // 同上
+        }
     }
 
     private static Object field(Object target, String name) throws ReflectiveOperationException {
@@ -312,23 +359,14 @@ public final class ScreenshotApp extends Application {
 
     private static void fail(Throwable error) {
         error.printStackTrace();
+        deleteTree(notGitPath);
         Platform.exit();
         System.exit(1);
     }
 
     /** 用 TestRepo 造一个带中文路径、中文提交说明、三个作者与多类文件的演示仓库。 */
     private static void makeDemoRepository(Path base) throws Exception {
-        if (Files.exists(base)) {
-            try (Stream<Path> walk = Files.walk(base)) {
-                walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-                    try {
-                        Files.delete(p);
-                    } catch (IOException ignored) {
-                        // 清理失败时 git init 会给出更明确的错误
-                    }
-                });
-            }
-        }
+        deleteTree(base);
         Files.createDirectories(base);
         TestRepo repo = TestRepo.init(base);
         repo.author("张明", "zhangming@example.com").at("2026-09-02T09:15:00+08:00")
