@@ -1504,276 +1504,335 @@
     -fx-font-size: 0.857em;
 }
 
-/* ---------- P4 贡献统计（§2.2.3） ---------- */
+/* ---------- P4 贡献统计（§2.2.3；ui-design-spec.md §6.5） ---------- */
 
-.stats-scroll {
+/* 滚动容器与画布同色；页面内的卡片统一挂 .gv-card（12px 圆角 + outline-variant 描边），
+   阴影由文件末尾的海拔清单按主题挂，这里只补 P4 的统一内边距 */
+.gv-stats-scroll {
     -fx-background-color: -gv-surface;
     -fx-background: -gv-surface;
     -fx-border-color: transparent;
 }
 
-.stats-scroll > .viewport {
+.gv-stats-scroll > .viewport {
     -fx-background-color: -gv-surface;
 }
 
-.stats-view {
+.gv-stats-view {
     -fx-background-color: -gv-surface;
 }
 
-.stats-card {
-    -fx-background-color: -gv-card;
-    -fx-background-radius: 8;
-    -fx-border-color: -gv-border;
-    -fx-border-radius: 8;
-    -fx-padding: 14 16;
+.gv-stats-view .gv-card {
+    -fx-padding: 12 16;
 }
 
-.stats-scope-card {
-    -fx-padding: 10 14;
-}
-
-.stats-scope-badge {
-    -fx-background-color: -gv-surface;
-    -fx-border-color: -gv-border;
-    -fx-border-radius: 4;
-    -fx-background-radius: 4;
-    -fx-padding: 2 8;
+/* 范围条：卡片内边距由 `.gv-stats-view .gv-card` 统一给，这里不再单写同值规则（权重更低，
+   写了也会被那条盖住）；徽章改胶囊（ui-design-spec.md §4.3 的 9999 档），说明文字占满中间，两个入口靠右 */
+.gv-scope-badge {
+    -fx-background-color: -gv-accent-soft;
+    -fx-background-radius: 9999;
+    -fx-border-color: -gv-info-border;
+    -fx-border-radius: 9999;
+    -fx-padding: 4 12;
     -fx-font-weight: bold;
     -fx-font-size: 0.857em;
-    -fx-text-fill: -gv-text;
+    -fx-text-fill: -md-sys-color-on-primary-container;
 }
 
-.stats-scope-text {
+.gv-scope-text {
     -fx-text-fill: -gv-text;
     -fx-font-size: 0.929em;
 }
 
-.stats-scope-hint {
+.gv-scope-hint {
     -fx-font-size: 0.857em;
 }
 
-.stats-overview-card {
-    -fx-padding: 12 16;
+/* "修改筛选 / 重置筛选"都是次级按钮，只改 P3 的 FilterState（ui-design-spec.md §8.1） */
+.gv-scope-action {
+    -fx-font-size: 0.857em;
+    -fx-padding: 4 12;
+    -fx-background-color: -gv-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-text-fill: -gv-text;
+    -fx-cursor: hand;
 }
 
-.stats-card-title {
+/* KPI 卡：标题与副标题都写口径，数值是唯一的大字；增删用领域语义色 */
+.gv-kpi-card {
+    -fx-spacing: 4;
+}
+
+.gv-kpi-title {
     -fx-font-size: 0.857em;
 }
 
-.stats-card-value {
+.gv-kpi-value {
     -fx-font-size: 1.571em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
 }
 
-.stats-overview-card .additions {
+.gv-kpi-card .additions {
     -fx-text-fill: -gv-addition;
 }
 
-.stats-overview-card .deletions {
+.gv-kpi-card .deletions {
     -fx-text-fill: -gv-deletion;
 }
 
-.stats-card-sub {
+.gv-kpi-sub {
     -fx-font-size: 0.857em;
 }
 
-.stats-chart-subtitle {
+.gv-chart-subtitle {
     -fx-font-size: 0.857em;
 }
 
-.stats-granularity-bar {
-    -fx-spacing: 0;
+/* 粒度切换是分段控件（ui-design-spec.md §6.5），不是统计范围切换：三颗独立胶囊，与 P3 的视图切换同一套写法 */
+.gv-btn-group {
+    -fx-spacing: 4;
 }
 
-.stats-granularity-button {
+.gv-btn-group .toggle-button {
     -fx-font-size: 0.857em;
-    -fx-padding: 3 10;
+    -fx-padding: 4 12;
     -fx-background-color: -gv-surface;
+    -fx-background-radius: 8;
     -fx-border-color: -gv-border;
-    -fx-border-radius: 0;
-    -fx-background-radius: 0;
-    -fx-text-fill: -gv-text;
+    -fx-border-radius: 8;
+    -fx-text-fill: -gv-muted;
+    -fx-cursor: hand;
 }
 
-.stats-granularity-button:selected {
-    -fx-background-color: -gv-nav-selected;
-    -fx-border-color: -gv-nav-selected;
+/* 全局 `.toggle-button:hover` / `:pressed` 与上面的 `.gv-btn-group .toggle-button` 同权重、出现更早，
+   单层不透明底色会把 8% / 10% 状态层整条盖掉；这里补成两层（底色在下、叠加在上，ui-design-spec.md §4.5）。
+   写在 `:selected` 之前：选中的按钮悬停或按下时仍保持选中底色 */
+.gv-btn-group .toggle-button:hover {
+    -fx-background-color: -gv-surface, -md-sys-color-state-hover;
+}
+
+.gv-btn-group .toggle-button:pressed {
+    -fx-background-color: -gv-surface, -md-sys-color-state-pressed;
+}
+
+.gv-btn-group .toggle-button:selected {
+    -fx-background-color: -gv-accent-soft;
+    -fx-border-color: -gv-info-border;
     -fx-text-fill: -md-sys-color-on-primary-container;
     -fx-font-weight: bold;
 }
 
-.stats-bar-chart .chart-plot-background,
-.stats-line-chart .chart-plot-background {
+/* 全局 `.toggle-button:focused` / `:disabled` 同样与 `.gv-btn-group .toggle-button` 同权重、
+   出现更早，会分别被单层底色/文字色盖掉（ui-design-spec.md §4.5）：焦点环按全局写法保留
+   多层背景并在最上层追加 10% 叠加，禁用态同时置灰容器与文字。写在 `:selected` 之后，
+   保证聚焦或禁用时状态层优先 */
+.gv-btn-group .toggle-button:focused {
+    -fx-focus-color: -gv-accent;
+    -fx-faint-focus-color: -md-sys-color-primary-container;
+    -fx-background-color:
+        -fx-focus-color, -fx-inner-border, -gv-surface,
+        -fx-faint-focus-color, -gv-surface, -md-sys-color-state-focus;
+    -fx-background-insets: -2, 1, 2, -1.4, 2.6, 2.6;
+    -fx-background-radius: 4, 2, 1, 4, 1, 1;
+}
+
+.gv-btn-group .toggle-button:disabled {
+    -fx-background-color: -gv-surface, -md-sys-color-state-disabled-container;
+    -fx-text-fill: -md-sys-color-state-disabled-text;
+}
+
+/* 绘图区不画底色、纵向网格线去掉，只留横向虚线（弱化到边框色），避免与卡片底色叠出灰块 */
+.gv-chart .chart-plot-background {
     -fx-background-color: transparent;
 }
 
-.stats-bar-chart .chart-vertical-grid-lines,
-.stats-line-chart .chart-vertical-grid-lines {
+.gv-chart .chart-vertical-grid-lines {
     -fx-stroke: transparent;
 }
 
-.stats-bar-chart .chart-horizontal-grid-lines,
-.stats-line-chart .chart-horizontal-grid-lines {
+.gv-chart .chart-horizontal-grid-lines {
     -fx-stroke: -gv-border;
     -fx-stroke-dash-array: 2 4;
 }
 
-.stats-bar-chart .default-color0.chart-bar {
+.gv-bar-chart .default-color0.chart-bar {
     -fx-bar-fill: -gv-accent;
-    -fx-background-radius: 3 3 0 0;
+    -fx-background-radius: 4 4 0 0;
 }
 
-.stats-bar-chart .default-color0.chart-bar.stats-bar-other {
+.gv-bar-chart .default-color0.chart-bar.gv-bar-other {
     -fx-bar-fill: -gv-neutral;
 }
 
-.stats-bar-value {
+.gv-bar-value {
     -fx-font-size: 0.786em;
     -fx-text-fill: -gv-muted;
 }
 
-.stats-line-chart .default-color0.chart-series-line {
+/* 折线只做 primary 描边 + 数据点；面积渐变要自绘 Path，ui-design-spec.md §6.5 已注明不采用 */
+.gv-line-chart .default-color0.chart-series-line {
     -fx-stroke: -gv-accent;
     -fx-stroke-width: 2px;
 }
 
-.stats-line-chart .default-color0.chart-line-symbol {
+.gv-line-chart .default-color0.chart-line-symbol {
     -fx-background-color: -gv-accent, -gv-card;
     -fx-background-insets: 0, 2;
-    -fx-background-radius: 5px;
-    -fx-padding: 4px;
+    -fx-background-radius: 9999;
+    -fx-padding: 4;
 }
 
-.stats-empty-card {
+.gv-empty-card {
     -fx-min-height: 260;
 }
 
-.stats-footer {
-    -fx-padding: 2 4;
+/* 空状态卡的内容居中、留白比普通卡大一圈：选择器要与 `.gv-stats-view .gv-card` 同权重才盖得住，
+   写在它之后即生效（ui-design-spec.md §4.2 的 24 档；原来的 48 不在六档里） */
+.gv-stats-view .gv-empty-card {
+    -fx-padding: 24;
 }
 
-.stats-disclaimer {
+.gv-stats-footer {
+    -fx-padding: 0 4;
+}
+
+.gv-disclaimer {
     -fx-font-size: 0.857em;
 }
 
-.stats-help-button {
+.gv-help-button {
     -fx-font-size: 0.857em;
-    -fx-padding: 3 10;
+    -fx-padding: 4 12;
 }
 
-.stats-legend-swatch {
+/* 图例同时有色块与文字：只有色块的分图例在深色主题下最难分辨 */
+.gv-legend-swatch {
     -fx-min-width: 10px;
     -fx-pref-width: 10px;
     -fx-max-width: 10px;
     -fx-min-height: 10px;
     -fx-pref-height: 10px;
     -fx-max-height: 10px;
-    -fx-background-radius: 2;
+    -fx-background-radius: 4;
 }
 
-.stats-legend-add {
+.gv-legend-swatch.is-add {
     -fx-background-color: -gv-addition;
 }
 
-.stats-legend-del {
+.gv-legend-swatch.is-del {
     -fx-background-color: -gv-deletion;
 }
 
-.stats-legend-label {
+.gv-legend-label {
     -fx-font-size: 0.857em;
 }
 
-.stats-stacked-scroll {
+/* 堆叠条形图：滚动区不画背景与边框，行悬停用状态层 */
+.gv-stacked-scroll {
     -fx-background-color: transparent;
     -fx-background: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0;
 }
 
-.stats-stacked-scroll > .viewport {
+.gv-stacked-scroll > .viewport {
     -fx-background-color: transparent;
 }
 
-.stats-stacked-list {
-    -fx-padding: 4 2 4 0;
+.gv-stacked-list {
+    -fx-padding: 4 0;
 }
 
-.stats-stacked-row {
-    -fx-padding: 3 4;
+.gv-stacked-row {
+    -fx-padding: 4;
     -fx-background-radius: 4;
 }
 
-.stats-stacked-row:hover {
-    -fx-background-color: -gv-surface;
+.gv-stacked-row:hover {
+    -fx-background-color: -gv-hover;
 }
 
-.stats-stacked-author {
+.gv-stacked-author {
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-text;
 }
 
-.stats-stacked-add {
+.gv-stacked-add {
     -fx-background-color: -gv-addition;
 }
 
-.stats-stacked-del {
+.gv-stacked-del {
     -fx-background-color: -gv-deletion;
 }
 
-.stats-stacked-left {
-    -fx-background-radius: 3 0 0 3;
+.gv-stacked-left {
+    -fx-background-radius: 4 0 0 4;
 }
 
-.stats-stacked-right {
-    -fx-background-radius: 0 3 3 0;
+.gv-stacked-right {
+    -fx-background-radius: 0 4 4 0;
 }
 
-.stats-stacked-solo {
-    -fx-background-radius: 3;
-}
-
-.stats-stacked-total {
-    -fx-font-size: 0.857em;
-}
-
-.stats-author-table {
-    -fx-border-color: -gv-border;
-    -fx-border-radius: 4;
+.gv-stacked-solo {
     -fx-background-radius: 4;
 }
 
-.stats-author-table .column-header .label {
+.gv-stacked-total {
     -fx-font-size: 0.857em;
 }
 
-.stats-author-table .table-cell {
-    -fx-font-size: 0.857em;
-    -fx-alignment: center-left;
+/* 作者明细表：表头用次级容器色，数字列等宽右对齐便于纵向比对（ui-design-spec.md §6.5） */
+.gv-author-table {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
 }
 
-.stats-author-table .table-cell.stats-table-num {
+.gv-author-table .column-header-background {
+    -fx-background-color: -md-sys-color-surface-container-low;
+}
+
+.gv-author-table .column-header,
+.gv-author-table .filler {
+    -fx-background-color: transparent;
+}
+
+.gv-author-table .column-header .label {
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+}
+
+.gv-author-table .table-row-cell {
+    -fx-background-color: transparent;
+}
+
+/* 单元格文字保持 modena 默认色与左对齐（string 列）：这里不能再写 `-fx-text-fill`，
+   它会以 (0,2,0) 压掉 `.additions` / `.deletions` 的 (0,1,0)，作者表的增删数字就丢了语义色 */
+.gv-author-table .table-cell {
+    -fx-font-size: 0.857em;
+}
+
+.gv-num {
+    -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
     -fx-alignment: center-right;
 }
 
-.stats-author-table .table-row-cell:filled:selected .additions,
-.stats-author-table .table-row-cell:filled:selected .deletions {
-    -fx-text-fill: -gv-on-accent;
-}
-
-.stats-edit-filters {
-    -fx-font-size: 0.857em;
-    -fx-padding: 3 10;
-}
-
-.stats-clickable-bar,
-.stats-stacked-clickable,
-.stats-author-table .table-row-cell:filled:hover {
+/* 悬停为 8% 状态层；写在选中之前，同一行既选中又悬停时选中底色优先 */
+.gv-clickable {
     -fx-cursor: hand;
 }
 
-.stats-author-table .table-row-cell:filled:hover {
-    -fx-background-color: -gv-surface;
+.gv-author-table .table-row-cell:filled:hover {
+    -fx-cursor: hand;
+    -fx-background-color: -gv-hover;
+}
+
+/* 选中行用 -gv-accent-soft 浅底：增删数字保留自己的语义色，不必翻成 on-accent 白字 */
+.gv-author-table .table-row-cell:filled:selected {
+    -fx-background-color: -gv-accent-soft;
 }
 
 /* ---------- P8 设置对话框（#18） ---------- */
@@ -2103,8 +2162,6 @@
 .root .recent-panel,
 .root .gv-filter-bar,
 .root .gv-summary-card,
-.root .stats-card,
-.root .stats-overview-card,
 .root .gv-commit-header,
 .root .gv-detail-pane {
     -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.05), 6, 0, 0, 2);
@@ -2121,8 +2178,6 @@
 .root.dark .recent-panel,
 .root.dark .gv-filter-bar,
 .root.dark .gv-summary-card,
-.root.dark .stats-card,
-.root.dark .stats-overview-card,
 .root.dark .gv-commit-header,
 .root.dark .gv-detail-pane {
     -fx-effect: null;
@@ -2164,7 +2219,6 @@
 }
 
 /* 二级卡片与提示条 8 → 12 */
-.root.gv-m3-expressive .stats-card,
 .root.gv-m3-expressive .notice-banner,
 .root.gv-m3-expressive .bookmark-card,
 .root.gv-m3-expressive .gv-summary-overview,
