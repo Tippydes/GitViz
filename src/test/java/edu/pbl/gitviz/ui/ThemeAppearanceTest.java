@@ -69,16 +69,29 @@ class ThemeAppearanceTest {
         for (ThemePalette palette : ThemePalette.values()) {
             for (boolean dark : List.of(false, true)) {
                 Map<String, String> tokens = effectiveTokens(palette, dark);
+                List<String> surfaces = List.of("surface", "surface-container-lowest",
+                        "surface-container-low", "surface-container", "surface-container-high",
+                        "surface-container-highest");
                 for (String fg : List.of("on-surface", "on-surface-variant")) {
-                    for (String bg : List.of("surface", "surface-container-lowest",
-                            "surface-container-low", "surface-container", "surface-container-high",
-                            "surface-container-highest")) {
+                    for (String bg : surfaces) {
                         assertContrast(tokens, fg, bg, 4.5, palette, dark, failures);
                     }
+                }
+                // 差异区行号用弱化档，最常落在画布与卡片上
+                for (String bg : List.of("surface", "surface-container-lowest")) {
+                    assertContrast(tokens, "on-surface-variant-muted", bg, 4.5, palette, dark, failures);
                 }
                 for (String bg : List.of("surface", "surface-container-lowest",
                         "surface-container-low", "surface-container")) {
                     assertContrast(tokens, "primary", bg, 4.5, palette, dark, failures);
+                }
+                // 非默认色板收得更严：弱化文字与 primary 在 6 级表面上都满足 AA
+                if (palette != ThemePalette.COBALT) {
+                    for (String fg : List.of("on-surface-variant-muted", "primary")) {
+                        for (String bg : surfaces) {
+                            assertContrast(tokens, fg, bg, 4.5, palette, dark, failures);
+                        }
+                    }
                 }
                 assertContrast(tokens, "on-primary", "primary", 4.5, palette, dark, failures);
                 assertContrast(tokens, "on-primary-container", "primary-container", 4.5, palette, dark, failures);
@@ -115,14 +128,25 @@ class ThemeAppearanceTest {
                 .filter(selector -> selector.startsWith(".root.gv-m3-expressive "))
                 .toList();
         assertFalse(expressiveSelectors.isEmpty(), "高表现力类应有形状覆写规则");
-        assertTrue(radiiOf(".root.gv-m3-expressive .button").contains("9999"),
+        assertTrue(radiiOf(".root.gv-m3-expressive .button:default").contains("9999"),
                 "高表现力下主按钮应为全圆角胶囊");
-        assertTrue(radiiOf(".root.gv-m3-expressive .toggle-button").contains("9999"),
-                "高表现力下开关式按钮 / 筛选胶囊应为全圆角胶囊");
+        assertTrue(radiiOf(".root.gv-m3-expressive .bookmark-tag-filter").contains("9999"),
+                "高表现力下筛选胶囊应为全圆角胶囊");
+        assertTrue(radiiOf(".root.gv-m3-expressive .git-pill").contains("9999"),
+                "高表现力下状态胶囊应为全圆角胶囊");
+        assertFalse(rules.containsKey(".root.gv-m3-expressive .button"),
+                "次级按钮与图标按钮不能全部变成胶囊");
         assertTrue(radiiOf(".root.gv-m3-expressive .gv-card").contains("16"),
                 "高表现力下卡片圆角应比标准的 12 放大一档");
         assertTrue(radiiOf(".root.gv-m3-expressive .gv-diff-note").contains("12"),
                 "提示条圆角 8 → 12");
+        List<String> allowedRadii = List.of("0", "4", "8", "12", "16", "24", "9999");
+        for (String selector : expressiveSelectors) {
+            for (String radius : radiiOf(selector)) {
+                assertTrue(allowedRadii.contains(radius),
+                        selector + " 的圆角 " + radius + " 不在 §4.3 允许的档位内");
+            }
+        }
         assertTrue(expressiveSelectors.stream().noneMatch(selector ->
                         selector.contains(".gv-diff-line") || selector.contains(".gv-diff-code")
                                 || selector.contains(".gv-commit-list") || selector.contains(".gv-file-list")),

@@ -184,15 +184,15 @@
 .root.gv-palette-pine {
     -md-sys-color-on-surface: #0B1F1D;
     -md-sys-color-on-surface-variant: #3F5A57;
-    -md-sys-color-on-surface-variant-muted: #55706D;
+    -md-sys-color-on-surface-variant-muted: #4B6764;
     -md-sys-color-outline: #84A09C;
     -md-sys-color-outline-variant: #D5E3E1;
     -md-sys-color-surface: #F5FAF9;
     -md-sys-color-surface-container-lowest: #FFFFFF;
-    -md-sys-color-surface-container-low: #EBF5F3;
-    -md-sys-color-surface-container: #E5F1EF;
-    -md-sys-color-surface-container-high: #DCECE9;
-    -md-sys-color-surface-container-highest: #D0E4E0;
+    -md-sys-color-surface-container-low: #F1F8F7;
+    -md-sys-color-surface-container: #EEF6F4;
+    -md-sys-color-surface-container-high: #EAF3F1;
+    -md-sys-color-surface-container-highest: #E6F0EE;
     -md-sys-color-primary: #0F766E;
     -md-sys-color-on-primary: #FFFFFF;
     -md-sys-color-primary-container: #CCFBF1;
@@ -226,7 +226,7 @@
 .root.gv-palette-violet {
     -md-sys-color-on-surface: #170F2E;
     -md-sys-color-on-surface-variant: #4C4168;
-    -md-sys-color-on-surface-variant-muted: #675A85;
+    -md-sys-color-on-surface-variant-muted: #5F5279;
     -md-sys-color-outline: #9688B5;
     -md-sys-color-outline-variant: #E2DAF0;
     -md-sys-color-surface: #F9F7FD;
@@ -273,10 +273,10 @@
     -md-sys-color-outline-variant: #E8DDD0;
     -md-sys-color-surface: #FDFBF8;
     -md-sys-color-surface-container-lowest: #FFFFFF;
-    -md-sys-color-surface-container-low: #FBF6EF;
-    -md-sys-color-surface-container: #F9F3EA;
-    -md-sys-color-surface-container-high: #F5ECE0;
-    -md-sys-color-surface-container-highest: #F0E4D4;
+    -md-sys-color-surface-container-low: #FCF8F2;
+    -md-sys-color-surface-container: #FBF6EF;
+    -md-sys-color-surface-container-high: #FAF4EC;
+    -md-sys-color-surface-container-highest: #F9F3EA;
     -md-sys-color-primary: #B45309;
     -md-sys-color-on-primary: #FFFFFF;
     -md-sys-color-primary-container: #FEF3C7;
@@ -2138,11 +2138,10 @@
     -fx-border-radius: 12;
 }
 
-/* 胶囊：主按钮、工具栏/弹窗按钮、开关式按钮与筛选标签 */
-.root.gv-m3-expressive .button,
-.root.gv-m3-expressive .toggle-button,
-.root.gv-m3-expressive .git-pill,
-.root.gv-m3-expressive .gv-chip {
+/* 主按钮（:default）与筛选 / 状态胶囊用全圆角；次级按钮、图标按钮和分段开关保持标准圆角 */
+.root.gv-m3-expressive .button:default,
+.root.gv-m3-expressive .bookmark-tag-filter,
+.root.gv-m3-expressive .git-pill {
     -fx-background-radius: 9999;
     -fx-border-radius: 9999;
 }
@@ -2186,8 +2185,8 @@
     -fx-border-radius: 8;
 }
 
-/* 拖放区 16 → 20 */
+/* 拖放区 16 → 24 */
 .root.gv-m3-expressive .gv-drop-zone {
-    -fx-background-radius: 20;
-    -fx-border-radius: 20;
+    -fx-background-radius: 24;
+    -fx-border-radius: 24;
 }

@@ -98,8 +98,13 @@ public final class SettingsStore {
     private static JsonObject migrateV1ToV2(JsonObject document) {
         JsonObject migrated = document.deepCopy();
         AppSettings defaults = AppSettings.defaults();
-        migrated.addProperty("styleMode", defaults.styleMode().name());
-        migrated.addProperty("themePalette", defaults.themePalette().name());
+        // 只补缺失字段：若 v1 文件手工加了同名字段，保留原值交由 decode 逐字段校验与回退
+        if (!migrated.has("styleMode")) {
+            migrated.addProperty("styleMode", defaults.styleMode().name());
+        }
+        if (!migrated.has("themePalette")) {
+            migrated.addProperty("themePalette", defaults.themePalette().name());
+        }
         return migrated;
     }
 

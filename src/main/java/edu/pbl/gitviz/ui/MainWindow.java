@@ -114,10 +114,7 @@ public final class MainWindow {
 
         root.getChildren().addAll(content, inputBlocker);
         Scene scene = new Scene(root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
-        AppSettings initialSettings = context.settings();
-        Appearance.update(initialSettings.theme(), initialSettings.styleMode(), initialSettings.themePalette(),
-                initialSettings.uiFontSize());
-        Appearance.apply(root);
+        applyAppearance(context.settings());
         // 差异区初始值来自设置（§2.2.4 ⑤）：启动时注入一次，之后随设置保存更新
         workspaceView.applyDiffSettings(context.settings());
         context.settingsProperty().addListener((observable, previous, current) ->
@@ -644,7 +641,7 @@ public final class MainWindow {
         }
         Optional<AppSettings> chosen = SettingsDialog.show(stage, context.settings(), section,
                 context.registry(), context.persistence(), context.backgroundExecutor(),
-                this::previewAppearance);
+                this::applyAppearance);
         if (chosen.isPresent()) {
             context.applySettings(chosen.get());
         } else {
@@ -653,12 +650,7 @@ public final class MainWindow {
         }
     }
 
-    /** P8 外观项即时预览（§2.2.7 ①、T18）：只改根节点样式类与字号，不重建场景图。 */
-    private void previewAppearance(AppSettings preview) {
-        applyAppearance(preview);
-    }
-
-    /** 把设置中的外观四项应用到主窗口根节点；保存后与取消预览都走这里。 */
+    /** 把设置中的外观四项应用到主窗口根节点；启动、P8 即时预览（§2.2.7 ①、T18）、保存后与取消预览都走这里。 */
     private void applyAppearance(AppSettings settings) {
         Appearance.update(settings.theme(), settings.styleMode(), settings.themePalette(), settings.uiFontSize());
         Appearance.apply(root);

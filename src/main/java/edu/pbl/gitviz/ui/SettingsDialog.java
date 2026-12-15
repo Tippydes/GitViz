@@ -61,6 +61,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * P8 设置对话框（§2.2.7(a)）：四个分组——常规、Git 环境、差异显示、缓存与数据。
@@ -257,45 +258,15 @@ final class SettingsDialog {
 
     private GridPane buildGeneralGrid() {
         themeBox.getItems().setAll(Theme.values());
-        themeBox.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(Theme theme) {
-                return theme == null ? "" : theme.label();
-            }
-
-            @Override
-            public Theme fromString(String text) {
-                return null;
-            }
-        });
+        themeBox.setConverter(labelConverter(Theme::label));
         themeBox.setMaxWidth(Double.MAX_VALUE);
 
         styleBox.getItems().setAll(StyleMode.values());
-        styleBox.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(StyleMode mode) {
-                return mode == null ? "" : mode.label();
-            }
-
-            @Override
-            public StyleMode fromString(String text) {
-                return null;
-            }
-        });
+        styleBox.setConverter(labelConverter(StyleMode::label));
         styleBox.setMaxWidth(Double.MAX_VALUE);
 
         paletteBox.getItems().setAll(ThemePalette.values());
-        paletteBox.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(ThemePalette palette) {
-                return palette == null ? "" : palette.label();
-            }
-
-            @Override
-            public ThemePalette fromString(String text) {
-                return null;
-            }
-        });
+        paletteBox.setConverter(labelConverter(ThemePalette::label));
         paletteBox.setMaxWidth(Double.MAX_VALUE);
 
         configureIntSpinner(fontSpinner, fontHint,
@@ -306,17 +277,8 @@ final class SettingsDialog {
         patternBox.setMaxWidth(Double.MAX_VALUE);
 
         zoneBox.getItems().setAll(TimeZoneMode.values());
-        zoneBox.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(TimeZoneMode mode) {
-                return mode == null ? "" : (mode == TimeZoneMode.COMMIT ? "提交者时区" : "本机时区");
-            }
-
-            @Override
-            public TimeZoneMode fromString(String text) {
-                return null;
-            }
-        });
+        zoneBox.setConverter(labelConverter(
+                mode -> mode == TimeZoneMode.COMMIT ? "提交者时区" : "本机时区"));
         zoneBox.setMaxWidth(Double.MAX_VALUE);
 
         configureIntSpinner(recentSpinner, recentHint,
@@ -530,6 +492,21 @@ final class SettingsDialog {
         if (hint != null) {
             grid.add(hint, 2, row);
         }
+    }
+
+    /** 枚举下拉框只显示中文标签、不接受自由输入（fromString 返回 null）。 */
+    private static <T> StringConverter<T> labelConverter(Function<T, String> label) {
+        return new StringConverter<>() {
+            @Override
+            public String toString(T value) {
+                return value == null ? "" : label.apply(value);
+            }
+
+            @Override
+            public T fromString(String text) {
+                return null;
+            }
+        };
     }
 
     private static Label hint(String text) {
