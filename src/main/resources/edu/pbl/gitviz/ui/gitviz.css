@@ -1367,7 +1367,7 @@
     -fx-font-size: 0.857em;
 }
 
-/* ---------- P4 贡献统计（§2.2.3、§6.5） ---------- */
+/* ---------- P4 贡献统计（§2.2.3；ui-design-spec.md §6.5） ---------- */
 
 /* 滚动容器与画布同色；页面内的卡片统一挂 .gv-card（12px 圆角 + outline-variant 描边），
    阴影由文件末尾的海拔清单按主题挂，这里只补 P4 的统一内边距 */
@@ -1389,11 +1389,8 @@
     -fx-padding: 12 16;
 }
 
-/* 范围条：徽章改胶囊（§4.3 的 9999 档），说明文字占满中间，两个入口靠右 */
-.gv-scope-bar {
-    -fx-padding: 12 16;
-}
-
+/* 范围条：卡片内边距由 `.gv-stats-view .gv-card` 统一给，这里不再单写同值规则（权重更低，
+   写了也会被那条盖住）；徽章改胶囊（ui-design-spec.md §4.3 的 9999 档），说明文字占满中间，两个入口靠右 */
 .gv-scope-badge {
     -fx-background-color: -gv-accent-soft;
     -fx-background-radius: 9999;
@@ -1414,7 +1411,7 @@
     -fx-font-size: 0.857em;
 }
 
-/* "修改筛选 / 重置筛选"都是次级按钮，只改 P3 的 FilterState（§8.1） */
+/* "修改筛选 / 重置筛选"都是次级按钮，只改 P3 的 FilterState（ui-design-spec.md §8.1） */
 .gv-scope-action {
     -fx-font-size: 0.857em;
     -fx-padding: 4 12;
@@ -1457,7 +1454,7 @@
     -fx-font-size: 0.857em;
 }
 
-/* 粒度切换是分段控件（§6.5），不是统计范围切换：三颗独立胶囊，与 P3 的视图切换同一套写法 */
+/* 粒度切换是分段控件（ui-design-spec.md §6.5），不是统计范围切换：三颗独立胶囊，与 P3 的视图切换同一套写法 */
 .gv-btn-group {
     -fx-spacing: 4;
 }
@@ -1471,6 +1468,17 @@
     -fx-border-radius: 8;
     -fx-text-fill: -gv-muted;
     -fx-cursor: hand;
+}
+
+/* 全局 `.toggle-button:hover` / `:pressed` 与上面的 `.gv-btn-group .toggle-button` 同权重、出现更早，
+   单层不透明底色会把 8% / 10% 状态层整条盖掉；这里补成两层（底色在下、叠加在上，ui-design-spec.md §4.5）。
+   写在 `:selected` 之前：选中的按钮悬停或按下时仍保持选中底色 */
+.gv-btn-group .toggle-button:hover {
+    -fx-background-color: -gv-surface, -md-sys-color-state-hover;
+}
+
+.gv-btn-group .toggle-button:pressed {
+    -fx-background-color: -gv-surface, -md-sys-color-state-pressed;
 }
 
 .gv-btn-group .toggle-button:selected {
@@ -1508,7 +1516,7 @@
     -fx-text-fill: -gv-muted;
 }
 
-/* 折线只做 primary 描边 + 数据点；面积渐变要自绘 Path，规格 §6.5 已注明不采用 */
+/* 折线只做 primary 描边 + 数据点；面积渐变要自绘 Path，ui-design-spec.md §6.5 已注明不采用 */
 .gv-line-chart .default-color0.chart-series-line {
     -fx-stroke: -gv-accent;
     -fx-stroke-width: 2px;
@@ -1526,7 +1534,7 @@
 }
 
 /* 空状态卡的内容居中、留白比普通卡大一圈：选择器要与 `.gv-stats-view .gv-card` 同权重才盖得住，
-   写在它之后即生效（§4.2 的 24 档；原来的 48 不在六档里） */
+   写在它之后即生效（ui-design-spec.md §4.2 的 24 档；原来的 48 不在六档里） */
 .gv-stats-view .gv-empty-card {
     -fx-padding: 24;
 }
@@ -1621,7 +1629,7 @@
     -fx-font-size: 0.857em;
 }
 
-/* 作者明细表：表头用次级容器色，数字列等宽右对齐便于纵向比对（§6.5） */
+/* 作者明细表：表头用次级容器色，数字列等宽右对齐便于纵向比对（ui-design-spec.md §6.5） */
 .gv-author-table {
     -fx-background-color: transparent;
     -fx-border-color: transparent;

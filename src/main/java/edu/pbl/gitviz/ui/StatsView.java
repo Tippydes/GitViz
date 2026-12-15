@@ -167,7 +167,7 @@ public final class StatsView extends ScrollPane {
 
         HBox footer = createFooter();
 
-        // 作者明细表独占整宽的一行（§6.5 的页面顺序：范围条 → KPI 卡 → 图表网格 → 明细表），
+        // 作者明细表独占整宽的一行（ui-design-spec.md §6.5 的页面顺序：范围条 → KPI 卡 → 图表网格 → 明细表），
         // 不再和堆叠条并排挤在半宽里，6 列数字才有地方排
         VBox root = new VBox(12, scopeBar, cardsGrid, chartsHost, authorTableCard, footer);
         root.getStyleClass().add("gv-stats-view");
@@ -278,7 +278,7 @@ public final class StatsView extends ScrollPane {
         sharedHint.getStyleClass().addAll("muted", "gv-scope-hint");
         sharedHint.setMinWidth(Region.USE_PREF_SIZE);
 
-        // 两个入口都只改 P3 的 FilterState，P4 不另立一套范围（§8.1）
+        // 两个入口都只改 P3 的 FilterState，P4 不另立一套范围（ui-design-spec.md §8.1）
         Button editFiltersButton = new Button("修改筛选");
         editFiltersButton.getStyleClass().add("gv-scope-action");
         editFiltersButton.setMinWidth(Region.USE_PREF_SIZE);
@@ -534,6 +534,15 @@ public final class StatsView extends ScrollPane {
         authorTable.getStyleClass().add("gv-author-table");
         authorTable.setRowFactory(tv -> {
             TableRow<StatsService.AuthorDetail> row = new TableRow<>();
+            // 作者表行的下钻与柱状图、堆叠条共用 `.gv-clickable` 钩子（ui-design-spec.md §6.5）；
+            // 空行没有可点击内容，不挂手型光标；行被复用时随 empty 状态切换
+            row.emptyProperty().addListener((observable, wasEmpty, isEmpty) -> {
+                if (isEmpty) {
+                    row.getStyleClass().remove("gv-clickable");
+                } else if (!row.getStyleClass().contains("gv-clickable")) {
+                    row.getStyleClass().add("gv-clickable");
+                }
+            });
             row.setOnMouseClicked(event -> {
                 if (isPrimarySingleClick(event) && !row.isEmpty()) {
                     StatsService.AuthorDetail detail = row.getItem();
@@ -1034,7 +1043,7 @@ public final class StatsView extends ScrollPane {
     }
 
     /**
-     * 按视口宽度切换 P4 的紧凑布局（§7.2）。
+     * 按视口宽度切换 P4 的紧凑布局（ui-design-spec.md §7.2）。
      *
      * <p>判据是视口扣掉页面内边距后的**内容宽度**：960×640 窗口的内容区约 790，视口约 776，
      * 减去左右各 16 后只剩 744，所以 KPI 必须转 2×2、图表必须单列——直接拿视口判会停在 776，

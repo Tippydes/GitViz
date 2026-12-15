@@ -26,41 +26,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 选择器必须存在，旧 {@code .stats-*} 必须从样式表**和** {@code StatsView} 里同时消失——
  * JavaFX 遇到不存在的类名不报错，只是看起来"没生效"，留下半套旧名就是静默失效。
  *
- * <p>颜色只允许引用 {@code -gv-*} / {@code -md-sys-color-*} 令牌（§4.4）：P4 的规则里出现
+ * <p>颜色只允许引用 {@code -gv-*} / {@code -md-sys-color-*} 令牌（ui-design-spec.md §4.4）：P4 的规则里出现
  * {@code #HEX} 即视为硬编码，与 Java 里写内联色值同等违规。
  */
 class P4VisualContractTest {
 
-    /** 规格 §6.5 的目标类与它们承担的子部件选择器。 */
+    /** 规格 ui-design-spec.md §6.5 的目标类与它们承担的子部件选择器。 */
     private static final List<String> REQUIRED_SELECTORS = List.of(
-            // 页面骨架与范围条（§6.5）
+            // 页面骨架与范围条（ui-design-spec.md §6.5）
             ".gv-stats-scroll",
             ".gv-stats-view",
-            ".gv-scope-bar",
             ".gv-scope-badge",
             ".gv-scope-text",
             ".gv-scope-hint",
             ".gv-scope-action",
-            // KPI 卡片（§6.5）
+            // KPI 卡片（ui-design-spec.md §6.5）
             ".gv-kpi-card",
             ".gv-kpi-title",
             ".gv-kpi-value",
             ".gv-kpi-sub",
-            // 粒度分段控件（§6.5，不是统计范围切换，见 §8.1）
+            // 粒度分段控件（ui-design-spec.md §6.5，不是统计范围切换，见 ui-design-spec.md §8.1）
             ".gv-btn-group",
             ".gv-btn-group .toggle-button",
             ".gv-btn-group .toggle-button:selected",
-            // 图表（§6.5）
+            // 图表（ui-design-spec.md §6.5）
             ".gv-chart .chart-plot-background",
             ".gv-chart-subtitle",
             ".gv-bar-chart .default-color0.chart-bar",
+            ".gv-bar-chart .default-color0.chart-bar.gv-bar-other",
             ".gv-line-chart .default-color0.chart-series-line",
             ".gv-bar-value",
             ".gv-legend-swatch",
             ".gv-legend-swatch.is-add",
             ".gv-legend-swatch.is-del",
             ".gv-legend-label",
-            // 堆叠条形图（§6.5）
+            // 堆叠条形图（ui-design-spec.md §6.5）
             ".gv-stacked-scroll",
             ".gv-stacked-list",
             ".gv-stacked-row",
@@ -71,10 +71,10 @@ class P4VisualContractTest {
             ".gv-stacked-right",
             ".gv-stacked-solo",
             ".gv-stacked-total",
-            // 作者明细表（§6.5）
+            // 作者明细表（ui-design-spec.md §6.5）
             ".gv-author-table",
             ".gv-num",
-            // 空状态、页脚与下钻（§6.5）
+            // 空状态、页脚与下钻（ui-design-spec.md §6.5）
             ".gv-empty-card",
             ".gv-stats-footer",
             ".gv-disclaimer",
@@ -161,7 +161,7 @@ class P4VisualContractTest {
         assertTrue(remaining.isEmpty(), "StatsView 仍在挂旧样式类：" + remaining);
     }
 
-    /** 数字列用等宽字体并右对齐，便于纵向扫视比较同一列的量级（§6.5）。 */
+    /** 数字列用等宽字体并右对齐，便于纵向扫视比较同一列的量级（ui-design-spec.md §6.5）。 */
     @Test
     void numericColumnsAreMonospacedAndRightAligned() {
         String body = body(".gv-num");
@@ -181,7 +181,7 @@ class P4VisualContractTest {
     }
 
     /**
-     * 作者表选中行用"选中的提交行"令牌（§2 里的 {@code -gv-accent-soft}），
+     * 作者表选中行用"选中的提交行"令牌（ui-design-spec.md §2 里的 {@code -gv-accent-soft}），
      * 不是 {@code primary} 实底：实底下增删数字要翻成白字，语义色会丢失。
      */
     @Test
@@ -207,16 +207,38 @@ class P4VisualContractTest {
                 "选中行不需要再刷文字色：底色是 -gv-accent-soft 浅底，文字沿用默认色，增删保留语义色");
     }
 
-    /** 圆角只能落在 §4.3 的六档与胶囊上。 */
+    /**
+     * 粒度分段控件的 hover / pressed 状态层：全局 `.toggle-button:hover` / `:pressed` 与本页的
+     * `.gv-btn-group .toggle-button` 同权重但出现更早，不显式补规则就会被单层底色整条盖掉
+     * （ui-design-spec.md §4.5）。`:selected` 必须排在两者之后，同权重下选中底色优先。
+     */
+    @Test
+    void segmentedControlKeepsItsStateLayersAndSelectionPriority() {
+        String hover = body(".gv-btn-group .toggle-button:hover");
+        assertTrue(hover.contains("-gv-surface") && hover.contains("-md-sys-color-state-hover"),
+                "悬停要保留两层背景：底色在下、8% 状态层在上");
+        String pressed = body(".gv-btn-group .toggle-button:pressed");
+        assertTrue(pressed.contains("-gv-surface") && pressed.contains("-md-sys-color-state-pressed"),
+                "按下要保留两层背景：底色在下、10% 状态层在上");
+        int hoverAt = selectorCss.indexOf(".gv-btn-group .toggle-button:hover");
+        int pressedAt = selectorCss.indexOf(".gv-btn-group .toggle-button:pressed");
+        int selectedAt = selectorCss.indexOf(".gv-btn-group .toggle-button:selected");
+        assertTrue(hoverAt >= 0 && pressedAt >= 0 && selectedAt >= 0,
+                "三个状态规则都应存在于样式表");
+        assertTrue(selectedAt > hoverAt && selectedAt > pressedAt,
+                "`:selected` 要写在 hover / pressed 之后，选中态的底色才不会被状态层盖掉");
+    }
+
+    /** 圆角只能落在 ui-design-spec.md §4.3 的六档与胶囊上。 */
     @Test
     void p4RadiiStayOnTheSixStepScale() {
         Set<String> allowed = Set.of("0", "4", "8", "12", "16", "24", "9999");
         assertTrue(radiusOffenders(allowed).isEmpty(),
-                "圆角超出 §4.3 的六档 + 胶囊：" + radiusOffenders(allowed));
+                "圆角超出 ui-design-spec.md §4.3 的六档 + 胶囊：" + radiusOffenders(allowed));
     }
 
     /**
-     * 间距落在 §4.2 的 4px 网格上。`0` / `1` / `2` 是线宽与行高控制值，
+     * 间距落在 ui-design-spec.md §4.2 的 4px 网格上。`0` / `1` / `2` 是线宽与行高控制值，
      * 在 P4 里只剩图例色块等固定尺寸，不参与网格判定。
      */
     @Test
@@ -255,7 +277,7 @@ class P4VisualContractTest {
     }
 
     /**
-     * 虚拟化列表红线（§5.2）：作者表是 {@code TableView}，滚动时只有可见行参与渲染；
+     * 虚拟化列表红线（ui-design-spec.md §5.2）：作者表是 {@code TableView}，滚动时只有可见行参与渲染；
      * 给行加阴影或动效会让每帧多一次离屏绘制。
      */
     @Test
@@ -276,6 +298,31 @@ class P4VisualContractTest {
         assertTrue(offenders.isEmpty(), "虚拟化行内不允许阴影或动效：" + offenders);
     }
 
+    /**
+     * 下钻钩子三处共用 `.gv-clickable`（ui-design-spec.md §6.5）：柱状图与堆叠条通过
+     * {@code attachAuthorDrilldown} 挂，作者表行在 {@code rowFactory} 里挂；这里扫源码，
+     * 防止表格行只靠悬停规则兜底、契约与测试都不钉。
+     */
+    @Test
+    void authorTableRowsAttachTheSharedClickableHook() throws IOException {
+        String source = Files.readString(STATS_VIEW_SOURCE, StandardCharsets.UTF_8);
+        assertTrue(Pattern.compile("getStyleClass\\(\\)\\.add\\(\"gv-clickable\"\\)").matcher(source).find(),
+                "作者表的行工厂应给可点击行挂 gv-clickable，与柱状图、堆叠条共用同一下钻钩子");
+    }
+
+    /**
+     * 范围条只是挂在 `.gv-card` 骨架上的钩子类：内边距由 `.gv-stats-view .gv-card` 统一给。
+     * 样式表里再单写 `.gv-scope-bar` 既与它重复、又因权重更低永远不生效（ui-design-spec.md §6.5）。
+     */
+    @Test
+    void scopeBarRidesOnTheCardSkeletonWithoutADuplicateRule() throws IOException {
+        assertFalse(rules.containsKey(".gv-scope-bar"),
+                "`.gv-scope-bar` 不再单写规则：内边距归 `.gv-stats-view .gv-card`");
+        String source = Files.readString(STATS_VIEW_SOURCE, StandardCharsets.UTF_8);
+        assertTrue(source.contains("\"gv-card\", \"gv-scope-bar\""),
+                "StatsView 的范围条仍应挂 .gv-card + .gv-scope-bar，作为范围条钩子");
+    }
+
     @Test
     void fontSizeRemainsRelativeEverywhereButTheRootNode() {
         Matcher matcher = Pattern.compile("font-size:\\s*[0-9.]+px").matcher(css);
@@ -283,7 +330,7 @@ class P4VisualContractTest {
         while (matcher.find()) {
             hits.add(matcher.group());
         }
-        assertTrue(hits.size() == 1, "只有 .root 允许 px 字号（§4.1），实际：" + hits);
+        assertTrue(hits.size() == 1, "只有 .root 允许 px 字号（ui-design-spec.md §4.1），实际：" + hits);
     }
 
     private static List<String> radiusOffenders(Set<String> allowed) {

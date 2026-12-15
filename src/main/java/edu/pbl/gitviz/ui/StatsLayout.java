@@ -13,7 +13,7 @@ package edu.pbl.gitviz.ui;
  */
 final class StatsLayout {
 
-    /** 页面根节点的左右内边距（§4.2 的 16px 档）。 */
+    /** 页面根节点的左右内边距（{@code ui-design-spec.md} §4.2 的 16px 档）。 */
     static final double PAGE_PADDING = 16;
 
     /** KPI 卡片从 4 列改 2×2 的内容宽度阈值。 */
