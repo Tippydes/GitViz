@@ -14,6 +14,8 @@ import java.util.Objects;
  * @param schemaVersion     文件格式版本，当前固定为 {@value #SCHEMA_VERSION}
  * @param gitExecutable     git 可执行文件；null 表示从 PATH 查找
  * @param theme             界面主题
+ * @param styleMode         视觉风格模式
+ * @param themePalette      主题色板预设
  * @param uiFontSize        界面字号，{@value #MIN_FONT_SIZE}～{@value #MAX_FONT_SIZE}
  * @param dateTimePattern   时间显示格式，必须是 {@link DateTimeFormats#PRESETS} 中的值
  * @param timeZoneMode      时间显示方式（提交者时区 / 本机时区）
@@ -30,6 +32,8 @@ public record AppSettings(
         int schemaVersion,
         String gitExecutable,
         Theme theme,
+        StyleMode styleMode,
+        ThemePalette themePalette,
         int uiFontSize,
         String dateTimePattern,
         TimeZoneMode timeZoneMode,
@@ -42,7 +46,7 @@ public record AppSettings(
         String lastBrowseDir,
         WindowState window) {
 
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     public static final int MIN_FONT_SIZE = 12;
     public static final int MAX_FONT_SIZE = 20;
@@ -80,6 +84,8 @@ public record AppSettings(
             }
         }
         Objects.requireNonNull(theme, "theme");
+        Objects.requireNonNull(styleMode, "styleMode");
+        Objects.requireNonNull(themePalette, "themePalette");
         requireRange("uiFontSize", uiFontSize, MIN_FONT_SIZE, MAX_FONT_SIZE);
         String patternProblem = DateTimeFormats.problem(dateTimePattern);
         if (patternProblem != null) {
@@ -98,23 +104,24 @@ public record AppSettings(
 
     /** 首次启动（文件不存在）时的全部默认值。 */
     public static AppSettings defaults() {
-        return new AppSettings(SCHEMA_VERSION, null, Theme.SYSTEM, DEFAULT_FONT_SIZE, DateTimeFormats.DEFAULT,
+        return new AppSettings(SCHEMA_VERSION, null, Theme.SYSTEM, StyleMode.STANDARD, ThemePalette.COBALT,
+                DEFAULT_FONT_SIZE, DateTimeFormats.DEFAULT,
                 TimeZoneMode.COMMIT, DEFAULT_RECENT_REPOS, DEFAULT_DIFF_FONT_SIZE, DEFAULT_DIFF_CONTEXT_LINES,
                 false, DEFAULT_LARGE_DIFF, true, null, WindowState.defaults());
     }
 
     /** 退出时只替换窗口状态，其余设置保持不变（§3.6 ⑧）。 */
     public AppSettings withWindow(WindowState newWindow) {
-        return new AppSettings(schemaVersion, gitExecutable, theme, uiFontSize, dateTimePattern, timeZoneMode,
-                maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace, largeDiffThreshold, cacheEnabled,
-                lastBrowseDir, newWindow);
+        return new AppSettings(schemaVersion, gitExecutable, theme, styleMode, themePalette, uiFontSize,
+                dateTimePattern, timeZoneMode, maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace,
+                largeDiffThreshold, cacheEnabled, lastBrowseDir, newWindow);
     }
 
     /** 记录目录选择器最后停留的位置；其余设置不变。 */
     public AppSettings withLastBrowseDir(String directory) {
-        return new AppSettings(schemaVersion, gitExecutable, theme, uiFontSize, dateTimePattern, timeZoneMode,
-                maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace, largeDiffThreshold, cacheEnabled,
-                directory, window);
+        return new AppSettings(schemaVersion, gitExecutable, theme, styleMode, themePalette, uiFontSize,
+                dateTimePattern, timeZoneMode, maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace,
+                largeDiffThreshold, cacheEnabled, directory, window);
     }
 
     /**
@@ -127,18 +134,29 @@ public record AppSettings(
         if (newSchemaVersion == schemaVersion) {
             return this;
         }
-        return new AppSettings(newSchemaVersion, gitExecutable, theme, uiFontSize, dateTimePattern, timeZoneMode,
-                maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace, largeDiffThreshold, cacheEnabled,
-                lastBrowseDir, window);
+        return new AppSettings(newSchemaVersion, gitExecutable, theme, styleMode, themePalette, uiFontSize,
+                dateTimePattern, timeZoneMode, maxRecentRepos, diffFontSize, diffContextLines, ignoreWhitespace,
+                largeDiffThreshold, cacheEnabled, lastBrowseDir, window);
     }
 
     /** 设置页"恢复默认"用：保留窗口状态与上次浏览目录，这两项不是用户在这个对话框里改的。 */
     public AppSettings withGeneralDefaults() {
         AppSettings defaults = defaults();
-        return new AppSettings(schemaVersion, defaults.gitExecutable, defaults.theme, defaults.uiFontSize,
+        return new AppSettings(schemaVersion, defaults.gitExecutable, defaults.theme, defaults.styleMode,
+                defaults.themePalette, defaults.uiFontSize,
                 defaults.dateTimePattern, defaults.timeZoneMode, defaults.maxRecentRepos, defaults.diffFontSize,
                 defaults.diffContextLines, defaults.ignoreWhitespace, defaults.largeDiffThreshold,
                 defaults.cacheEnabled, lastBrowseDir, window);
+    }
+
+    /** 外观预览用：只替换主题、风格模式、色板与界面字号，其余设置保持不变。 */
+    public AppSettings withAppearance(Theme newTheme, StyleMode newStyleMode, ThemePalette newThemePalette,
+                                      int newFontSize) {
+        return new AppSettings(schemaVersion, gitExecutable, Objects.requireNonNull(newTheme, "newTheme"),
+                Objects.requireNonNull(newStyleMode, "newStyleMode"),
+                Objects.requireNonNull(newThemePalette, "newThemePalette"), newFontSize,
+                dateTimePattern, timeZoneMode, maxRecentRepos, diffFontSize, diffContextLines,
+                ignoreWhitespace, largeDiffThreshold, cacheEnabled, lastBrowseDir, window);
     }
 
     /**

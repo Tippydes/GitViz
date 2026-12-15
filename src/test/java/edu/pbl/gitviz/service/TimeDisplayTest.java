@@ -3,7 +3,9 @@ package edu.pbl.gitviz.service;
 import edu.pbl.gitviz.model.AppSettings;
 import edu.pbl.gitviz.model.AuthorTime;
 import edu.pbl.gitviz.model.CommitRecord;
+import edu.pbl.gitviz.model.StyleMode;
 import edu.pbl.gitviz.model.Theme;
+import edu.pbl.gitviz.model.ThemePalette;
 import edu.pbl.gitviz.model.TimeZoneMode;
 import edu.pbl.gitviz.model.WindowState;
 import org.junit.jupiter.api.Test;
@@ -51,8 +53,9 @@ class TimeDisplayTest {
 
     @Test
     void settingsProvideThePatternAndTheZoneMode() {
-        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, null, Theme.LIGHT, 14,
-                "MM-dd HH:mm", TimeZoneMode.LOCAL, 10, 13, 3, false, 5000, true, null, WindowState.defaults());
+        AppSettings settings = new AppSettings(AppSettings.SCHEMA_VERSION, null, Theme.LIGHT, StyleMode.STANDARD,
+                ThemePalette.COBALT, 14, "MM-dd HH:mm", TimeZoneMode.LOCAL, 10, 13, 3, false, 5000, true, null,
+                WindowState.defaults());
 
         TimeDisplay display = TimeDisplay.of(settings, ZoneId.of("UTC"));
 
