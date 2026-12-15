@@ -1,11 +1,13 @@
 /* GitViz 样式。颜色只在 .root 上定义一次，其余地方引用这些变量。 */
 
 /* 语义层 -md-sys-color-* 是颜色的唯一事实源；兼容层 -gv-* 只做别名引用。
-   色值为默认钴蓝种子的一次采样（见 docs/design/ui-design-spec.md §3），
-   运行时 Appearance 注入的变量块优先级高于这里的回退默认值。 */
+   色值为默认钴蓝种子的一次采样（见 docs/design/ui-design-spec.md §3）；
+   四套预设色板是预计算的静态根令牌块（.root.gv-palette-* 与 .root.dark.gv-palette-*），
+   Appearance 只在根节点切换样式类，不注入变量。 */
 
-.root {
-    /* M3 语义层（浅色） */
+.root,
+.root.gv-palette-cobalt {
+    /* M3 语义层（浅色，默认钴蓝工坊） */
     -md-sys-color-on-surface: #0F172A;
     -md-sys-color-on-surface-variant: #475569;
     -md-sys-color-on-surface-variant-muted: #64748B;
@@ -89,8 +91,9 @@
 
 /* ---------- 深色主题（设置中的"深色"或"跟随系统"） ---------- */
 
-.root.dark {
-    /* M3 语义层（深色） */
+.root.dark,
+.root.dark.gv-palette-cobalt {
+    /* M3 语义层（深色，默认钴蓝工坊） */
     -md-sys-color-on-surface: #F1F5F9;
     -md-sys-color-on-surface-variant: #94A3B8;
     /* 深色 gutter 用 T70 档，与浅色 T40 拉开两档；#64748B 在深色底仅 3.75:1 */
@@ -171,6 +174,140 @@
     -fx-text-background-color: -gv-text;
     -fx-accent: -gv-accent;
     -fx-focus-color: -gv-accent;
+}
+
+/* ---------- 预设色板（ui-design-spec.md §3.1、§5.3；#66） ----------
+   四套色板都只覆写语义令牌，不改 -gv-* 别名：别名引用语义层，值会跟着变。
+   领域语义色（addition 绿 / deletion 红 / warning 琥珀）在三套非默认色板里一律不覆写，
+   保持与默认钴蓝完全一致，避免换肤后读错 Diff。 */
+
+/* 色板：青松代码（种子 #0F766E） · 浅色 */
+.root.gv-palette-pine {
+    -md-sys-color-on-surface: #0B1F1D;
+    -md-sys-color-on-surface-variant: #3F5A57;
+    -md-sys-color-on-surface-variant-muted: #4B6764;
+    -md-sys-color-outline: #84A09C;
+    -md-sys-color-outline-variant: #D5E3E1;
+    -md-sys-color-surface: #F5FAF9;
+    -md-sys-color-surface-container-lowest: #FFFFFF;
+    -md-sys-color-surface-container-low: #F1F8F7;
+    -md-sys-color-surface-container: #EEF6F4;
+    -md-sys-color-surface-container-high: #EAF3F1;
+    -md-sys-color-surface-container-highest: #E6F0EE;
+    -md-sys-color-primary: #0F766E;
+    -md-sys-color-on-primary: #FFFFFF;
+    -md-sys-color-primary-container: #CCFBF1;
+    -md-sys-color-on-primary-container: #134E4A;
+    -md-sys-color-primary-strong: #115E59;
+    -md-sys-color-primary-container-outline: #99F6E4;
+}
+
+/* 色板：青松代码（种子 #0F766E） · 深色 */
+.root.dark.gv-palette-pine {
+    -md-sys-color-on-surface: #EAF5F3;
+    -md-sys-color-on-surface-variant: #9CBAB6;
+    -md-sys-color-on-surface-variant-muted: #9CBAB6;
+    -md-sys-color-outline: #4B6B67;
+    -md-sys-color-outline-variant: #1E3D39;
+    -md-sys-color-surface: #061412;
+    -md-sys-color-surface-container-lowest: #0A1B18;
+    -md-sys-color-surface-container-low: #0D211E;
+    -md-sys-color-surface-container: #102824;
+    -md-sys-color-surface-container-high: #14322D;
+    -md-sys-color-surface-container-highest: #1B423C;
+    -md-sys-color-primary: #5EEAD4;
+    -md-sys-color-on-primary: #042F2E;
+    -md-sys-color-primary-container: #134E4A;
+    -md-sys-color-on-primary-container: #CCFBF1;
+    -md-sys-color-primary-strong: #99F6E4;
+    -md-sys-color-primary-container-outline: #115E59;
+}
+
+/* 色板：紫罗兰探索（种子 #6D28D9） · 浅色 */
+.root.gv-palette-violet {
+    -md-sys-color-on-surface: #170F2E;
+    -md-sys-color-on-surface-variant: #4C4168;
+    -md-sys-color-on-surface-variant-muted: #5F5279;
+    -md-sys-color-outline: #9688B5;
+    -md-sys-color-outline-variant: #E2DAF0;
+    -md-sys-color-surface: #F9F7FD;
+    -md-sys-color-surface-container-lowest: #FFFFFF;
+    -md-sys-color-surface-container-low: #F2EEFA;
+    -md-sys-color-surface-container: #EDE8F8;
+    -md-sys-color-surface-container-high: #E6DFF4;
+    -md-sys-color-surface-container-highest: #DBD2EE;
+    -md-sys-color-primary: #6D28D9;
+    -md-sys-color-on-primary: #FFFFFF;
+    -md-sys-color-primary-container: #EDE9FE;
+    -md-sys-color-on-primary-container: #4C1D95;
+    -md-sys-color-primary-strong: #5B21B6;
+    -md-sys-color-primary-container-outline: #C4B5FD;
+}
+
+/* 色板：紫罗兰探索（种子 #6D28D9） · 深色 */
+.root.dark.gv-palette-violet {
+    -md-sys-color-on-surface: #F0EBFF;
+    -md-sys-color-on-surface-variant: #B3A6CC;
+    -md-sys-color-on-surface-variant-muted: #B3A6CC;
+    -md-sys-color-outline: #65587F;
+    -md-sys-color-outline-variant: #342A4D;
+    -md-sys-color-surface: #0C0818;
+    -md-sys-color-surface-container-lowest: #130D24;
+    -md-sys-color-surface-container-low: #17102B;
+    -md-sys-color-surface-container: #1C1433;
+    -md-sys-color-surface-container-high: #251B40;
+    -md-sys-color-surface-container-highest: #30244F;
+    -md-sys-color-primary: #C4B5FD;
+    -md-sys-color-on-primary: #2E1065;
+    -md-sys-color-primary-container: #4C1D95;
+    -md-sys-color-on-primary-container: #EDE9FE;
+    -md-sys-color-primary-strong: #DDD6FE;
+    -md-sys-color-primary-container-outline: #6D28D9;
+}
+
+/* 色板：琥珀暖阳（种子 #B45309） · 浅色
+   种子与领域语义色 warning（#B45309）同值；主色取同色系更深的 #92400E（加深档 #78350F），
+   避免主按钮与警告徽章撞色，warning 语义色仍保持锁定不变。 */
+.root.gv-palette-amber {
+    -md-sys-color-on-surface: #1F1408;
+    -md-sys-color-on-surface-variant: #594636;
+    -md-sys-color-on-surface-variant-muted: #755F4C;
+    -md-sys-color-outline: #A08A75;
+    -md-sys-color-outline-variant: #E8DDD0;
+    -md-sys-color-surface: #FDFBF8;
+    -md-sys-color-surface-container-lowest: #FFFFFF;
+    -md-sys-color-surface-container-low: #FCF8F2;
+    -md-sys-color-surface-container: #FBF6EF;
+    -md-sys-color-surface-container-high: #FAF4EC;
+    -md-sys-color-surface-container-highest: #F9F3EA;
+    -md-sys-color-primary: #92400E;
+    -md-sys-color-on-primary: #FFFFFF;
+    -md-sys-color-primary-container: #FEF3C7;
+    -md-sys-color-on-primary-container: #78350F;
+    -md-sys-color-primary-strong: #78350F;
+    -md-sys-color-primary-container-outline: #FCD34D;
+}
+
+/* 色板：琥珀暖阳（种子 #B45309） · 深色
+   主色取偏橙的 #FDBA74，与仍为 #FBBF24 的 warning 语义色区分开。 */
+.root.dark.gv-palette-amber {
+    -md-sys-color-on-surface: #F7EEE4;
+    -md-sys-color-on-surface-variant: #C9B6A2;
+    -md-sys-color-on-surface-variant-muted: #C9B6A2;
+    -md-sys-color-outline: #7B6552;
+    -md-sys-color-outline-variant: #44362A;
+    -md-sys-color-surface: #140E08;
+    -md-sys-color-surface-container-lowest: #1C140C;
+    -md-sys-color-surface-container-low: #21170E;
+    -md-sys-color-surface-container: #281C11;
+    -md-sys-color-surface-container-high: #322417;
+    -md-sys-color-surface-container-highest: #40301F;
+    -md-sys-color-primary: #FDBA74;
+    -md-sys-color-on-primary: #451A03;
+    -md-sys-color-primary-container: #78350F;
+    -md-sys-color-on-primary-container: #FEF3C7;
+    -md-sys-color-primary-strong: #FDE68A;
+    -md-sys-color-primary-container-outline: #92400E;
 }
 
 /* ---------- M3 统一交互状态层（ui-design-spec.md §4.5）----------
@@ -2044,4 +2181,56 @@
 .root.dark .gv-commit-header,
 .root.dark .gv-detail-pane {
     -fx-effect: null;
+}
+
+/* ---------- M3 风格模式（#66、ui-design-spec.md §4.3、§5.3） ----------
+   .gv-m3-standard 与 .gv-m3-expressive 只挂在场景根节点（Appearance），不散落到子控件。
+   标准模式直接沿用 §4.3 的六档基线，不额外覆写；高表现力整体放大一档（4px），
+   主按钮与筛选胶囊改为全圆角胶囊，代码区（差异行、提交表行、文件行）不参与放大，
+   保留方正形状形成对比；拖放区基线已是 16，再放大超出 2–4px 约定，保持不参与。 */
+
+/* 主按钮（:default）与筛选 / 状态胶囊用全圆角；次级按钮、图标按钮和分段开关保持标准圆角 */
+.root.gv-m3-expressive .button:default,
+.root.gv-m3-expressive .bookmark-tag-filter,
+.root.gv-m3-expressive .git-pill {
+    -fx-background-radius: 9999;
+    -fx-border-radius: 9999;
+}
+
+/* 输入类控件 8 → 12 */
+.root.gv-m3-expressive .text-field,
+.root.gv-m3-expressive .combo-box-base,
+.root.gv-m3-expressive .date-picker,
+.root.gv-m3-expressive .menu-button {
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+}
+
+/* 卡片与面板 12 → 16 */
+.root.gv-m3-expressive .gv-card,
+.root.gv-m3-expressive .welcome-card,
+.root.gv-m3-expressive .recent-panel,
+.root.gv-m3-expressive .gv-filter-bar,
+.root.gv-m3-expressive .gv-summary-card,
+.root.gv-m3-expressive .gv-commit-header,
+.root.gv-m3-expressive .gv-detail-pane {
+    -fx-background-radius: 16;
+    -fx-border-radius: 16;
+}
+
+/* 二级卡片与提示条 8 → 12 */
+.root.gv-m3-expressive .notice-banner,
+.root.gv-m3-expressive .bookmark-card,
+.root.gv-m3-expressive .gv-summary-overview,
+.root.gv-m3-expressive .gv-diff-note,
+.root.gv-m3-expressive .gv-diff-encoding {
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+}
+
+/* 小徽章 4 → 8 */
+.root.gv-m3-expressive .gv-change-badge,
+.root.gv-m3-expressive .gv-merge-badge {
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
 }

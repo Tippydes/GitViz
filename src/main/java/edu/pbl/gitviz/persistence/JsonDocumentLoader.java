@@ -197,6 +197,12 @@ public final class JsonDocumentLoader {
                         primary.skippedWithoutBackup(), env.noticeSink());
             }
             return new LoadOutcome<>(primary.value(), primary.persistent(), primary.effectiveSchemaVersion());
+        } catch (VersionBackupFailedException backupFailure) {
+            // 备份失败必须中止迁移并保持只读：原文件完好，绝不能走损坏隔离把它改名
+            env.log().error("迁移前无法备份旧版本文件，已中止迁移并保持只读：" + file, backupFailure);
+            env.noticeSink().accept(PersistenceNotice.versionBackupFailed(
+                    spec.displayName(), file.getFileName().toString(), backupFailure.getCause()));
+            return new LoadOutcome<>(spec.defaultSupplier().get(), false, spec.currentVersion());
         } catch (Exception primaryFailure) {
             env.log().warn("加载 " + file + " 失败，尝试隔离并从备份恢复", primaryFailure);
             String corruptName = isolateCorruptFile(file, env);
@@ -273,7 +279,11 @@ public final class JsonDocumentLoader {
         boolean migrated = false;
         if (fileVersion < spec.currentVersion()) {
             if (!env.readOnly() && !sourceIsBackup) {
-                copyVersionBackup(sourceFile, fileVersion, env.log());
+                try {
+                    copyVersionBackup(sourceFile, fileVersion, env.log());
+                } catch (IOException e) {
+                    throw new VersionBackupFailedException(sourceFile, fileVersion, e);
+                }
             }
             root = applyMigrations(root, fileVersion, spec.currentVersion(), spec.migrations());
             migrated = true;
@@ -322,6 +332,13 @@ public final class JsonDocumentLoader {
         current = current.deepCopy();
         current.addProperty("schemaVersion", targetVersion);
         return current;
+    }
+
+    /** 迁移前写不出 .vN.bak：中止加载，由 {@link #load} 转为只读默认值并提示，不触发损坏隔离。 */
+    private static final class VersionBackupFailedException extends RuntimeException {
+        VersionBackupFailedException(Path file, int oldVersion, IOException cause) {
+            super("无法备份 " + file.getFileName() + " 的 v" + oldVersion + " 版本：" + file, cause);
+        }
     }
 
     private static void copyVersionBackup(Path file, int oldVersion, AppLog log) throws IOException {
