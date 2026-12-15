@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -66,6 +67,18 @@ class BookmarksViewTest {
         assertTrue(filtered.isEmpty());
         assertEquals(List.of(dangling), source, "源列表不能被过滤改写，否则关掉开关要重新读盘");
         assertNotSame(source, filtered, "返回新列表，不被下游修改影响");
+    }
+
+    @Test
+    void noMatchHintMentionsTurningOffTheOnlyValidSwitch() {
+        String onlyValidHint = BookmarksView.noMatchHint(true);
+        assertTrue(onlyValidHint.contains("仅看有效书签"), "打开开关后筛空要提示这个开关");
+        assertTrue(onlyValidHint.contains("关闭"), "应给出关闭开关的具体操作");
+        assertTrue(onlyValidHint.contains("全部"), "保留标签筛选原有的恢复提示");
+
+        String defaultHint = BookmarksView.noMatchHint(false);
+        assertFalse(defaultHint.contains("仅看有效书签"), "开关未打开时不要把开关混进提示文案");
+        assertTrue(defaultHint.contains("关键词"), "保留关键词提示");
     }
 
     private static BookmarkEntry entry(String hash, boolean valid) {

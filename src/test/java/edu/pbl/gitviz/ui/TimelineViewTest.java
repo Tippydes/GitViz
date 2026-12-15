@@ -27,8 +27,8 @@ class TimelineViewTest {
         CommitRecord normal = commit(1, 1);
         CommitRecord merge = commit(2, 2);
 
-        assertEquals(List.of("timeline-dot"), TimelineView.dotStyleClasses(normal));
-        assertEquals(List.of("timeline-dot", "merge"), TimelineView.dotStyleClasses(merge));
+        assertEquals(List.of("gv-timeline-dot"), TimelineView.dotStyleClasses(normal));
+        assertEquals(List.of("gv-timeline-dot", "is-merge"), TimelineView.dotStyleClasses(merge));
     }
 
     @Test
@@ -38,12 +38,12 @@ class TimelineViewTest {
             assertTrue(stream != null, "样式表 gitviz.css 应随主资源一起打包");
             css = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
-        int rule = css.indexOf(".timeline-dot.merge");
+        int rule = css.indexOf(".gv-timeline-dot.is-merge");
         assertTrue(rule >= 0, "合并提交应有独立的节点样式规则");
         String body = css.substring(rule, Math.min(css.length(), rule + 200));
         assertTrue(body.contains("transparent"), "空心节点应为透明背景");
         assertFalse(body.contains("-fx-background-color: -gv-accent"), "空心节点不能沿用实心节点的背景色");
-        assertTrue(css.contains(".timeline-subject.muted"), "时间线空提交说明应有 muted 样式规则");
+        assertTrue(css.contains(".gv-commit-cell.muted"), "时间线空提交说明应有 muted 样式规则");
         assertTrue(css.contains(".gv-bookmark-dialog .dialog-title"), "P7 书签对话框应有标题样式规则");
     }
 
