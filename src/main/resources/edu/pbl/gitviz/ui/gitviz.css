@@ -1964,49 +1964,41 @@
     -fx-font-size: 0.857em;
 }
 
-/* 筛选标签：按 §4.3 的胶囊档收圆角 9999，padding 收到 4px 网格（4 12） */
-.bookmark-tag-filter {
+/* 筛选标签与"仅看有效书签"开关：同排胶囊，几何与状态层共用，保证形态一致（§4.3、§6.7） */
+.bookmark-tag-filter,
+.gv-only-valid-toggle {
     -fx-font-size: 0.857em;
     -fx-background-color: -gv-surface;
     -fx-border-color: -gv-border;
     -fx-border-radius: 9999;
     -fx-background-radius: 9999;
     -fx-padding: 4 12;
+}
+
+.bookmark-tag-filter {
     -fx-text-fill: -gv-text;
 }
 
-.bookmark-tag-filter:hover {
-    -fx-background-color: -gv-hover;
-}
-
-/* 选中的标签用 primary-container 底，与左侧导航的选中项保持一致 */
-.bookmark-tag-filter:selected {
-    -fx-background-color: -gv-nav-selected;
-    -fx-border-color: -gv-nav-selected;
-    -fx-text-fill: -md-sys-color-on-primary-container;
-}
-
-/* "仅看有效书签"开关：按效果图放在标签筛选行右侧，做成紧凑胶囊按钮；
-   选中态/悬停态与同排筛选标签一致（§4.5 状态层） */
+/* "仅看有效书签"开关：按效果图放在标签筛选行右侧，做成紧凑胶囊按钮 */
 .gv-only-valid-toggle {
-    -fx-font-size: 0.857em;
-    -fx-padding: 4 12;
-    -fx-background-color: -gv-surface;
-    -fx-border-color: -gv-border;
-    -fx-border-radius: 9999;
-    -fx-background-radius: 9999;
     -fx-text-fill: -gv-muted;
     -fx-cursor: hand;
 }
 
+.bookmark-tag-filter:hover,
 .gv-only-valid-toggle:hover {
     -fx-background-color: -gv-hover;
 }
 
+/* 选中的标签用 primary-container 底，与左侧导航的选中项保持一致 */
+.bookmark-tag-filter:selected,
 .gv-only-valid-toggle:selected {
     -fx-background-color: -gv-nav-selected;
     -fx-border-color: -gv-nav-selected;
     -fx-text-fill: -md-sys-color-on-primary-container;
+}
+
+.gv-only-valid-toggle:selected {
     -fx-font-weight: bold;
 }
 
@@ -2032,6 +2024,13 @@
 .bookmark-list .list-cell:filled:selected .gv-bookmark-card {
     -fx-background-color: -gv-info-bg;
     -fx-border-color: -gv-info-border;
+}
+
+/* 选中/悬停失效书签时仍保留警告容器底与警告描边，不被正常卡的悬停/选中态盖掉（§6.7） */
+.bookmark-list .list-cell:filled:hover .gv-bookmark-card.is-invalidated,
+.bookmark-list .list-cell:filled:selected .gv-bookmark-card.is-invalidated {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
 }
 
 /* 卡片圆角按 §4.3 md 档取 12（书签卡归卡片级） */
@@ -2235,21 +2234,21 @@
     -fx-border-radius: 12;
 }
 
-/* 卡片与面板 12 → 16 */
+/* 卡片与面板 12 → 16（书签卡基线已是 12，按 §5.3 整体放大一档同为 16） */
 .root.gv-m3-expressive .gv-card,
 .root.gv-m3-expressive .welcome-card,
 .root.gv-m3-expressive .recent-panel,
 .root.gv-m3-expressive .gv-filter-bar,
 .root.gv-m3-expressive .gv-summary-card,
 .root.gv-m3-expressive .gv-commit-header,
-.root.gv-m3-expressive .gv-detail-pane {
+.root.gv-m3-expressive .gv-detail-pane,
+.root.gv-m3-expressive .gv-bookmark-card {
     -fx-background-radius: 16;
     -fx-border-radius: 16;
 }
 
 /* 二级卡片与提示条 8 → 12 */
 .root.gv-m3-expressive .notice-banner,
-.root.gv-m3-expressive .bookmark-card,
 .root.gv-m3-expressive .gv-summary-overview,
 .root.gv-m3-expressive .gv-diff-note,
 .root.gv-m3-expressive .gv-diff-encoding {

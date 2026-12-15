@@ -46,7 +46,7 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | `-gv-muted` | `on-surface-variant` | 30 / 80 | `#475569` | `#94A3B8` | 作者名、相对时间、快捷键提示 |
 | `-gv-gutter-text` | `on-surface-variant` 弱化档 | 40 / 70 | 派生档 | 派生档 | 差异区行号，比正文浅一档以免抢占注意力 |
 | `-gv-border` | `outline-variant` | 80 / 30 | `#E2E8F0` | `#263449` | 卡片细边框、分隔线、表格网格线 |
-| `-gv-neutral` | `outline` | 50 / 60 | `#94A3B8` | `#475569` | 加载中胶囊底色、图表"其他"中性柱、失效书签的虚线边框 |
+| `-gv-neutral` | `outline` | 50 / 60 | `#94A3B8` | `#475569` | 加载中胶囊底色、图表"其他"中性柱 |
 | `-gv-surface` | `surface` | 98 / 6 | `#F8FAFC` | `#0B1120` | 主内容区画布底色 |
 | `-gv-card` | `surface-container-lowest` | 100 / 4 | `#FFFFFF` | `#0F172A` | 卡片、列表行、对话框内容面 |
 | `-gv-hover` | `surface-container-highest` | 90 / 22 | `#DCE4EE` | `#263449` | 悬停底色。独立成令牌，是因为深色下用 `derive()` 会算出接近白或接近黑 |
@@ -334,7 +334,7 @@ issue 原文要求的"`< 1200px` 收缩次要标签"同样**不落成断点**，
 | 目标类 | 现有类名 | 要点 |
 | --- | --- | --- |
 | `.gv-bookmarks-view` | `.bookmarks-view` | 搜索 + 排序 + 标签筛选胶囊行（`.bookmark-tag-filter` 圆角按 §4.3 收 `9999`、padding `4 12`）+ 行右侧"仅看有效书签"胶囊开关（`.gv-only-valid-toggle`，圆角 `9999`，选中/悬停与同排筛选标签一致）（#65 已迁移；页面间距收敛到 `8`）。开关是**视图层过滤**：只决定列不列出，关掉即回到全量，不删除书签、不改 `BookmarkQuery` / `BookmarkService` 的检索与持久化语义；开关打开导致筛空时，空状态文案提示先关闭它 |
-| `.gv-bookmark-card` / `.is-invalidated` | `.bookmark-card` / `.dangling` / `.bookmark-dangling-badge` | 失效书签（历史被 rebase/reset 重写）。现状：卡片是 `-gv-surface` 底 + `-gv-neutral` 灰色虚线边框，刻意与有效卡片区分（`system-design.md` §2.2.5 ②）；"已失效"徽章（`.bookmark-dangling-badge`）**已经**是 `warning` 文字 + `warning-bg` 底 + `warning-border` 描边。目标态把卡片底色与边框从灰系切到 `warning-container`（`-gv-warning-bg`）+ `warning`（`-gv-warning-border`），卡片圆角按 §4.3 卡片级取 `12`；"已失效"徽章 warning 配色保持不动，圆角 `10`→`8`、padding `1 8`→`4 8` 按 §4.2 收到 4px 网格。两种写法的共同要求是**保留快照入口**，不得自动删除书签 |
+| `.gv-bookmark-card` / `.is-invalidated` | `.bookmark-card` / `.dangling` / `.bookmark-dangling-badge` | 失效书签（历史被 rebase/reset 重写）。失效卡用警告容器底 `-gv-warning-bg` + 警告色虚线描边 `-gv-warning-border`，与有效卡片刻意区分（`system-design.md` §2.2.5 ②）；卡片圆角按 §4.3 卡片级取 `12`。选中/悬停失效卡时仍保留警告底色与警告描边，不被正常卡的悬停/选中态覆盖。"已失效"徽章（`.bookmark-dangling-badge`）用 `warning` 文字 + `warning-bg` 底 + `warning-border` 描边，圆角 `10`→`8`、padding `1 8`→`4 8` 按 §4.2 收到 4px 网格。要求**保留快照入口**，不得自动删除书签 |
 | `.gv-tag` | `.bookmark-tag` | 标签胶囊 + 可移除的叉号，`label` 级字号；圆角由 `10` 收敛到 `8`、padding `2 4 2 8`→`4 8`（#65，按 §4.3 小控件档与 §4.2 4px 网格；`12` 留给卡片级控件） |
 | `.gv-bookmark-dialog` | `.bookmark-dialog` | 关联提交只读摘要 + 标签输入 + 多行笔记 + 右下角取消/保存；DialogPane 同时挂 `.gv-dialog`（#65）；标签建议区 `.bookmark-suggestions` 圆角 `6`→`8` |
 | `.gv-settings-dialog` | 新增（现仅 `.settings-scroll`） | 四个分组：常规、Git 环境、差异显示、缓存与数据；分组标题与说明用 `body` 级字号。**P8，本单不迁移，留待 #66** |
