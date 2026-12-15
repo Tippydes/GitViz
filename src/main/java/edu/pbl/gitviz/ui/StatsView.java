@@ -64,8 +64,6 @@ import java.util.function.LongFunction;
  */
 public final class StatsView extends ScrollPane {
 
-    private static final double CARDS_WIDE_MIN_WIDTH = 760;
-    private static final double CHARTS_WIDE_MIN_WIDTH = 860;
     private static final double STACKED_LABEL_RESERVE = 72;
     private static final StringConverter<Number> BLANK_TICK_FORMATTER = integerTickFormatter(index -> "");
 
@@ -150,7 +148,7 @@ public final class StatsView extends ScrollPane {
         this.onResetFilters = Objects.requireNonNull(onResetFilters, "onResetFilters");
         this.onEditFilters = Objects.requireNonNull(onEditFilters, "onEditFilters");
         this.onSelectAuthor = Objects.requireNonNull(onSelectAuthor, "onSelectAuthor");
-        getStyleClass().add("stats-scroll");
+        getStyleClass().add("gv-stats-scroll");
         setFitToWidth(true);
         setHbarPolicy(ScrollBarPolicy.NEVER);
         setVbarPolicy(ScrollBarPolicy.AS_NEEDED);
@@ -169,9 +167,11 @@ public final class StatsView extends ScrollPane {
 
         HBox footer = createFooter();
 
-        VBox root = new VBox(14, scopeBar, cardsGrid, chartsHost, footer);
-        root.getStyleClass().add("stats-view");
-        root.setPadding(new Insets(16));
+        // 作者明细表独占整宽的一行（ui-design-spec.md §6.5 的页面顺序：范围条 → KPI 卡 → 图表网格 → 明细表），
+        // 不再和堆叠条并排挤在半宽里，6 列数字才有地方排
+        VBox root = new VBox(12, scopeBar, cardsGrid, chartsHost, authorTableCard, footer);
+        root.getStyleClass().add("gv-stats-view");
+        root.setPadding(new Insets(StatsLayout.PAGE_PADDING));
         setContent(root);
 
         viewportBoundsProperty().addListener((observable, previous, current) -> updateResponsiveLayout(current.getWidth()));
@@ -266,29 +266,36 @@ public final class StatsView extends ScrollPane {
 
     private VBox createScopeBar() {
         Label badge = new Label("统计范围");
-        badge.getStyleClass().add("stats-scope-badge");
+        badge.getStyleClass().add("gv-scope-badge");
         badge.setMinWidth(Region.USE_PREF_SIZE);
 
-        scopeLabel.getStyleClass().add("stats-scope-text");
+        scopeLabel.getStyleClass().add("gv-scope-text");
         scopeLabel.setWrapText(true);
         scopeLabel.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(scopeLabel, Priority.ALWAYS);
 
         Label sharedHint = new Label("与提交历史页共享筛选条件");
-        sharedHint.getStyleClass().addAll("muted", "stats-scope-hint");
+        sharedHint.getStyleClass().addAll("muted", "gv-scope-hint");
         sharedHint.setMinWidth(Region.USE_PREF_SIZE);
 
+        // 两个入口都只改 P3 的 FilterState，P4 不另立一套范围（ui-design-spec.md §8.1）
         Button editFiltersButton = new Button("修改筛选");
-        editFiltersButton.getStyleClass().add("stats-edit-filters");
+        editFiltersButton.getStyleClass().add("gv-scope-action");
         editFiltersButton.setMinWidth(Region.USE_PREF_SIZE);
         editFiltersButton.setTooltip(UiSupport.tooltip("回到提交历史页并聚焦筛选栏"));
         editFiltersButton.setOnAction(event -> onEditFilters.run());
 
-        HBox row = new HBox(10, badge, scopeLabel, sharedHint, editFiltersButton);
+        Button resetFiltersButton = new Button("重置筛选");
+        resetFiltersButton.getStyleClass().add("gv-scope-action");
+        resetFiltersButton.setMinWidth(Region.USE_PREF_SIZE);
+        resetFiltersButton.setTooltip(UiSupport.tooltip("清除全部筛选条件，统计范围回到全部提交"));
+        resetFiltersButton.setOnAction(event -> onResetFilters.run());
+
+        HBox row = new HBox(12, badge, scopeLabel, sharedHint, editFiltersButton, resetFiltersButton);
         row.setAlignment(Pos.CENTER_LEFT);
 
         VBox box = new VBox(row);
-        box.getStyleClass().addAll("stats-card", "stats-scope-card");
+        box.getStyleClass().addAll("gv-card", "gv-scope-bar");
         return box;
     }
 
@@ -296,19 +303,19 @@ public final class StatsView extends ScrollPane {
         cardsGrid.setHgap(12);
         cardsGrid.setVgap(12);
 
-        totalCommitsSub.getStyleClass().addAll("muted", "stats-card-sub");
+        totalCommitsSub.getStyleClass().addAll("muted", "gv-kpi-sub");
         VBox commitsCard = overviewCard("提交总数", totalCommitsValue, totalCommitsSub);
 
         VBox authorsCard = overviewCard("参与作者", authorsValue, null);
 
-        spanSub.getStyleClass().addAll("muted", "stats-card-sub");
+        spanSub.getStyleClass().addAll("muted", "gv-kpi-sub");
         VBox spanCard = overviewCard("时间跨度 / 活跃天数", spanValue, spanSub);
 
-        additionsValue.getStyleClass().addAll("additions", "stats-card-value");
-        deletionsValue.getStyleClass().addAll("deletions", "stats-card-value");
-        HBox diffValues = new HBox(10, additionsValue, deletionsValue);
+        additionsValue.getStyleClass().addAll("additions", "gv-kpi-value");
+        deletionsValue.getStyleClass().addAll("deletions", "gv-kpi-value");
+        HBox diffValues = new HBox(8, additionsValue, deletionsValue);
         diffValues.setAlignment(Pos.BASELINE_LEFT);
-        filesChangedSub.getStyleClass().addAll("muted", "stats-card-sub");
+        filesChangedSub.getStyleClass().addAll("muted", "gv-kpi-sub");
         filesChangedSub.setWrapText(true);
         VBox changesCard = overviewCard("代码变更（行）", diffValues, filesChangedSub);
         Tooltip.install(changesCard, changesCardTooltip);
@@ -318,15 +325,15 @@ public final class StatsView extends ScrollPane {
 
     private static VBox overviewCard(String titleText, Node primaryNode, Label subLabel) {
         Label title = new Label(titleText);
-        title.getStyleClass().addAll("muted", "stats-card-title");
+        title.getStyleClass().addAll("muted", "gv-kpi-title");
         if (primaryNode instanceof Label label) {
-            label.getStyleClass().add("stats-card-value");
+            label.getStyleClass().add("gv-kpi-value");
         }
-        VBox card = new VBox(6, title, primaryNode);
+        VBox card = new VBox(4, title, primaryNode);
         if (subLabel != null) {
             card.getChildren().add(subLabel);
         }
-        card.getStyleClass().addAll("stats-card", "stats-overview-card");
+        card.getStyleClass().addAll("gv-card", "gv-kpi-card");
         card.setMaxWidth(Double.MAX_VALUE);
         card.setMaxHeight(Double.MAX_VALUE);
         return card;
@@ -360,7 +367,7 @@ public final class StatsView extends ScrollPane {
     private VBox createBarChartCard() {
         Label title = new Label("作者提交次数");
         title.getStyleClass().add("section-subtitle");
-        barSubtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        barSubtitle.getStyleClass().addAll("muted", "gv-chart-subtitle");
         HBox header = new HBox(8, title, barSubtitle);
         header.setAlignment(Pos.BASELINE_LEFT);
 
@@ -368,24 +375,23 @@ public final class StatsView extends ScrollPane {
         barXAxis.setAnimated(false);
         barXAxis.setTickLabelGap(4);
 
-        return chartCard(header, barChart, "stats-bar-chart");
+        return chartCard(header, barChart, "gv-bar-chart");
     }
 
     private VBox createLineChartCard() {
         Label title = new Label("提交时间分布");
         title.getStyleClass().add("section-subtitle");
-        lineSubtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        lineSubtitle.getStyleClass().addAll("muted", "gv-chart-subtitle");
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         HBox granularityBar = new HBox();
-        granularityBar.getStyleClass().add("stats-granularity-bar");
+        granularityBar.getStyleClass().add("gv-btn-group");
         granularityBar.setAlignment(Pos.CENTER_RIGHT);
         granularityBar.setMinWidth(Region.USE_PREF_SIZE);
         for (TimeGranularity granularity : TimeGranularity.values()) {
             ToggleButton btn = new ToggleButton(granularity.label());
             btn.setToggleGroup(granularityGroup);
-            btn.getStyleClass().add("stats-granularity-button");
             btn.setOnAction(event -> {
                 if (syncingGranularity) {
                     return;
@@ -414,28 +420,28 @@ public final class StatsView extends ScrollPane {
         lineXAxis.setMinorTickVisible(false);
         lineXAxis.setTickLabelGap(4);
 
-        return chartCard(header, lineChart, "stats-line-chart");
+        return chartCard(header, lineChart, "gv-line-chart");
     }
 
     private VBox createStackedBarCard() {
         Label title = new Label("作者增删行");
         title.getStyleClass().add("section-subtitle");
-        stackedSubtitle.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        stackedSubtitle.getStyleClass().addAll("muted", "gv-chart-subtitle");
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox legend = new HBox(10,
-                legendItem("增加", "stats-legend-add"),
-                legendItem("删除", "stats-legend-del"));
+        HBox legend = new HBox(12,
+                legendItem("增加", "is-add"),
+                legendItem("删除", "is-del"));
         legend.setAlignment(Pos.CENTER_RIGHT);
         legend.setMinWidth(Region.USE_PREF_SIZE);
 
         HBox header = new HBox(8, title, stackedSubtitle, spacer, legend);
         header.setAlignment(Pos.CENTER_LEFT);
 
-        stackedBarsBox.getStyleClass().add("stats-stacked-list");
+        stackedBarsBox.getStyleClass().add("gv-stacked-list");
         ScrollPane scroll = new ScrollPane(stackedBarsBox);
-        scroll.getStyleClass().add("stats-stacked-scroll");
+        scroll.getStyleClass().add("gv-stacked-scroll");
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollBarPolicy.NEVER);
         scroll.setVbarPolicy(ScrollBarPolicy.AS_NEEDED);
@@ -444,17 +450,17 @@ public final class StatsView extends ScrollPane {
         VBox.setVgrow(scroll, Priority.ALWAYS);
 
         VBox card = new VBox(8, header, scroll);
-        card.getStyleClass().add("stats-card");
+        card.getStyleClass().add("gv-card");
         card.setMinWidth(0);
         card.setMaxWidth(Double.MAX_VALUE);
         return card;
     }
 
-    private static HBox legendItem(String text, String swatchClass) {
+    private static HBox legendItem(String text, String swatchStateClass) {
         Region swatch = new Region();
-        swatch.getStyleClass().addAll("stats-legend-swatch", swatchClass);
+        swatch.getStyleClass().addAll("gv-legend-swatch", swatchStateClass);
         Label label = new Label(text);
-        label.getStyleClass().addAll("muted", "stats-legend-label");
+        label.getStyleClass().addAll("muted", "gv-legend-label");
         HBox box = new HBox(4, swatch, label);
         box.setAlignment(Pos.CENTER_LEFT);
         return box;
@@ -464,7 +470,7 @@ public final class StatsView extends ScrollPane {
         Label title = new Label("作者明细");
         title.getStyleClass().add("section-subtitle");
         Label hint = new Label("点击表头排序 · 单击行查看提交");
-        hint.getStyleClass().addAll("muted", "stats-chart-subtitle");
+        hint.getStyleClass().addAll("muted", "gv-chart-subtitle");
         HBox header = new HBox(8, title, hint);
         header.setAlignment(Pos.BASELINE_LEFT);
 
@@ -472,7 +478,7 @@ public final class StatsView extends ScrollPane {
         VBox.setVgrow(authorTable, Priority.ALWAYS);
 
         VBox card = new VBox(8, header, authorTable);
-        card.getStyleClass().add("stats-card");
+        card.getStyleClass().add("gv-card");
         card.setMinWidth(0);
         card.setMaxWidth(Double.MAX_VALUE);
         return card;
@@ -525,9 +531,18 @@ public final class StatsView extends ScrollPane {
         authorTable.setPrefHeight(300);
         authorTable.setMinHeight(240);
         authorTable.setPlaceholder(new Label("没有作者统计数据"));
-        authorTable.getStyleClass().add("stats-author-table");
+        authorTable.getStyleClass().add("gv-author-table");
         authorTable.setRowFactory(tv -> {
             TableRow<StatsService.AuthorDetail> row = new TableRow<>();
+            // 作者表行的下钻与柱状图、堆叠条共用 `.gv-clickable` 钩子（ui-design-spec.md §6.5）；
+            // 空行没有可点击内容，不挂手型光标；行被复用时随 empty 状态切换
+            row.emptyProperty().addListener((observable, wasEmpty, isEmpty) -> {
+                if (isEmpty) {
+                    row.getStyleClass().remove("gv-clickable");
+                } else if (!row.getStyleClass().contains("gv-clickable")) {
+                    row.getStyleClass().add("gv-clickable");
+                }
+            });
             row.setOnMouseClicked(event -> {
                 if (isPrimarySingleClick(event) && !row.isEmpty()) {
                     StatsService.AuthorDetail detail = row.getItem();
@@ -578,7 +593,7 @@ public final class StatsView extends ScrollPane {
             Function<Long, String> formatter, String extraStyleClass) {
         return new TableCell<>() {
             {
-                getStyleClass().add("stats-table-num");
+                getStyleClass().add("gv-num");
                 if (extraStyleClass != null) {
                     getStyleClass().add(extraStyleClass);
                 }
@@ -601,7 +616,7 @@ public final class StatsView extends ScrollPane {
             Function<T, String> formatter, String extraStyleClass) {
         return new TableCell<>() {
             {
-                getStyleClass().add("stats-table-num");
+                getStyleClass().add("gv-num");
                 if (extraStyleClass != null) {
                     getStyleClass().add(extraStyleClass);
                 }
@@ -644,11 +659,11 @@ public final class StatsView extends ScrollPane {
         chart.setMinWidth(0);
         chart.setPrefHeight(300);
         chart.setMinHeight(240);
-        chart.getStyleClass().add(chartStyleClass);
+        chart.getStyleClass().addAll("gv-chart", chartStyleClass);
         VBox.setVgrow(chart, Priority.ALWAYS);
 
         VBox card = new VBox(8, header, chart);
-        card.getStyleClass().add("stats-card");
+        card.getStyleClass().add("gv-card");
         card.setMinWidth(0);
         card.setMaxWidth(Double.MAX_VALUE);
         return card;
@@ -713,19 +728,19 @@ public final class StatsView extends ScrollPane {
     }
 
     private void decorateBarNode(Node node, StatsService.AuthorBar bar) {
-        node.getStyleClass().removeAll("stats-bar-other", "stats-clickable-bar");
+        node.getStyleClass().removeAll("gv-bar-other", "gv-clickable");
         node.setOnMouseClicked(null);
         if (bar.other()) {
-            node.getStyleClass().add("stats-bar-other");
+            node.getStyleClass().add("gv-bar-other");
         } else {
             StatsChartFormat.drilldownEmail(bar)
-                    .ifPresent(email -> attachAuthorDrilldown(node, "stats-clickable-bar", email));
+                    .ifPresent(email -> attachAuthorDrilldown(node, "gv-clickable", email));
         }
         installChartTooltip(node, StatsChartFormat.formatCommitBarTooltip(bar), 150);
 
         if (node instanceof StackPane stack) {
             Label countLabel = new Label(StatsChartFormat.formatInteger(bar.commitCount()));
-            countLabel.getStyleClass().add("stats-bar-value");
+            countLabel.getStyleClass().add("gv-bar-value");
             countLabel.setMouseTransparent(true);
             countLabel.setMinWidth(Region.USE_PREF_SIZE);
             StackPane.setAlignment(countLabel, Pos.TOP_CENTER);
@@ -815,7 +830,7 @@ public final class StatsView extends ScrollPane {
 
     private HBox createStackedRow(StatsService.AuthorBar bar, long maxTotal) {
         Label nameLabel = new Label(bar.label());
-        nameLabel.getStyleClass().add("stats-stacked-author");
+        nameLabel.getStyleClass().add("gv-stacked-author");
         if (bar.other()) {
             nameLabel.getStyleClass().add("muted");
         }
@@ -825,30 +840,30 @@ public final class StatsView extends ScrollPane {
         nameLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
 
         Region addBar = new Region();
-        addBar.getStyleClass().add("stats-stacked-add");
+        addBar.getStyleClass().add("gv-stacked-add");
         Region delBar = new Region();
-        delBar.getStyleClass().add("stats-stacked-del");
+        delBar.getStyleClass().add("gv-stacked-del");
         configureStackedSegmentStyles(bar, addBar, delBar);
 
         Label totalLabel = new Label(StatsChartFormat.formatInteger(bar.totalChangedLines()));
-        totalLabel.getStyleClass().addAll("muted", "stats-stacked-total");
+        totalLabel.getStyleClass().addAll("muted", "gv-stacked-total");
         totalLabel.setMinWidth(Region.USE_PREF_SIZE);
         totalLabel.setMouseTransparent(true);
 
         HBox barCluster = new HBox(0, addBar, delBar);
         barCluster.setAlignment(Pos.CENTER_LEFT);
-        HBox track = new HBox(6, barCluster, totalLabel);
+        HBox track = new HBox(4, barCluster, totalLabel);
         track.setAlignment(Pos.CENTER_LEFT);
         track.setMinWidth(0);
         HBox.setHgrow(track, Priority.ALWAYS);
 
         bindStackedWidths(track, addBar, delBar, bar.additions(), bar.deletions(), maxTotal);
 
-        HBox row = new HBox(10, nameLabel, track);
+        HBox row = new HBox(8, nameLabel, track);
         row.setAlignment(Pos.CENTER_LEFT);
-        row.getStyleClass().add("stats-stacked-row");
+        row.getStyleClass().add("gv-stacked-row");
         StatsChartFormat.drilldownEmail(bar)
-                .ifPresent(email -> attachAuthorDrilldown(row, "stats-stacked-clickable", email));
+                .ifPresent(email -> attachAuthorDrilldown(row, "gv-clickable", email));
         installChartTooltip(row, StatsChartFormat.formatStackedLinesTooltip(bar), 150);
         return row;
     }
@@ -879,12 +894,12 @@ public final class StatsView extends ScrollPane {
         setNodeVisible(addBar, hasAdd);
         setNodeVisible(delBar, hasDel);
         if (hasAdd && hasDel) {
-            addBar.getStyleClass().add("stats-stacked-left");
-            delBar.getStyleClass().add("stats-stacked-right");
+            addBar.getStyleClass().add("gv-stacked-left");
+            delBar.getStyleClass().add("gv-stacked-right");
         } else if (hasAdd) {
-            addBar.getStyleClass().add("stats-stacked-solo");
+            addBar.getStyleClass().add("gv-stacked-solo");
         } else if (hasDel) {
-            delBar.getStyleClass().add("stats-stacked-solo");
+            delBar.getStyleClass().add("gv-stacked-solo");
         }
     }
 
@@ -970,13 +985,13 @@ public final class StatsView extends ScrollPane {
         resetLink.setOnAction(event -> onResetFilters.run());
 
         emptyStateBox.setAlignment(Pos.CENTER);
-        emptyStateBox.setPadding(new Insets(48, 24, 48, 24));
-        emptyStateBox.getStyleClass().addAll("stats-card", "stats-empty-card");
+        emptyStateBox.getStyleClass().addAll("gv-card", "gv-empty-card");
         emptyStateBox.getChildren().addAll(emptyTitle, emptyHint, resetLink);
     }
 
     private void showEmptyState(boolean emptyRepository) {
         setNodeVisible(chartsGrid, false);
+        setNodeVisible(authorTableCard, false);
         setNodeVisible(emptyStateBox, true);
 
         if (emptyRepository) {
@@ -993,6 +1008,7 @@ public final class StatsView extends ScrollPane {
     private void showCharts() {
         setNodeVisible(emptyStateBox, false);
         setNodeVisible(chartsGrid, true);
+        setNodeVisible(authorTableCard, true);
     }
 
     private static void setNodeVisible(Node node, boolean visible) {
@@ -1002,12 +1018,12 @@ public final class StatsView extends ScrollPane {
 
     private HBox createFooter() {
         Label disclaimer = new Label(DISCLAIMER_TEXT);
-        disclaimer.getStyleClass().addAll("muted", "stats-disclaimer");
+        disclaimer.getStyleClass().addAll("muted", "gv-disclaimer");
         disclaimer.setWrapText(true);
         HBox.setHgrow(disclaimer, Priority.ALWAYS);
 
         Button helpButton = new Button("作者口径说明 (?)");
-        helpButton.getStyleClass().add("stats-help-button");
+        helpButton.getStyleClass().add("gv-help-button");
         helpButton.setMinWidth(Region.USE_PREF_SIZE);
         Tooltip helpTooltip = new Tooltip(MAILMAP_HELP_TEXT);
         helpTooltip.setShowDelay(Duration.millis(200));
@@ -1022,39 +1038,64 @@ public final class StatsView extends ScrollPane {
 
         HBox footer = new HBox(12, disclaimer, helpButton);
         footer.setAlignment(Pos.CENTER_LEFT);
-        footer.getStyleClass().add("stats-footer");
+        footer.getStyleClass().add("gv-stats-footer");
         return footer;
     }
 
+    /**
+     * 按视口宽度切换 P4 的紧凑布局（ui-design-spec.md §7.2）。
+     *
+     * <p>判据是视口扣掉页面内边距后的**内容宽度**：960×640 窗口的内容区约 790，视口约 776，
+     * 减去左右各 16 后只剩 744，所以 KPI 必须转 2×2、图表必须单列——直接拿视口判会停在 776，
+     * 4 列 KPI 挤在 744 的网格里。
+     */
     private void updateResponsiveLayout(double viewportWidth) {
-        if (viewportWidth <= 0) {
+        double contentWidth = StatsLayout.contentWidth(viewportWidth);
+        if (contentWidth <= 0) {
             return;
         }
-        boolean narrowCards = viewportWidth < CARDS_WIDE_MIN_WIDTH;
+        boolean narrowCards = StatsLayout.compactCards(contentWidth);
         if (!Boolean.valueOf(narrowCards).equals(compactCards)) {
             compactCards = narrowCards;
             applyGrid(cardsGrid, narrowCards ? 2 : 4, overviewCards);
         }
 
-        boolean narrowCharts = viewportWidth < CHARTS_WIDE_MIN_WIDTH;
+        boolean narrowCharts = StatsLayout.compactCharts(contentWidth);
         if (!Boolean.valueOf(narrowCharts).equals(compactCharts)) {
             compactCharts = narrowCharts;
-            applyGrid(chartsGrid, narrowCharts ? 1 : 2,
-                    List.of(barCard, lineCard, stackedCard, authorTableCard));
+            applyChartsGrid(narrowCharts);
         }
+    }
+
+    /**
+     * 图表网格：宽屏时柱状图与折线图并排一行，堆叠条形图跨两列独占一行——
+     * 它是"作者名 + 长条"的列表，越宽越好读；单列时三张卡依次堆叠。
+     */
+    private void applyChartsGrid(boolean singleColumn) {
+        chartsGrid.getChildren().clear();
+        setColumnConstraints(chartsGrid, singleColumn ? 1 : 2);
+        chartsGrid.add(barCard, 0, 0);
+        chartsGrid.add(lineCard, singleColumn ? 0 : 1, singleColumn ? 1 : 0);
+        chartsGrid.add(stackedCard, 0, singleColumn ? 2 : 1);
+        GridPane.setColumnSpan(stackedCard, singleColumn ? 1 : 2);
     }
 
     private static void applyGrid(GridPane grid, int columns, List<? extends Node> nodes) {
         grid.getChildren().clear();
+        setColumnConstraints(grid, columns);
+        for (int i = 0; i < nodes.size(); i++) {
+            grid.add(nodes.get(i), i % columns, i / columns);
+        }
+    }
+
+    /** 两处网格共用同一套列宽规则：等分 + 允许拉伸。 */
+    private static void setColumnConstraints(GridPane grid, int columns) {
         grid.getColumnConstraints().clear();
         for (int i = 0; i < columns; i++) {
             ColumnConstraints cc = new ColumnConstraints();
             cc.setPercentWidth(100.0 / columns);
             cc.setHgrow(Priority.ALWAYS);
             grid.getColumnConstraints().add(cc);
-        }
-        for (int i = 0; i < nodes.size(); i++) {
-            grid.add(nodes.get(i), i % columns, i / columns);
         }
     }
 
