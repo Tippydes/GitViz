@@ -70,6 +70,7 @@ public final class BookmarksView extends VBox {
     private final Node noMatchPlaceholder = createNoMatchPlaceholder();
 
     private List<BookmarkEntry> entries = List.of();
+    private AuthorColors authorColors = AuthorColors.EMPTY;
     private String selectedTag;
     /** 重建标签栏时忽略按钮事件，避免把"程序设置选中"当成用户点击。 */
     private boolean rebuildingTags;
@@ -90,6 +91,12 @@ public final class BookmarksView extends VBox {
         // 设置页切换时间格式或时区后，卡片上的提交时间与笔记更新时间要按新规则重绘（§3.4.2）
         this.timeDisplay.addListener((observable, previous, current) -> list.refresh());
         applyQuery();
+    }
+
+    /** 同步当前仓库提交人配色，使书签卡片的作者指示圆点与 P3/P4 同色。 */
+    void setAuthorColors(AuthorColors colors) {
+        this.authorColors = Objects.requireNonNull(colors, "colors");
+        list.refresh();
     }
 
     /** 换仓库或书签被修改后刷新数据；尽量保持原选中项（按 bookmarkId 定位）。 */
@@ -489,10 +496,15 @@ public final class BookmarksView extends VBox {
             }
             card.getChildren().add(note);
 
+            String authorColor = entry.commit() != null
+                    ? authorColors.styleClassFor(entry.commit())
+                    : authorColors.styleClassFor("", entry.author());
+            HBox authorMeta = new HBox(4, UiSupport.authorDot(authorColor), new Label("作者：" + entry.author()));
+            authorMeta.setAlignment(Pos.CENTER_LEFT);
             FlowPane meta = new FlowPane(12, 2);
             meta.getStyleClass().add("bookmark-card-meta");
             meta.getChildren().addAll(
-                    new Label("作者：" + entry.author()),
+                    authorMeta,
                     new Label("提交：" + display.formatSnapshot(bookmark.commitTimeSnapshot())),
                     new Label("笔记更新：" + display.formatSnapshot(bookmark.updatedAt())));
             card.getChildren().add(meta);

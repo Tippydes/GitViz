@@ -88,6 +88,7 @@ public final class CommitDetailView extends VBox {
     private final DiffPane diffPane;
 
     private RepositorySession session;
+    private AuthorColors authorColors = AuthorColors.EMPTY;
     private CommitNavigation navigation;
     private CommitRecord currentCommit;
     private List<FileChange> displayedChanges = List.of();
@@ -124,6 +125,7 @@ public final class CommitDetailView extends VBox {
     /** 打开指定提交的详情页，同时捕获当时列表的哈希快照。 */
     public void open(RepositorySession session, String commitHash, List<String> snapshotHashes) {
         this.session = Objects.requireNonNull(session, "session");
+        this.authorColors = AuthorColors.fromAuthors(session.authors());
         this.navigation = CommitNavigation.open(commitHash, snapshotHashes);
         renderCurrentCommit();
     }
@@ -135,6 +137,7 @@ public final class CommitDetailView extends VBox {
         diffPane.clear();
         copyFeedbackTimer.stop();
         session = null;
+        authorColors = AuthorColors.EMPTY;
         navigation = null;
         currentCommit = null;
         displayedChanges = List.of();
@@ -367,7 +370,7 @@ public final class CommitDetailView extends VBox {
         }
 
         List<Node> items = new ArrayList<>();
-        items.add(new Label(UiSupport.authorText(commit)));
+        items.add(UiSupport.authorPill(UiSupport.authorText(commit), authorColors.styleClassFor(commit)));
         items.add(UiSupport.dot());
 
         refreshTimeLabel();

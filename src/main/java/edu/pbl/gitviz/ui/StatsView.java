@@ -136,6 +136,7 @@ public final class StatsView extends ScrollPane {
     private final Hyperlink resetLink = new Hyperlink("重置筛选");
 
     private StatsService.Report currentReport;
+    private AuthorColors authorColors = AuthorColors.EMPTY;
     private TimeDisplay currentTimeDisplay = TimeDisplay.defaults();
     private TimeGranularity manualGranularity;
     private DateScope lastDateScope;
@@ -235,9 +236,15 @@ public final class StatsView extends ScrollPane {
         manualGranularity = null;
     }
 
+    /** 同步仓库提交人配色映射，使柱状图、堆叠条与作者明细表与 P3 同色。 */
+    void setAuthorColors(AuthorColors colors) {
+        this.authorColors = Objects.requireNonNull(colors, "colors");
+    }
+
     /** 离开工作区或打开新仓库时清空引用并复位手动粒度与表格排序。 */
     public void clear() {
         currentReport = null;
+        authorColors = AuthorColors.EMPTY;
         manualGranularity = null;
         lastDateScope = null;
         authorTable.getSortOrder().clear();
@@ -631,16 +638,28 @@ public final class StatsView extends ScrollPane {
         };
     }
 
-    private static final class AuthorNameCell extends TableCell<StatsService.AuthorDetail, StatsService.AuthorDetail> {
+    private final class AuthorNameCell extends TableCell<StatsService.AuthorDetail, StatsService.AuthorDetail> {
+
+        private final Region dot = UiSupport.authorDot(null);
+        private final Label label = new Label();
+        private final HBox box = new HBox(6, dot, label);
+
+        AuthorNameCell() {
+            label.setTextOverrun(OverrunStyle.ELLIPSIS);
+            box.setAlignment(Pos.CENTER_LEFT);
+        }
+
         @Override
         protected void updateItem(StatsService.AuthorDetail detail, boolean empty) {
             super.updateItem(detail, empty);
             if (empty || detail == null) {
-                setText(null);
+                setGraphic(null);
                 setTooltip(null);
             } else {
-                setText(detail.label());
+                label.setText(detail.label());
+                UiSupport.applyAuthorColor(dot, authorColors.styleClassFor(detail.email(), detail.displayName()));
                 setTooltip(UiSupport.tooltip(StatsChartFormat.formatAuthorDetailTooltip(detail)));
+                setGraphic(box);
             }
         }
     }
@@ -729,10 +748,12 @@ public final class StatsView extends ScrollPane {
 
     private void decorateBarNode(Node node, StatsService.AuthorBar bar) {
         node.getStyleClass().removeAll("gv-bar-other", "gv-clickable");
+        UiSupport.applyAuthorColor(node, null);
         node.setOnMouseClicked(null);
         if (bar.other()) {
             node.getStyleClass().add("gv-bar-other");
         } else {
+            UiSupport.applyAuthorColor(node, authorColors.styleClassFor(bar.email(), bar.displayName()));
             StatsChartFormat.drilldownEmail(bar)
                     .ifPresent(email -> attachAuthorDrilldown(node, "gv-clickable", email));
         }
@@ -834,10 +855,17 @@ public final class StatsView extends ScrollPane {
         if (bar.other()) {
             nameLabel.getStyleClass().add("muted");
         }
-        nameLabel.setMinWidth(84);
-        nameLabel.setPrefWidth(98);
-        nameLabel.setMaxWidth(110);
         nameLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
+        HBox authorBox = new HBox(6);
+        authorBox.setAlignment(Pos.CENTER_LEFT);
+        if (!bar.other()) {
+            authorBox.getChildren().add(UiSupport.authorDot(
+                    authorColors.styleClassFor(bar.email(), bar.displayName())));
+        }
+        authorBox.getChildren().add(nameLabel);
+        authorBox.setMinWidth(92);
+        authorBox.setPrefWidth(106);
+        authorBox.setMaxWidth(118);
 
         Region addBar = new Region();
         addBar.getStyleClass().add("gv-stacked-add");
@@ -859,7 +887,7 @@ public final class StatsView extends ScrollPane {
 
         bindStackedWidths(track, addBar, delBar, bar.additions(), bar.deletions(), maxTotal);
 
-        HBox row = new HBox(8, nameLabel, track);
+        HBox row = new HBox(8, authorBox, track);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("gv-stacked-row");
         StatsChartFormat.drilldownEmail(bar)

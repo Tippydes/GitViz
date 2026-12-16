@@ -48,6 +48,39 @@
     -md-sys-color-warning-container: #FEF3C7;
     -md-sys-color-warning-container-outline: #FCD34D;
     -md-sys-color-on-warning-container: #92400E;
+    /* 仓库内提交人区分色（8 色定性色板，延续设计稿浅底细描边风格，全满足 WCAG AA） */
+    -md-sys-color-author-blue: #2563EB;
+    -md-sys-color-author-blue-container: #EFF6FF;
+    -md-sys-color-author-blue-outline: #BFDBFE;
+    -md-sys-color-on-author-blue-container: #1D4ED8;
+    -md-sys-color-author-violet: #7C3AED;
+    -md-sys-color-author-violet-container: #F5F3FF;
+    -md-sys-color-author-violet-outline: #DDD6FE;
+    -md-sys-color-on-author-violet-container: #6D28D9;
+    -md-sys-color-author-teal: #0D9488;
+    -md-sys-color-author-teal-container: #F0FDFA;
+    -md-sys-color-author-teal-outline: #99F6E4;
+    -md-sys-color-on-author-teal-container: #0F766E;
+    -md-sys-color-author-amber: #D97706;
+    -md-sys-color-author-amber-container: #FFFBEB;
+    -md-sys-color-author-amber-outline: #FDE68A;
+    -md-sys-color-on-author-amber-container: #B45309;
+    -md-sys-color-author-rose: #E11D48;
+    -md-sys-color-author-rose-container: #FFF1F2;
+    -md-sys-color-author-rose-outline: #FECDD3;
+    -md-sys-color-on-author-rose-container: #BE123C;
+    -md-sys-color-author-indigo: #4F46E5;
+    -md-sys-color-author-indigo-container: #EEF2FF;
+    -md-sys-color-author-indigo-outline: #C7D2FE;
+    -md-sys-color-on-author-indigo-container: #4338CA;
+    -md-sys-color-author-cyan: #0284C7;
+    -md-sys-color-author-cyan-container: #F0F9FF;
+    -md-sys-color-author-cyan-outline: #BAE6FD;
+    -md-sys-color-on-author-cyan-container: #0369A1;
+    -md-sys-color-author-emerald: #059669;
+    -md-sys-color-author-emerald-container: #ECFDF5;
+    -md-sys-color-author-emerald-outline: #A7F3D0;
+    -md-sys-color-on-author-emerald-container: #047857;
     /* 领域实心底上的前景色（M3 的 on-* 模式），逐个按底色实算 WCAG：
        addition #16A34A 上白字仅 3.30:1，必须用深字 #0F172A（5.42:1）；
        deletion #DC2626 白字 4.83:1、warning #B45309 白字 5.02:1，均可留白 */
@@ -149,6 +182,39 @@
     -md-sys-color-warning-container: #451A03;
     -md-sys-color-warning-container-outline: #B45309;
     -md-sys-color-on-warning-container: #FDE68A;
+    /* 深色仓库内提交人区分色（8 色定性色板，圆点与胶囊文字均满足 WCAG AA） */
+    -md-sys-color-author-blue: #60A5FA;
+    -md-sys-color-author-blue-container: #172554;
+    -md-sys-color-author-blue-outline: #1D4ED8;
+    -md-sys-color-on-author-blue-container: #93C5FD;
+    -md-sys-color-author-violet: #A78BFA;
+    -md-sys-color-author-violet-container: #2E1065;
+    -md-sys-color-author-violet-outline: #6D28D9;
+    -md-sys-color-on-author-violet-container: #DDD6FE;
+    -md-sys-color-author-teal: #2DD4BF;
+    -md-sys-color-author-teal-container: #042F2E;
+    -md-sys-color-author-teal-outline: #0F766E;
+    -md-sys-color-on-author-teal-container: #99F6E4;
+    -md-sys-color-author-amber: #FBBF24;
+    -md-sys-color-author-amber-container: #451A03;
+    -md-sys-color-author-amber-outline: #B45309;
+    -md-sys-color-on-author-amber-container: #FDE68A;
+    -md-sys-color-author-rose: #FB7185;
+    -md-sys-color-author-rose-container: #4C0519;
+    -md-sys-color-author-rose-outline: #BE123C;
+    -md-sys-color-on-author-rose-container: #FECDD3;
+    -md-sys-color-author-indigo: #818CF8;
+    -md-sys-color-author-indigo-container: #1E1B4B;
+    -md-sys-color-author-indigo-outline: #4338CA;
+    -md-sys-color-on-author-indigo-container: #C7D2FE;
+    -md-sys-color-author-cyan: #38BDF8;
+    -md-sys-color-author-cyan-container: #082F49;
+    -md-sys-color-author-cyan-outline: #0369A1;
+    -md-sys-color-on-author-cyan-container: #BAE6FD;
+    -md-sys-color-author-emerald: #34D399;
+    -md-sys-color-author-emerald-container: #022C22;
+    -md-sys-color-author-emerald-outline: #047857;
+    -md-sys-color-on-author-emerald-container: #A7F3D0;
     /* 深色三色底变亮，on-* 前景翻转为深色，保证 4.5:1（实算见各值旁）：
        addition #4ADE80 深字 10.25:1、deletion #F87171 5.84:1、warning #FBBF24 8.97:1。
        addition 两套主题同取 #0F172A——两种绿底上它都达标，无需按主题分叉 */
@@ -1096,18 +1162,20 @@
     -fx-max-width: 2px;
 }
 
-/* 圆点按 12×12 绘制，9999 让它恒为正圆（§4.3 把 `.timeline-dot` 的 6 列为待收敛项） */
+/* 圆点按 12×12 绘制，9999 让它恒为正圆（§4.3 把 `.timeline-dot` 的 6 列为待收敛项）；
+   挂上 .gv-author-* 后按提交人着色，未挂时回退 -gv-accent */
 .gv-timeline-dot {
-    -fx-background-color: -gv-accent;
+    -md-local-author-accent: -gv-accent;
+    -fx-background-color: -md-local-author-accent;
     -fx-background-radius: 9999;
     -fx-border-radius: 9999;
-    -fx-border-color: -gv-accent;
+    -fx-border-color: -md-local-author-accent;
     -fx-border-width: 1;
 }
 
 .gv-timeline-dot.is-merge {
     -fx-background-color: transparent;
-    -fx-border-color: -gv-accent;
+    -fx-border-color: -md-local-author-accent;
     -fx-border-width: 2;
 }
 
@@ -1783,6 +1851,17 @@
     -fx-background-radius: 4 4 0 0;
 }
 
+.gv-bar-chart .default-color0.chart-bar.gv-author-blue,
+.gv-bar-chart .default-color0.chart-bar.gv-author-violet,
+.gv-bar-chart .default-color0.chart-bar.gv-author-teal,
+.gv-bar-chart .default-color0.chart-bar.gv-author-amber,
+.gv-bar-chart .default-color0.chart-bar.gv-author-rose,
+.gv-bar-chart .default-color0.chart-bar.gv-author-indigo,
+.gv-bar-chart .default-color0.chart-bar.gv-author-cyan,
+.gv-bar-chart .default-color0.chart-bar.gv-author-emerald {
+    -fx-bar-fill: -md-local-author-accent;
+}
+
 .gv-bar-chart .default-color0.chart-bar.gv-bar-other {
     -fx-bar-fill: -gv-neutral;
 }
@@ -2267,6 +2346,94 @@
 .gv-preset-delete:hover {
     -fx-text-fill: -gv-deletion;
     -fx-background-color: -gv-del-bg;
+}
+
+/* ---------- 仓库提交人区分色（8 色定性槽位，全页面同色） ---------- */
+
+.gv-author-dot {
+    -md-local-author-accent: -gv-accent;
+    -fx-background-color: -md-local-author-accent;
+    -fx-background-radius: 9999;
+}
+
+.gv-author-pill {
+    -md-local-author-accent: -gv-accent;
+    -md-local-author-bg: -gv-accent-soft;
+    -md-local-author-border: -gv-info-border;
+    -md-local-author-text: -md-sys-color-on-primary-container;
+    -fx-background-color: -md-local-author-bg;
+    -fx-background-radius: 9999;
+    -fx-border-color: -md-local-author-border;
+    -fx-border-radius: 9999;
+    -fx-border-width: 1;
+    -fx-padding: 1 8;
+}
+
+.gv-author-pill-dot {
+    -fx-background-color: -md-local-author-accent;
+    -fx-background-radius: 9999;
+}
+
+.gv-author-pill-text {
+    -fx-text-fill: -md-local-author-text;
+    -fx-font-size: 0.857em;
+}
+
+/* 8 个作者色槽位放在控件基类之后，同权重覆写局部查找变量，保证与 .gv-timeline-dot / .gv-author-pill / .chart-bar 组合生效 */
+.gv-author-blue {
+    -md-local-author-accent: -md-sys-color-author-blue;
+    -md-local-author-bg: -md-sys-color-author-blue-container;
+    -md-local-author-border: -md-sys-color-author-blue-outline;
+    -md-local-author-text: -md-sys-color-on-author-blue-container;
+}
+
+.gv-author-violet {
+    -md-local-author-accent: -md-sys-color-author-violet;
+    -md-local-author-bg: -md-sys-color-author-violet-container;
+    -md-local-author-border: -md-sys-color-author-violet-outline;
+    -md-local-author-text: -md-sys-color-on-author-violet-container;
+}
+
+.gv-author-teal {
+    -md-local-author-accent: -md-sys-color-author-teal;
+    -md-local-author-bg: -md-sys-color-author-teal-container;
+    -md-local-author-border: -md-sys-color-author-teal-outline;
+    -md-local-author-text: -md-sys-color-on-author-teal-container;
+}
+
+.gv-author-amber {
+    -md-local-author-accent: -md-sys-color-author-amber;
+    -md-local-author-bg: -md-sys-color-author-amber-container;
+    -md-local-author-border: -md-sys-color-author-amber-outline;
+    -md-local-author-text: -md-sys-color-on-author-amber-container;
+}
+
+.gv-author-rose {
+    -md-local-author-accent: -md-sys-color-author-rose;
+    -md-local-author-bg: -md-sys-color-author-rose-container;
+    -md-local-author-border: -md-sys-color-author-rose-outline;
+    -md-local-author-text: -md-sys-color-on-author-rose-container;
+}
+
+.gv-author-indigo {
+    -md-local-author-accent: -md-sys-color-author-indigo;
+    -md-local-author-bg: -md-sys-color-author-indigo-container;
+    -md-local-author-border: -md-sys-color-author-indigo-outline;
+    -md-local-author-text: -md-sys-color-on-author-indigo-container;
+}
+
+.gv-author-cyan {
+    -md-local-author-accent: -md-sys-color-author-cyan;
+    -md-local-author-bg: -md-sys-color-author-cyan-container;
+    -md-local-author-border: -md-sys-color-author-cyan-outline;
+    -md-local-author-text: -md-sys-color-on-author-cyan-container;
+}
+
+.gv-author-emerald {
+    -md-local-author-accent: -md-sys-color-author-emerald;
+    -md-local-author-bg: -md-sys-color-author-emerald-container;
+    -md-local-author-border: -md-sys-color-author-emerald-outline;
+    -md-local-author-text: -md-sys-color-on-author-emerald-container;
 }
 
 /* ---------- 公共基础类骨架（供下游页面挂用，见 ui-design-spec.md §6） ---------- */

@@ -66,6 +66,7 @@ public final class CommitSummaryView extends VBox {
     private Path repoRoot;
     private CommitRecord current;
     private Set<String> visibleHashes = Set.of();
+    private AuthorColors authorColors = AuthorColors.EMPTY;
 
     public CommitSummaryView(DiffService diffService,
                              Executor backgroundExecutor,
@@ -96,7 +97,7 @@ public final class CommitSummaryView extends VBox {
         subjectLabel.getStyleClass().add("gv-summary-subject");
         subjectLabel.setWrapText(true);
         metaPane.getStyleClass().add("gv-summary-meta");
-        metaPane.setAlignment(Pos.TOP_LEFT);
+        metaPane.setAlignment(Pos.CENTER_LEFT);
         // 变更概览条：整条 primary-container 浅底（§6.4），与上面一行纯文字的元信息分开
         overviewBar.getStyleClass().add("gv-summary-overview");
         overviewBar.setAlignment(Pos.CENTER_LEFT);
@@ -148,6 +149,11 @@ public final class CommitSummaryView extends VBox {
         getChildren().addAll(placeholder, subjectLabel, metaPane, overviewBar, hashRow, bodyBox, actionBar);
     }
 
+    /** 同步当前仓库的提交人配色映射，使摘要区作者胶囊与列表/时间线保持同色。 */
+    void setAuthorColors(AuthorColors colors) {
+        this.authorColors = Objects.requireNonNull(colors, "colors");
+    }
+
     /**
      * 显示一条提交摘要；空值等价于清空（§2.2.2 ⑥ 未选中时显示占位）。
      *
@@ -175,7 +181,10 @@ public final class CommitSummaryView extends VBox {
         subjectLabel.setTooltip(UiSupport.tooltip(commit.subject()));
 
         List<Node> items = new ArrayList<>();
-        items.add(label("作者", UiSupport.authorText(commit)));
+        HBox authorItem = new HBox(4, new Label("作者"),
+                UiSupport.authorPill(UiSupport.authorText(commit), authorColors.styleClassFor(commit)));
+        authorItem.setAlignment(Pos.CENTER_LEFT);
+        items.add(authorItem);
         items.add(UiSupport.dot());
         items.add(label("时间", timeDisplay.getValue().formatWithOffset(commit)));
         items.add(UiSupport.dot());
