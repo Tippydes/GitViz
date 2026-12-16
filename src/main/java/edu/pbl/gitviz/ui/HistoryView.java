@@ -108,6 +108,7 @@ public final class HistoryView extends VBox {
     private final ViewSelection selection = new ViewSelection();
     private Set<String> visibleHashes = Set.of();
     private Set<String> bookmarkedHashes = Set.of();
+    private AuthorColors authorColors = AuthorColors.EMPTY;
     private boolean stackedLayout;
 
     public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState,
@@ -136,10 +137,10 @@ public final class HistoryView extends VBox {
         getStyleClass().add("gv-history-view");
 
         Label title = new Label("提交列表");
-        title.getStyleClass().add("section-title");
+        title.getStyleClass().add("section-subtitle");
         summaryLabel.getStyleClass().add("gv-count");
-        HBox header = new HBox(12, title, summaryLabel);
-        header.setAlignment(Pos.BASELINE_LEFT);
+        HBox header = new HBox(8, title, summaryLabel);
+        header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("gv-list-head");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -150,6 +151,12 @@ public final class HistoryView extends VBox {
         StackPane listHost = new StackPane(table, timelineView);
         timelineView.setVisible(false);
         timelineView.setManaged(false);
+        VBox.setVgrow(listHost, Priority.ALWAYS);
+
+        // 左侧列表/时间线与右侧摘要卡对齐为同等高度的 Level 1 卡片（对齐 Gitviz Ui Design.svg P3）
+        VBox listPane = new VBox(header, listHost);
+        listPane.getStyleClass().add("gv-list-pane");
+        listPane.setMinWidth(0);
 
         // 摘要内容可能很长：放进 ScrollPane，窄窗口/矮窗口也能滚到"查看差异"按钮
         summaryScroll = new ScrollPane(summaryView);
@@ -157,7 +164,7 @@ public final class HistoryView extends VBox {
         summaryScroll.setFitToWidth(true);
         summaryScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
 
-        contentSplit = new SplitPane(listHost, summaryScroll);
+        contentSplit = new SplitPane(listPane, summaryScroll);
         contentSplit.setOrientation(Orientation.HORIZONTAL);
         contentSplit.setDividerPositions(DEFAULT_DIVIDER);
         // 只记录左右布局下的比例：窗口变窄自动改为上下布局时，分隔条位置是另一套含义，
@@ -171,7 +178,7 @@ public final class HistoryView extends VBox {
         contentSplit.getStyleClass().add("gv-history-split");
         VBox.setVgrow(contentSplit, Priority.ALWAYS);
 
-        getChildren().addAll(filterBar, header, contentSplit);
+        getChildren().addAll(filterBar, contentSplit);
 
         // 条件变化时重新筛选；正在整体切换会话时由 setSession 统一筛一次
         criteria.addListener((observable, previous, current) -> {
@@ -277,6 +284,9 @@ public final class HistoryView extends VBox {
             sessionRoot = session.repoRoot();
             allCommits = session.commits();
             emptyRepository = !session.hasCommits();
+            authorColors = AuthorColors.fromAuthors(session.authors());
+            timelineView.setAuthorColors(authorColors);
+            summaryView.setAuthorColors(authorColors);
             filterBar.setAuthors(session.authors());
             filterBar.setPresets(presets, defaultPresetId);
             if (resetFilters) {
@@ -367,6 +377,8 @@ public final class HistoryView extends VBox {
         emptyRepository = false;
         selection.clear();
         summaryView.clear();
+        authorColors = AuthorColors.EMPTY;
+        summaryView.setAuthorColors(AuthorColors.EMPTY);
         filterBar.clearPresetSelection();
         filterBar.setPresets(List.of(), null);
         filterBar.setAuthors(List.of());
@@ -580,9 +592,10 @@ public final class HistoryView extends VBox {
         subjectColumn.setCellFactory(column -> new SubjectCell());
         UiSupport.sizedColumn(subjectColumn, 120, 320, Double.MAX_VALUE);
 
-        TableColumn<CommitRecord, String> authorColumn = new TableColumn<>("作者");
-        authorColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().authorName()));
-        UiSupport.sizedColumn(authorColumn, 70, 120, 220);
+        TableColumn<CommitRecord, CommitRecord> authorColumn = new TableColumn<>("作者");
+        authorColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
+        authorColumn.setCellFactory(column -> new AuthorCell());
+        UiSupport.sizedColumn(authorColumn, 80, 130, 220);
 
         TableColumn<CommitRecord, CommitRecord> timeColumn = new TableColumn<>("提交时间");
         timeColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
@@ -657,6 +670,41 @@ public final class HistoryView extends VBox {
         private boolean isBookmarked() {
             CommitRecord row = getTableRow() == null ? null : getTableRow().getItem();
             return row != null && bookmarkedHashes.contains(row.hash());
+        }
+    }
+
+    /** 作者列：按仓库内提交人分配定性颜色胶囊，虚拟化单元格复用零新建节点。 */
+    private final class AuthorCell extends TableCell<CommitRecord, CommitRecord> {
+
+        private final Region dot = new Region();
+        private final Label name = new Label();
+        private final HBox pill = new HBox(4, dot, name);
+
+        AuthorCell() {
+            dot.getStyleClass().add("gv-author-pill-dot");
+            dot.setMinSize(6, 6);
+            dot.setPrefSize(6, 6);
+            dot.setMaxSize(6, 6);
+            name.getStyleClass().add("gv-author-pill-text");
+            name.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+            pill.getStyleClass().add("gv-author-pill");
+            pill.setAlignment(Pos.CENTER_LEFT);
+            pill.setMaxWidth(Region.USE_PREF_SIZE);
+        }
+
+        @Override
+        protected void updateItem(CommitRecord commit, boolean empty) {
+            super.updateItem(commit, empty);
+            if (empty || commit == null) {
+                setGraphic(null);
+                setTooltip(null);
+                return;
+            }
+            String display = commit.authorName().isBlank() ? UiSupport.authorText(commit) : commit.authorName();
+            name.setText(display);
+            UiSupport.applyAuthorColor(pill, authorColors.styleClassFor(commit));
+            setTooltip(UiSupport.tooltip(UiSupport.authorText(commit)));
+            setGraphic(pill);
         }
     }
 

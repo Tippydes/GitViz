@@ -4,16 +4,20 @@ import edu.pbl.gitviz.model.ChangeType;
 import edu.pbl.gitviz.model.CommitRecord;
 import edu.pbl.gitviz.service.git.GitException;
 import javafx.animation.PauseTransition;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.util.Duration;
 
 import java.util.Objects;
@@ -97,6 +101,43 @@ public final class UiSupport {
         column.setMinWidth(min);
         column.setPrefWidth(pref);
         column.setMaxWidth(max);
+    }
+
+    /** 切换节点上的作者色样式类（先清旧槽再挂新槽，虚拟化复用不串色）。 */
+    static void applyAuthorColor(Node node, String colorClass) {
+        node.getStyleClass().removeAll(AuthorColors.allStyleClasses());
+        if (colorClass != null && !colorClass.isEmpty()) {
+            node.getStyleClass().add(colorClass);
+        }
+    }
+
+    /** 8×8 实心作者色圆点，用于 P4 堆叠图/作者表与 P6 书签元信息。 */
+    static Region authorDot(String colorClass) {
+        Region dot = new Region();
+        dot.getStyleClass().add("gv-author-dot");
+        dot.setMinSize(8, 8);
+        dot.setPrefSize(8, 8);
+        dot.setMaxSize(8, 8);
+        applyAuthorColor(dot, colorClass);
+        return dot;
+    }
+
+    /** 带 6×6 色点的紧凑作者胶囊，用于 P3 摘要、P5 详情头等非虚拟化静态区。 */
+    static HBox authorPill(String text, String colorClass) {
+        Region dot = new Region();
+        dot.getStyleClass().add("gv-author-pill-dot");
+        dot.setMinSize(6, 6);
+        dot.setPrefSize(6, 6);
+        dot.setMaxSize(6, 6);
+        Label label = new Label(text);
+        label.getStyleClass().add("gv-author-pill-text");
+        label.setTextOverrun(OverrunStyle.ELLIPSIS);
+        HBox pill = new HBox(4, dot, label);
+        pill.setAlignment(Pos.CENTER_LEFT);
+        pill.setMaxWidth(Region.USE_PREF_SIZE);
+        pill.getStyleClass().add("gv-author-pill");
+        applyAuthorColor(pill, colorClass);
+        return pill;
     }
 
     /** 列表与时间线共用的提交标题：空说明显示占位文字，已加书签时前加 ★。 */

@@ -175,6 +175,7 @@ final class SettingsDialog {
 
         DialogPane pane = dialog.getDialogPane();
         pane.setPrefWidth(640);
+        pane.getStyleClass().addAll("gv-dialog", "gv-settings-dialog");
         Appearance.style(pane);
         pane.setContent(buildContent());
 
@@ -249,7 +250,7 @@ final class SettingsDialog {
         content.setPadding(new Insets(4, 0, 0, 0));
         // 四组在小屏上会超出对话框高度：放进滚动区，保证底部的保存按钮始终能点到
         ScrollPane scroll = new ScrollPane(content);
-        scroll.getStyleClass().add("settings-scroll");
+        scroll.getStyleClass().add("gv-settings-scroll");
         scroll.setFitToWidth(true);
         scroll.setPrefViewportHeight(560);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -311,10 +312,10 @@ final class SettingsDialog {
 
         HBox detectRow = new HBox(8, detectButton, detectResult);
         detectRow.setAlignment(Pos.CENTER_LEFT);
-        detectResult.getStyleClass().add("form-hint");
+        detectResult.getStyleClass().add("gv-form-hint");
         detectResult.setWrapText(true);
 
-        gitHint.getStyleClass().add("form-hint");
+        gitHint.getStyleClass().add("gv-form-hint");
 
         GridPane grid = grid();
         addRow(grid, 0, "可执行文件", fieldRow, gitHint);
@@ -356,7 +357,7 @@ final class SettingsDialog {
             // 对编辑器调用 setTooltip 会抛 "A bound value cannot be set"
             spinner.setTooltip(new Tooltip(tooltipText));
         }
-        hint.getStyleClass().add("form-hint");
+        hint.getStyleClass().add("gv-form-hint");
     }
 
     /** 缓存与数据（§2.2.7 ④）：开关随"保存"生效；"立即清除"确认后马上执行。 */
@@ -364,7 +365,7 @@ final class SettingsDialog {
         cacheEnabledCheck.setTooltip(new Tooltip("关闭后打开仓库既不读也不写缓存，已有缓存文件保留"));
 
         cacheUsageLabel.setText("正在统计…");
-        cacheStatusLabel.getStyleClass().add("form-hint");
+        cacheStatusLabel.getStyleClass().add("gv-form-hint");
         cacheStatusLabel.setWrapText(true);
         cacheStatusLabel.setText("确认后立即删除，不必点保存");
 
@@ -511,7 +512,7 @@ final class SettingsDialog {
 
     private static Label hint(String text) {
         Label label = new Label(text);
-        label.getStyleClass().add("form-hint");
+        label.getStyleClass().add("gv-form-hint");
         label.setWrapText(true);
         return label;
     }
@@ -781,16 +782,16 @@ final class SettingsDialog {
     }
 
     private static void showProblem(Control control, Label hint, String problem, String normalHint) {
-        control.getStyleClass().remove("invalid-field");
+        control.getStyleClass().remove("gv-invalid-field");
         if (problem == null) {
             hint.setText(normalHint);
-            hint.getStyleClass().remove("form-hint-error");
+            hint.getStyleClass().remove("is-error");
             return;
         }
-        control.getStyleClass().add("invalid-field");
+        control.getStyleClass().add("gv-invalid-field");
         hint.setText(problem);
-        if (!hint.getStyleClass().contains("form-hint-error")) {
-            hint.getStyleClass().add("form-hint-error");
+        if (!hint.getStyleClass().contains("is-error")) {
+            hint.getStyleClass().add("is-error");
         }
     }
 

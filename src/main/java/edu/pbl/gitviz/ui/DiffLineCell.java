@@ -61,7 +61,9 @@ final class DiffLineCell extends ListCell<DiffLine> {
         getStyleClass().add("gv-diff-line");
         configureGutter(oldLineLabel);
         configureGutter(newLineLabel);
+        newLineLabel.getStyleClass().add("gv-diff-gutter-end");
         configureGutter(markerLabel);
+        markerLabel.getStyleClass().add("gv-diff-marker");
         markerLabel.setAlignment(Pos.CENTER);
         // 未注入字号时的默认宽度，与改造前 diff- 单元格一致
         setFixedWidth(oldLineLabel, LINE_NUMBER_WIDTH);

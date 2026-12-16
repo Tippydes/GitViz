@@ -52,8 +52,10 @@ public final class CommitSummaryView extends VBox {
     private final LoadSlot<String> bodyLoadSlot;
     private final PauseTransition copyFeedbackTimer = new PauseTransition(Duration.seconds(1.5));
 
+    private final HBox cardHeader = new HBox(8);
     private final Label placeholder = new Label("选择一条提交以查看摘要");
     private final Label subjectLabel = new Label();
+    private final VBox metaBox = new VBox(8);
     private final FlowPane metaPane = new FlowPane(8, 4);
     private final HBox overviewBar = new HBox(8);
     private final Label overviewLabel = new Label();
@@ -62,10 +64,12 @@ public final class CommitSummaryView extends VBox {
     private final Button copyButton = new Button("复制");
     private final VBox bodyBox = new VBox(4);
     private final HBox actionBar = new HBox(8);
+    private final VBox cardContent = new VBox(12);
 
     private Path repoRoot;
     private CommitRecord current;
     private Set<String> visibleHashes = Set.of();
+    private AuthorColors authorColors = AuthorColors.EMPTY;
 
     public CommitSummaryView(DiffService diffService,
                              Executor backgroundExecutor,
@@ -92,11 +96,17 @@ public final class CommitSummaryView extends VBox {
     }
 
     private void configure() {
+        Label headerTitle = new Label("提交摘要");
+        headerTitle.getStyleClass().add("section-subtitle");
+        cardHeader.getStyleClass().add("gv-summary-head");
+        cardHeader.setAlignment(Pos.CENTER_LEFT);
+        cardHeader.getChildren().add(headerTitle);
+
         placeholder.getStyleClass().addAll("muted", "gv-summary-placeholder");
         subjectLabel.getStyleClass().add("gv-summary-subject");
         subjectLabel.setWrapText(true);
         metaPane.getStyleClass().add("gv-summary-meta");
-        metaPane.setAlignment(Pos.TOP_LEFT);
+        metaPane.setAlignment(Pos.CENTER_LEFT);
         // 变更概览条：整条 primary-container 浅底（§6.4），与上面一行纯文字的元信息分开
         overviewBar.getStyleClass().add("gv-summary-overview");
         overviewBar.setAlignment(Pos.CENTER_LEFT);
@@ -108,7 +118,9 @@ public final class CommitSummaryView extends VBox {
         hashRow.setAlignment(Pos.CENTER_LEFT);
         hashRow.setMinWidth(0);
         hashRow.setMaxWidth(Double.MAX_VALUE);
-        hashLabel.getStyleClass().addAll("mono", "muted", "gv-summary-hash");
+        Label hashTitle = new Label("完整哈希");
+        hashTitle.getStyleClass().add("muted");
+        hashLabel.getStyleClass().addAll("mono", "gv-summary-hash");
         hashLabel.setWrapText(true);
         hashLabel.setMinWidth(80);
         hashLabel.setMaxWidth(Double.MAX_VALUE);
@@ -124,9 +136,15 @@ public final class CommitSummaryView extends VBox {
             }
             UiSupport.copyWithFeedback(current.hash(), copyButton, copyFeedbackTimer);
         });
-        hashRow.getChildren().addAll(hashLabel, copyButton);
+        hashRow.getChildren().addAll(hashTitle, hashLabel, copyButton);
+
+        metaBox.getStyleClass().add("gv-summary-meta-box");
+        metaBox.getChildren().addAll(hashRow, metaPane);
 
         Button viewDiff = new Button("查看差异");
+        viewDiff.getStyleClass().add("gv-primary-button");
+        viewDiff.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(viewDiff, Priority.ALWAYS);
         viewDiff.setTooltip(UiSupport.tooltip("进入提交详情与差异页（双击提交或按 Enter 也可进入）"));
         viewDiff.setOnAction(event -> {
             if (current != null) {
@@ -134,7 +152,7 @@ public final class CommitSummaryView extends VBox {
             }
         });
 
-        Button editNote = new Button("编辑笔记");
+        Button editNote = new Button("★ 编辑笔记");
         editNote.setTooltip(UiSupport.tooltip("为这次提交添加或编辑书签与笔记（Ctrl+D）"));
         editNote.setOnAction(event -> {
             if (current != null) {
@@ -145,7 +163,15 @@ public final class CommitSummaryView extends VBox {
         actionBar.getChildren().addAll(viewDiff, editNote);
         actionBar.setAlignment(Pos.CENTER_LEFT);
 
-        getChildren().addAll(placeholder, subjectLabel, metaPane, overviewBar, hashRow, bodyBox, actionBar);
+        cardContent.getStyleClass().add("gv-summary-content");
+        cardContent.getChildren().addAll(placeholder, subjectLabel, metaBox, overviewBar, bodyBox, actionBar);
+        VBox.setVgrow(cardContent, Priority.ALWAYS);
+        getChildren().addAll(cardHeader, cardContent);
+    }
+
+    /** 同步当前仓库的提交人配色映射，使摘要区作者胶囊与列表/时间线保持同色。 */
+    void setAuthorColors(AuthorColors colors) {
+        this.authorColors = Objects.requireNonNull(colors, "colors");
     }
 
     /**
@@ -175,7 +201,10 @@ public final class CommitSummaryView extends VBox {
         subjectLabel.setTooltip(UiSupport.tooltip(commit.subject()));
 
         List<Node> items = new ArrayList<>();
-        items.add(label("作者", UiSupport.authorText(commit)));
+        HBox authorItem = new HBox(4, new Label("作者"),
+                UiSupport.authorPill(UiSupport.authorText(commit), authorColors.styleClassFor(commit)));
+        authorItem.setAlignment(Pos.CENTER_LEFT);
+        items.add(authorItem);
         items.add(UiSupport.dot());
         items.add(label("时间", timeDisplay.getValue().formatWithOffset(commit)));
         items.add(UiSupport.dot());
@@ -294,7 +323,7 @@ public final class CommitSummaryView extends VBox {
 
     private void showContent(boolean shown) {
         // bodyBox 的可见性由正文读取结果单独控制；这里只切换摘要区整体
-        for (Node node : List.of(placeholder, subjectLabel, metaPane, overviewBar, hashRow, actionBar)) {
+        for (Node node : List.of(placeholder, subjectLabel, metaBox, overviewBar, actionBar)) {
             node.setVisible(shown);
             node.setManaged(shown);
         }

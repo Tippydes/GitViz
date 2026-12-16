@@ -19,7 +19,11 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.Circle;
+import javafx.scene.shape.Line;
+import javafx.scene.shape.SVGPath;
 import javafx.util.Duration;
 
 import java.io.File;
@@ -76,11 +80,11 @@ public final class WelcomeView extends BorderPane {
         setTop(centered(createHeader(), false));
         noticeBox.setVisible(false);
         noticeBox.setManaged(false);
-        HBox columns = createColumns(onOpen, onChooseFolder);
-        VBox.setVgrow(columns, Priority.ALWAYS);
-        VBox centerBox = new VBox(16, noticeBox, columns);
+        VBox content = createContent(onOpen, onChooseFolder);
+        VBox.setVgrow(content, Priority.ALWAYS);
+        VBox centerBox = new VBox(16, noticeBox, content);
         HBox center = centered(centerBox, true);
-        BorderPane.setMargin(center, new Insets(20, 0, 0, 0));
+        BorderPane.setMargin(center, new Insets(16, 0, 0, 0));
         setCenter(center);
         setBottom(centered(createFooter(dataDirectory, onOpenDataDirectory), false));
         setGitChecking();
@@ -203,6 +207,8 @@ public final class WelcomeView extends BorderPane {
     }
 
     private Pane createHeader() {
+        StackPane brandMark = createBrandMark();
+
         Label title = new Label("Git 提交历史可视化与仓库分析工具");
         title.getStyleClass().add("gv-welcome-title");
         Label subtitle = new Label("选择一个本地 Git 仓库，全程只读地查看提交历史与贡献统计");
@@ -216,24 +222,52 @@ public final class WelcomeView extends BorderPane {
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        Button settingsButton = new Button("设置");
+        Button settingsButton = new Button("⚙ 设置");
         settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
         settingsButton.setOnAction(event -> onOpenSettings.run());
 
-        HBox header = new HBox(16, new VBox(6, title, subtitle), spacer, settingsButton, gitPill);
+        HBox header = new HBox(12, brandMark, new VBox(4, title, subtitle), spacer, settingsButton, gitPill);
         header.setAlignment(Pos.CENTER_LEFT);
         return header;
     }
 
-    private HBox createColumns(Consumer<String> onOpen, Runnable onChooseFolder) {
+    /** 品牌徽章（对齐 Gitviz Ui Design.svg 欢迎页节点图标，全部走 CSS 语义令牌）。 */
+    private static StackPane createBrandMark() {
+        Pane glyph = new Pane();
+        glyph.setMinSize(26, 26);
+        glyph.setPrefSize(26, 26);
+        glyph.setMaxSize(26, 26);
+
+        Line trunk = new Line(7, 8, 7, 18);
+        trunk.getStyleClass().add("gv-brand-line");
+        SVGPath branch = new SVGPath();
+        branch.setContent("M 7 8 C 7 13, 19 13, 19 13");
+        branch.getStyleClass().add("gv-brand-branch");
+        Circle topNode = new Circle(7, 6, 3);
+        topNode.getStyleClass().add("gv-brand-node");
+        Circle bottomNode = new Circle(7, 20, 3);
+        bottomNode.getStyleClass().add("gv-brand-node");
+        Circle branchNode = new Circle(19, 13, 3);
+        branchNode.getStyleClass().add("gv-brand-node-accent");
+        glyph.getChildren().addAll(trunk, branch, topNode, bottomNode, branchNode);
+
+        StackPane mark = new StackPane(glyph);
+        mark.getStyleClass().add("gv-brand-mark");
+        return mark;
+    }
+
+    /** 对齐设计稿 P1 纵向堆叠布局：上方打开卡片、下方最近仓库卡片，居中 760px 下路径与列表都有充裕宽度。 */
+    private VBox createContent(Consumer<String> onOpen, Runnable onChooseFolder) {
         VBox dropZone = createDropZone(onOpen, onChooseFolder);
 
         Label pathLabel = new Label("仓库路径");
         pathLabel.getStyleClass().add("field-label");
         pathField.setPromptText("输入或粘贴仓库路径，例如 D:\\pbl\\git-visualizer");
+        pathField.getStyleClass().add("mono");
         HBox.setHgrow(pathField, Priority.ALWAYS);
 
         Button openButton = new Button("打开");
+        openButton.getStyleClass().add("gv-primary-button");
         // 路径框为空时"打开"不可用
         openButton.disableProperty().bind(Bindings.createBooleanBinding(
                 () -> pathField.getText() == null || pathField.getText().isBlank(), pathField.textProperty()));
@@ -256,22 +290,16 @@ public final class WelcomeView extends BorderPane {
         card.getStyleClass().add("welcome-card");
         card.setMaxWidth(Double.MAX_VALUE);
 
-        VBox openColumn = new VBox(card);
-        openColumn.setAlignment(Pos.TOP_LEFT);
-        openColumn.setMinWidth(360);
-        HBox.setHgrow(openColumn, Priority.ALWAYS);
-
         VBox recentPanel = recentRepos;
-        recentPanel.setMinWidth(320);
-        recentPanel.setPrefWidth(420);
+        recentPanel.setMaxWidth(Double.MAX_VALUE);
         // 允许纵向压缩：窗口只有 640 高时由列表自己滚动，而不是把内容顶出可视区
         recentPanel.setMinHeight(0);
-        HBox.setHgrow(recentPanel, Priority.ALWAYS);
+        VBox.setVgrow(recentPanel, Priority.ALWAYS);
 
-        HBox columns = new HBox(28, openColumn, recentPanel);
-        columns.setAlignment(Pos.TOP_LEFT);
-        columns.setMinHeight(0);
-        return columns;
+        VBox layout = new VBox(16, card, recentPanel);
+        layout.setAlignment(Pos.TOP_LEFT);
+        layout.setMinHeight(0);
+        return layout;
     }
 
     private VBox createDropZone(Consumer<String> onOpen, Runnable onChooseFolder) {
