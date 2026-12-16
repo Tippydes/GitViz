@@ -48,26 +48,26 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 | `-gv-border` | `outline-variant` | 80 / 30 | `#E2E8F0` | `#263449` | 卡片细边框、分隔线、表格网格线 |
 | `-gv-neutral` | `outline` | 50 / 60 | `#94A3B8` | `#475569` | 加载中胶囊底色、图表"其他"中性柱 |
 | `-gv-surface` | `surface` | 98 / 6 | `#F8FAFC` | `#0B1120` | 主内容区画布底色 |
-| `-gv-card` | `surface-container-lowest` | 100 / 4 | `#FFFFFF` | `#0F172A` | 卡片、列表行、对话框内容面 |
+| `-gv-card` | 浅 `surface-container-lowest` / 深 `surface-container` | 100 / 12 | `#FFFFFF` | `#162032` | 卡片、列表行、对话框内容面（深色抬离画布 `#0B1120`，对齐设计稿深色色板） |
 | `-gv-hover` | `surface-container-highest` | 90 / 22 | `#DCE4EE` | `#263449` | 悬停底色。独立成令牌，是因为深色下用 `derive()` 会算出接近白或接近黑 |
-| `-gv-accent` | `primary` | 40 / 80 | `#2563EB` | `#93C5FD` | 主按钮、选中时间线节点、链接 |
-| `-gv-on-accent` | `on-primary` | 100 / 20 | `#FFFFFF` | `#0F295C` | 主按钮上的文字与图标 |
-| `-gv-accent-soft` | `primary-container` | 90 / 30 | `#DBEAFE` | `#1E3A8A` | 选中的提交行、激活的导航项、筛选方案高亮 |
-| `-gv-nav-selected` | `primary-container` + `on-primary-container` | 90 / 30 | 派生档 | 派生档 | 当前导航项。现状浅色是深色实心胶囊、深色改用强调色，属两种写法；目标态统一为 `primary-container` 填充 + `on-primary-container` 文字 + 左侧 4px `primary` 指示条（与 6.2 的 `.gv-nav-item` 一致） |
-| `-gv-info` | `primary` 加深档 | 30 / 90 | 派生档 | 派生档 | 提示性文字的强调色。M3 无"信息"角色，归入 `primary` 家族，不自造非标准角色 |
-| `-gv-info-bg` | `primary-container` | 90 / 30 | `#DBEAFE` | `#1E3A8A` | 提示条、教学气泡底色 |
-| `-gv-info-border` | `primary-container` 描边档 | 80 / 40 | 派生档 | 派生档 | 提示条描边 |
+| `-gv-accent` | `primary` | 40 / 70 | `#2563EB` | `#60A5FA` | 主按钮、选中时间线节点、链接（深色取 `#60A5FA` 贴近设计稿钴蓝且全表面 ≥ 4.95:1） |
+| `-gv-on-accent` | `on-primary` | 100 / 10 | `#FFFFFF` | `#0B1120` | 主按钮上的文字与图标 |
+| `-gv-accent-soft` | `primary-container` | 95 / 22 | `#EFF6FF` | `#1E3A5F` | 选中的提交行、激活的导航项、筛选方案高亮 |
+| `-gv-nav-selected` | `primary-container` + `on-primary-container` | 95 / 22 | 派生档 | 派生档 | 当前导航项。目标态统一为 `primary-container` 填充 + `primary-container-outline` 描边 + `on-primary-container` 文字 + 左侧 4px `primary` 指示条（与 6.2 的 `.gv-nav-item` 一致） |
+| `-gv-info` | `primary` 加深档 | 35 / 80 | `#1D4ED8` | `#93C5FD` | 提示性文字的强调色。M3 无"信息"角色，归入 `primary` 家族，不自造非标准角色 |
+| `-gv-info-bg` | `primary-container` | 95 / 22 | `#EFF6FF` | `#1E3A5F` | 提示条、教学气泡底色 |
+| `-gv-info-border` | `primary-container` 描边档 | 85 / 55 | `#BFDBFE` | `#3B82F6` | 提示条描边、选中态容器描边 |
 | `-gv-addition` | 领域语义色 `addition` | 35 / 65 | `#16A34A` | `#4ADE80` | `+142`、新增折线与柱状图、缓存命中绿点 |
-| `-gv-add-bg` | `addition-container` | 90 / 25 | `#DCFCE7` | `rgba(34,197,94,0.16)` | 差异 `+` 行底色 |
-| `-gv-add-border` | `addition-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 新增徽章描边、`HEAD` 正常态胶囊描边 |
-| `-gv-add-gutter-bg` | `addition-container` 加深档 | 80 / 30 | 派生档 | 派生档 | 差异区 `+` 行行号列底色，比代码底色略深以便分隔 |
+| `-gv-add-bg` | `addition-container` | 96 / 22 | `#F0FDF4` | `rgba(6,78,59,0.65)` | 差异 `+` 行底色、`HEAD` 正常态胶囊底色 |
+| `-gv-add-border` | `addition-container` 描边档 | 85 / 45 | `#BBF7D0` | `#059669` | 新增徽章描边、`HEAD` 正常态胶囊描边 |
+| `-gv-add-gutter-bg` | `addition-container` 加深档 | 92 / 22 | `#DCFCE7` | `#064E3B` | 差异区 `+` 行行号列底色，比代码底色略深以便分隔 |
 | `-gv-deletion` | 领域语义色 `deletion` | 40 / 70 | `#DC2626` | `#F87171` | `-28`、删除柱状图、危险按钮文字 |
-| `-gv-del-bg` | `deletion-container` | 90 / 25 | `#FEE2E2` | `rgba(248,113,113,0.16)` | 差异 `-` 行底色、错误提示条底色 |
-| `-gv-del-border` | `deletion-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 删除徽章描边 |
-| `-gv-del-gutter-bg` | `deletion-container` 加深档 | 80 / 30 | 派生档 | 派生档 | 差异区 `-` 行行号列底色 |
+| `-gv-del-bg` | `deletion-container` | 96 / 18 | `#FEF2F2` | `rgba(69,10,10,0.65)` | 差异 `-` 行底色、错误提示条底色 |
+| `-gv-del-border` | `deletion-container` 描边档 | 85 / 45 | `#FECACA` | `#DC2626` | 删除徽章描边 |
+| `-gv-del-gutter-bg` | `deletion-container` 加深档 | 92 / 22 | `#FEE2E2` | `#7F1D1D` | 差异区 `-` 行行号列底色 |
 | `-gv-warning` | 领域语义色 `warning` | 45 / 75 | `#B45309` | `#FBBF24` | 分离头指针提示、失效书签边框与星标 |
-| `-gv-warning-bg` | `warning-container` | 90 / 25 | `#FEF3C7` | `rgba(251,191,36,0.15)` | 失效书签卡片（目标态）、路径失效仓库徽章 |
-| `-gv-warning-border` | `warning-container` 描边档 | 70 / 45 | 派生档 | 派生档 | 警告描边 |
+| `-gv-warning-bg` | `warning-container` | 92 / 18 | `#FEF3C7` | `#451A03` | 失效书签卡片（目标态）、路径失效仓库徽章 |
+| `-gv-warning-border` | `warning-container` 描边档 | 80 / 45 | `#FCD34D` | `#B45309` | 警告描边 |
 
 **5 级 Surface 容器阶梯**（层级靠色调而非阴影表达，浅色下逐级加深、深色下逐级变亮）：
 
@@ -91,13 +91,16 @@ Tone 为浅色 / 深色两档。Hex 列是**默认钴蓝种子 `#2563EB` 下的�
 
 | M3 角色 | Tone（浅/深） | 默认浅色 | 默认深色 |
 | --- | :---: | --- | --- |
-| `secondary` | 40 / 80 | `#475569` | `#CBD5E1` |
-| `on-secondary` | 100 / 20 | `#FFFFFF` | `#1E293B` |
-| `secondary-container` | 90 / 30 | `#E2E8F0` | `#263449` |
-| `on-secondary-container` | 10 / 90 | `#1E293B` | `#E2E8F0` |
-| `tertiary` | 40 / 80 | `#6D28D9` | `#DDD6FE` |
-| `tertiary-container` | 90 / 30 | `#EDE9FE` | `#4C1D95` |
-| `on-tertiary-container` | 10 / 90 | `#3B0764` | `#EDE9FE` |
+| `secondary` | 40 / 70 | `#475569` | `#94A3B8` |
+| `on-secondary` | 100 / 10 | `#FFFFFF` | `#0F172A` |
+| `secondary-container` | 95 / 17 | `#F1F5F9` | `#1E293B` |
+| `on-secondary-container` | 20 / 90 | `#334155` | `#E2E8F0` |
+| `tertiary` | 40 / 70 | `#4F46E5` | `#818CF8` |
+| `tertiary-container` | 97 / 15 | `#FAF5FF` | `#2E1065` |
+| `on-tertiary-container` | 30 / 90 | `#7E22CE` | `#DDD6FE` |
+| `on-addition-container` | 25 / 85 | `#166534` | `#86EFAC` |
+| `on-deletion-container` | 35 / 80 | `#B91C1C` | `#FCA5A5` |
+| `on-warning-container` | 30 / 88 | `#92400E` | `#FDE68A` |
 | `error` | 40 / 80 | `#DC2626` | `#FCA5A5` |
 | `error-container` | 90 / 30 | `#FEE2E2` | `#7F1D1D` |
 | `on-error-container` | 10 / 90 | `#7F1D1D` | `#FEE2E2` |

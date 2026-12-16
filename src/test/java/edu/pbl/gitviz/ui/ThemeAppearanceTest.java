@@ -160,6 +160,23 @@ class ThemeAppearanceTest {
                 "高表现力不能把方正代码区也改成胶囊或大圆角");
     }
 
+    /**
+     * ComboBox 顶部的 buttonCell 本质是 {@code .combo-box > .list-cell}，modena 把其 {@code -fx-background}
+     * 设为透明；若全局写无作用域的 {@code .list-cell:filled:focused}，会把整块按钮染成实心主色蓝。
+     */
+    @Test
+    void globalListCellStateRulesStayScopedInsideListViewToProtectComboBox() {
+        assertFalse(rules.containsKey(".list-cell:filled:focused"),
+                "全局焦点环不能直接命中无作用域的 .list-cell:filled:focused，否则误伤 ComboBox");
+        assertFalse(rules.containsKey(".list-cell:filled:hover"),
+                "全局 hover 不能直接命中无作用域的 .list-cell:filled:hover，否则误伤 ComboBox");
+        assertTrue(rules.containsKey(".list-view:focused .list-cell:filled:focused"),
+                "列表项焦点环应限定在 .list-view:focused 内");
+        assertTrue(rules.containsKey(".combo-box > .list-cell")
+                        && rules.get(".combo-box > .list-cell").contains("transparent"),
+                "ComboBox 的 buttonCell 必须显式保持透明底");
+    }
+
     private static void assertContrast(Map<String, String> tokens, String fgRole, String bgRole, double minimum,
                                        ThemePalette palette, boolean dark, List<String> failures) {
         String fg = tokens.get(fgRole);
