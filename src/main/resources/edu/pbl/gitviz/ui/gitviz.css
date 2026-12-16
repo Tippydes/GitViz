@@ -7,7 +7,7 @@
 
 .root,
 .root.gv-palette-cobalt {
-    /* M3 语义层（浅色，默认钴蓝工坊） */
+    /* M3 语义层（浅色，默认钴蓝工坊；对齐 Gitviz Ui Design.svg） */
     -md-sys-color-on-surface: #0F172A;
     -md-sys-color-on-surface-variant: #475569;
     -md-sys-color-on-surface-variant-muted: #64748B;
@@ -21,21 +21,33 @@
     -md-sys-color-surface-container-highest: #DCE4EE;
     -md-sys-color-primary: #2563EB;
     -md-sys-color-on-primary: #FFFFFF;
-    -md-sys-color-primary-container: #DBEAFE;
-    -md-sys-color-on-primary-container: #1E3A8A;
+    -md-sys-color-primary-container: #EFF6FF;
+    -md-sys-color-on-primary-container: #1D4ED8;
     -md-sys-color-primary-strong: #1D4ED8;
     -md-sys-color-primary-container-outline: #BFDBFE;
+    -md-sys-color-primary-outline: #93C5FD;
+    -md-sys-color-secondary: #475569;
+    -md-sys-color-on-secondary: #FFFFFF;
+    -md-sys-color-secondary-container: #F1F5F9;
+    -md-sys-color-on-secondary-container: #334155;
+    -md-sys-color-tertiary: #4F46E5;
+    -md-sys-color-on-tertiary: #FFFFFF;
+    -md-sys-color-tertiary-container: #FAF5FF;
+    -md-sys-color-on-tertiary-container: #7E22CE;
     -md-sys-color-addition: #16A34A;
-    -md-sys-color-addition-container: #DCFCE7;
-    -md-sys-color-addition-container-outline: #86EFAC;
-    -md-sys-color-addition-container-strong: #BBF7D0;
+    -md-sys-color-addition-container: #F0FDF4;
+    -md-sys-color-addition-container-outline: #BBF7D0;
+    -md-sys-color-addition-container-strong: #DCFCE7;
+    -md-sys-color-on-addition-container: #166534;
     -md-sys-color-deletion: #DC2626;
-    -md-sys-color-deletion-container: #FEE2E2;
-    -md-sys-color-deletion-container-outline: #FCA5A5;
-    -md-sys-color-deletion-container-strong: #FECACA;
+    -md-sys-color-deletion-container: #FEF2F2;
+    -md-sys-color-deletion-container-outline: #FECACA;
+    -md-sys-color-deletion-container-strong: #FEE2E2;
+    -md-sys-color-on-deletion-container: #B91C1C;
     -md-sys-color-warning: #B45309;
     -md-sys-color-warning-container: #FEF3C7;
     -md-sys-color-warning-container-outline: #FCD34D;
+    -md-sys-color-on-warning-container: #92400E;
     /* 领域实心底上的前景色（M3 的 on-* 模式），逐个按底色实算 WCAG：
        addition #16A34A 上白字仅 3.30:1，必须用深字 #0F172A（5.42:1）；
        deletion #DC2626 白字 4.83:1、warning #B45309 白字 5.02:1，均可留白 */
@@ -93,7 +105,7 @@
 
 .root.dark,
 .root.dark.gv-palette-cobalt {
-    /* M3 语义层（深色，默认钴蓝工坊） */
+    /* M3 语义层（深色，默认钴蓝工坊；对齐 Gitviz Ui Design.svg P5 深色预览） */
     -md-sys-color-on-surface: #F1F5F9;
     -md-sys-color-on-surface-variant: #94A3B8;
     /* 深色 gutter 用 T70 档，与浅色 T40 拉开两档；#64748B 在深色底仅 3.75:1 */
@@ -106,23 +118,37 @@
     -md-sys-color-surface-container: #162032;
     -md-sys-color-surface-container-high: #1E293B;
     -md-sys-color-surface-container-highest: #263449;
-    -md-sys-color-primary: #93C5FD;
-    -md-sys-color-on-primary: #0F295C;
-    -md-sys-color-primary-container: #1E3A8A;
+    /* 设计稿深色强调为钴蓝；取 #60A5FA 在 6 级深色表面全满足 WCAG AA（4.95–7.41:1），
+       配 #0B1120 前景达 7.41:1（设计稿色板 #3B82F6 在 #162032 仅 4.44:1） */
+    -md-sys-color-primary: #60A5FA;
+    -md-sys-color-on-primary: #0B1120;
+    -md-sys-color-primary-container: #1E3A5F;
     -md-sys-color-on-primary-container: #DBEAFE;
-    -md-sys-color-primary-strong: #BFDBFE;
-    -md-sys-color-primary-container-outline: #1E40AF;
+    -md-sys-color-primary-strong: #93C5FD;
+    -md-sys-color-primary-container-outline: #3B82F6;
+    -md-sys-color-primary-outline: #3B82F6;
+    -md-sys-color-secondary: #94A3B8;
+    -md-sys-color-on-secondary: #0F172A;
+    -md-sys-color-secondary-container: #1E293B;
+    -md-sys-color-on-secondary-container: #E2E8F0;
+    -md-sys-color-tertiary: #818CF8;
+    -md-sys-color-on-tertiary: #1E1B4B;
+    -md-sys-color-tertiary-container: #2E1065;
+    -md-sys-color-on-tertiary-container: #DDD6FE;
     -md-sys-color-addition: #4ADE80;
-    -md-sys-color-addition-container: rgba(34, 197, 94, 0.16);
-    -md-sys-color-addition-container-outline: #16A34A;
-    -md-sys-color-addition-container-strong: #14532D;
+    -md-sys-color-addition-container: rgba(6, 78, 59, 0.65);
+    -md-sys-color-addition-container-outline: #059669;
+    -md-sys-color-addition-container-strong: #064E3B;
+    -md-sys-color-on-addition-container: #86EFAC;
     -md-sys-color-deletion: #F87171;
-    -md-sys-color-deletion-container: rgba(248, 113, 113, 0.16);
+    -md-sys-color-deletion-container: rgba(69, 10, 10, 0.65);
     -md-sys-color-deletion-container-outline: #DC2626;
     -md-sys-color-deletion-container-strong: #7F1D1D;
+    -md-sys-color-on-deletion-container: #FCA5A5;
     -md-sys-color-warning: #FBBF24;
-    -md-sys-color-warning-container: rgba(251, 191, 36, 0.15);
+    -md-sys-color-warning-container: #451A03;
     -md-sys-color-warning-container-outline: #B45309;
+    -md-sys-color-on-warning-container: #FDE68A;
     /* 深色三色底变亮，on-* 前景翻转为深色，保证 4.5:1（实算见各值旁）：
        addition #4ADE80 深字 10.25:1、deletion #F87171 5.84:1、warning #FBBF24 8.97:1。
        addition 两套主题同取 #0F172A——两种绿底上它都达标，无需按主题分叉 */
@@ -147,7 +173,8 @@
     -gv-border: -md-sys-color-outline-variant;
     -gv-neutral: -md-sys-color-outline;
     -gv-surface: -md-sys-color-surface;
-    -gv-card: -md-sys-color-surface-container-lowest;
+    /* 深色下卡片用 surface-container（#162032）抬离画布 #0B1120，对齐设计稿深色色板 */
+    -gv-card: -md-sys-color-surface-container;
     -gv-hover: -md-sys-color-surface-container-highest;
     -gv-accent: -md-sys-color-primary;
     -gv-on-accent: -md-sys-color-on-primary;
@@ -170,7 +197,7 @@
 
     -fx-base: -md-sys-color-surface-container;
     -fx-background: -gv-surface;
-    -fx-control-inner-background: -gv-card;
+    -fx-control-inner-background: -md-sys-color-surface-container-low;
     -fx-text-background-color: -gv-text;
     -fx-accent: -gv-accent;
     -fx-focus-color: -gv-accent;
@@ -200,6 +227,7 @@
     -md-sys-color-on-primary-container: #134E4A;
     -md-sys-color-primary-strong: #115E59;
     -md-sys-color-primary-container-outline: #99F6E4;
+    -md-sys-color-primary-outline: #5EEAD4;
 }
 
 /* 色板：青松代码（种子 #0F766E） · 深色 */
@@ -221,6 +249,7 @@
     -md-sys-color-on-primary-container: #CCFBF1;
     -md-sys-color-primary-strong: #99F6E4;
     -md-sys-color-primary-container-outline: #115E59;
+    -md-sys-color-primary-outline: #2DD4BF;
 }
 
 /* 色板：紫罗兰探索（种子 #6D28D9） · 浅色 */
@@ -242,6 +271,7 @@
     -md-sys-color-on-primary-container: #4C1D95;
     -md-sys-color-primary-strong: #5B21B6;
     -md-sys-color-primary-container-outline: #C4B5FD;
+    -md-sys-color-primary-outline: #A78BFA;
 }
 
 /* 色板：紫罗兰探索（种子 #6D28D9） · 深色 */
@@ -263,6 +293,7 @@
     -md-sys-color-on-primary-container: #EDE9FE;
     -md-sys-color-primary-strong: #DDD6FE;
     -md-sys-color-primary-container-outline: #6D28D9;
+    -md-sys-color-primary-outline: #8B5CF6;
 }
 
 /* 色板：琥珀暖阳（种子 #B45309） · 浅色
@@ -286,6 +317,7 @@
     -md-sys-color-on-primary-container: #78350F;
     -md-sys-color-primary-strong: #78350F;
     -md-sys-color-primary-container-outline: #FCD34D;
+    -md-sys-color-primary-outline: #F59E0B;
 }
 
 /* 色板：琥珀暖阳（种子 #B45309） · 深色
@@ -308,6 +340,7 @@
     -md-sys-color-on-primary-container: #FEF3C7;
     -md-sys-color-primary-strong: #FDE68A;
     -md-sys-color-primary-container-outline: #92400E;
+    -md-sys-color-primary-outline: #F59E0B;
 }
 
 /* ---------- M3 统一交互状态层（ui-design-spec.md §4.5）----------
@@ -321,11 +354,12 @@
    底色盖住叠加，四态看起来没有区别。焦点环不能直接写成两层背景——那会
    覆盖 modena 的焦点环层，令键盘 Tab 焦点不可见（见下方 :focused 说明）。 */
 
-/* Hover：8% 叠加。底色在前、叠加在后，叠加才可见 */
+/* Hover：8% 叠加。底色在前、叠加在后，叠加才可见。
+   列表单元格限定在 .list-view 内，避免误伤 ComboBox 顶部的 buttonCell（.combo-box > .list-cell） */
 .button:hover,
 .text-field:hover,
 .toggle-button:hover,
-.list-cell:filled:hover,
+.list-view .list-cell:filled:hover,
 .table-row-cell:filled:hover {
     -fx-background-color: -fx-base, -md-sys-color-state-hover;
 }
@@ -334,7 +368,7 @@
 .button:pressed,
 .text-field:pressed,
 .toggle-button:pressed,
-.list-cell:filled:pressed,
+.list-view .list-cell:filled:pressed,
 .table-row-cell:filled:pressed {
     -fx-background-color: -fx-base, -md-sys-color-state-pressed;
 }
@@ -344,7 +378,7 @@
 .button:disabled,
 .text-field:disabled,
 .toggle-button:disabled,
-.list-cell:filled:disabled,
+.list-view .list-cell:filled:disabled,
 .table-row-cell:filled:disabled {
     -fx-background-color: -fx-base, -md-sys-color-state-disabled-container;
     -fx-text-fill: -md-sys-color-state-disabled-text;
@@ -384,14 +418,71 @@
    table-row-cell 是 table-cell-border + -fx-background），所以只换 -fx-focus-color
    不会有任何可见效果。这里显式写出「环 -> 底色 -> 10% 叠加」三层：focus-color 用
    insets -2 外扩露边作 2px 环，叠加在最上层才可见。
+   必须限定在 .list-view:focused / .table-view:focused 内（同 modena）：
+   1) 否则 ComboBox 顶部的 buttonCell（.combo-box > .list-cell）因内部 FocusModel 指向选中项
+      且 modena 把其 -fx-background 设为 transparent，会导致整块漏出实心 -fx-focus-color 蓝底；
+   2) 未聚焦的列表也不应一直挂着焦点环。
    选中且聚焦时，各列表自己的 :filled:selected 规则特异性更高（含外层类），
    会保留选中底色，不会因为这条规则丢失选中高亮。 */
-.list-cell:filled:focused,
-.table-row-cell:filled:focused {
+.list-view:focused .list-cell:filled:focused,
+.table-view:focused .table-row-cell:filled:focused {
     -fx-focus-color: -gv-accent;
     -fx-background-color: -fx-focus-color, -fx-background, -md-sys-color-state-focus;
     -fx-background-insets: -2, 0, 0;
     -fx-background-radius: 4, 2, 2;
+}
+
+/* 下拉框：扁平卡片底 + 细描边，buttonCell 保持透明底与正文色，避免被 list-cell 规则染成实底 */
+.combo-box-base {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+}
+
+.combo-box-base:hover {
+    -fx-background-color: -gv-card, -md-sys-color-state-hover;
+}
+
+.combo-box-base:focused {
+    -fx-border-color: -gv-accent;
+}
+
+.combo-box-base:disabled {
+    -fx-background-color: -gv-card, -md-sys-color-state-disabled-container;
+}
+
+.combo-box > .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -gv-text;
+}
+
+.combo-box:disabled > .list-cell {
+    -fx-text-fill: -md-sys-color-state-disabled-text;
+}
+
+/* 主按钮（:default）：对齐设计稿扁平实心主色按钮，避免 modena 立体渐变 */
+.button:default {
+    -fx-background-color: -gv-accent;
+    -fx-background-radius: 8;
+    -fx-border-color: transparent;
+    -fx-border-radius: 8;
+    -fx-text-fill: -gv-on-accent;
+    -fx-font-weight: bold;
+}
+
+.button:default:hover {
+    -fx-background-color: -gv-accent, -md-sys-color-state-hover;
+}
+
+.button:default:pressed {
+    -fx-background-color: -gv-accent, -md-sys-color-state-pressed;
+}
+
+.button:default:disabled {
+    -fx-background-color: -gv-accent, -md-sys-color-state-disabled-container;
+    -fx-text-fill: -md-sys-color-state-disabled-text;
 }
 
 .muted {
@@ -564,7 +655,7 @@
 }
 
 /* HEAD 胶囊：正常态新增绿底 + 绿点；分离头指针切 .is-detached 转警告琥珀（spec 6.2）。
-   文字用 on-surface，浅深两套主题下都远高于 4.5:1，不跟随容器色翻转 */
+   文字改用容器对应前景色 on-addition-container / on-warning-container，对齐设计稿绿/琥珀字色 */
 .gv-head-pill {
     -fx-padding: 4 8;
     -fx-alignment: center-left;
@@ -576,7 +667,7 @@
 }
 
 .gv-head-pill-text {
-    -fx-text-fill: -gv-text;
+    -fx-text-fill: -md-sys-color-on-addition-container;
     -fx-font-size: 0.929em;
 }
 
@@ -592,6 +683,10 @@
 .gv-head-pill.is-detached {
     -fx-background-color: -gv-warning-bg;
     -fx-border-color: -gv-warning-border;
+}
+
+.gv-head-pill.is-detached .gv-head-pill-text {
+    -fx-text-fill: -md-sys-color-on-warning-container;
 }
 
 .gv-head-pill.is-detached .gv-head-pill-dot {
@@ -645,6 +740,11 @@
 
 .gv-nav-item:selected {
     -fx-background-color: -gv-nav-selected;
+    -fx-border-color: -gv-info-border;
+}
+
+.gv-nav-item:selected:focused {
+    -fx-border-color: -gv-accent;
 }
 
 .gv-nav-label {
@@ -686,7 +786,7 @@
     -fx-min-height: 32;
     -fx-padding: 0 16;
     -fx-spacing: 12;
-    -fx-background-color: -gv-surface;
+    -fx-background-color: -gv-card;
     -fx-border-color: -gv-border transparent transparent transparent;
 }
 
@@ -923,6 +1023,9 @@
 .gv-summary-overview {
     -fx-background-color: -gv-accent-soft;
     -fx-background-radius: 8;
+    -fx-border-color: -gv-info-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
     -fx-padding: 4 8;
 }
 
@@ -1327,6 +1430,11 @@
     -fx-padding: 0;
 }
 
+/* 深色下代码区比外层卡片（#162032）再沉降一阶至 #111827，对齐设计稿 P5 深色 Diff 视图 */
+.root.dark .gv-diff-list {
+    -fx-background-color: -md-sys-color-surface-container-low;
+}
+
 /* 行内边距只有 1px 上下：差异行要贴着排才读得出块边界，
    这里的数值是行高控制值，不是 §4.2 的间距档位 */
 .gv-diff-list .list-cell {
@@ -1337,6 +1445,10 @@
 .gv-diff-line {
     -gv-row-bg: -gv-card;
     -fx-background-color: -gv-row-bg;
+}
+
+.root.dark .gv-diff-line {
+    -gv-row-bg: -md-sys-color-surface-container-low;
 }
 
 .gv-diff-gutter {
@@ -1362,6 +1474,10 @@
     -gv-row-bg: -gv-add-bg;
 }
 
+.gv-diff-list .list-cell.gv-diff-line.is-add .gv-diff-code {
+    -fx-text-fill: -md-sys-color-on-addition-container;
+}
+
 .gv-diff-list .list-cell.gv-diff-line.is-add .gv-diff-gutter {
     -fx-background-color: -gv-add-gutter-bg;
     -fx-text-fill: -gv-addition;
@@ -1369,6 +1485,10 @@
 
 .gv-diff-list .list-cell.gv-diff-line.is-del {
     -gv-row-bg: -gv-del-bg;
+}
+
+.gv-diff-list .list-cell.gv-diff-line.is-del .gv-diff-code {
+    -fx-text-fill: -md-sys-color-on-deletion-container;
 }
 
 .gv-diff-list .list-cell.gv-diff-line.is-del .gv-diff-gutter {
@@ -1956,7 +2076,7 @@
 .gv-bookmarks-view {
     -fx-padding: 16;
     -fx-spacing: 8;
-    -fx-background-color: -gv-card;
+    -fx-background-color: -gv-surface;
 }
 
 .bookmarks-toolbar .text-field,
@@ -2151,10 +2271,10 @@
 
 /* ---------- 公共基础类骨架（供下游页面挂用，见 ui-design-spec.md §6） ---------- */
 
-/* Level 1 卡片：surface-container-lowest + outline-variant 描边；
-   浅色极轻阴影，深色主题去阴影、纯靠 Surface 阶梯区分层级 */
+/* Level 1 卡片：浅色用 surface-container-lowest（#FFFFFF）、深色用 surface-container（#162032），
+   统一由 -gv-card 承接 + outline-variant 描边；浅色极轻阴影，深色主题去阴影、纯靠 Surface 阶梯区分层级 */
 .gv-card {
-    -fx-background-color: -md-sys-color-surface-container-lowest;
+    -fx-background-color: -gv-card;
     -fx-background-radius: 12;
     -fx-border-color: -md-sys-color-outline-variant;
     -fx-border-radius: 12;
