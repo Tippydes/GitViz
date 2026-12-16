@@ -85,7 +85,9 @@ public final class BookmarksView extends VBox {
         this.onDangling = Objects.requireNonNull(onDangling, "onDangling");
 
         getStyleClass().add("gv-bookmarks-view");
-        getChildren().addAll(createHeader(), createToolbar(), createTagBar(), createList(), createFooter());
+        VBox filterCard = new VBox(8, createToolbar(), createTagBar());
+        filterCard.getStyleClass().addAll("gv-card", "gv-bookmarks-filter");
+        getChildren().addAll(createHeader(), filterCard, createList(), createFooter());
         VBox.setVgrow(list, Priority.ALWAYS);
         configureKeyboardAndMouse();
         // 设置页切换时间格式或时区后，卡片上的提交时间与笔记更新时间要按新规则重绘（§3.4.2）

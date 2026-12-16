@@ -137,10 +137,10 @@ public final class HistoryView extends VBox {
         getStyleClass().add("gv-history-view");
 
         Label title = new Label("提交列表");
-        title.getStyleClass().add("section-title");
+        title.getStyleClass().add("section-subtitle");
         summaryLabel.getStyleClass().add("gv-count");
-        HBox header = new HBox(12, title, summaryLabel);
-        header.setAlignment(Pos.BASELINE_LEFT);
+        HBox header = new HBox(8, title, summaryLabel);
+        header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("gv-list-head");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -151,6 +151,12 @@ public final class HistoryView extends VBox {
         StackPane listHost = new StackPane(table, timelineView);
         timelineView.setVisible(false);
         timelineView.setManaged(false);
+        VBox.setVgrow(listHost, Priority.ALWAYS);
+
+        // 左侧列表/时间线与右侧摘要卡对齐为同等高度的 Level 1 卡片（对齐 Gitviz Ui Design.svg P3）
+        VBox listPane = new VBox(header, listHost);
+        listPane.getStyleClass().add("gv-list-pane");
+        listPane.setMinWidth(0);
 
         // 摘要内容可能很长：放进 ScrollPane，窄窗口/矮窗口也能滚到"查看差异"按钮
         summaryScroll = new ScrollPane(summaryView);
@@ -158,7 +164,7 @@ public final class HistoryView extends VBox {
         summaryScroll.setFitToWidth(true);
         summaryScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
 
-        contentSplit = new SplitPane(listHost, summaryScroll);
+        contentSplit = new SplitPane(listPane, summaryScroll);
         contentSplit.setOrientation(Orientation.HORIZONTAL);
         contentSplit.setDividerPositions(DEFAULT_DIVIDER);
         // 只记录左右布局下的比例：窗口变窄自动改为上下布局时，分隔条位置是另一套含义，
@@ -172,7 +178,7 @@ public final class HistoryView extends VBox {
         contentSplit.getStyleClass().add("gv-history-split");
         VBox.setVgrow(contentSplit, Priority.ALWAYS);
 
-        getChildren().addAll(filterBar, header, contentSplit);
+        getChildren().addAll(filterBar, contentSplit);
 
         // 条件变化时重新筛选；正在整体切换会话时由 setSession 统一筛一次
         criteria.addListener((observable, previous, current) -> {

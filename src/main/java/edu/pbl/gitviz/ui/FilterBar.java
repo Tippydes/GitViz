@@ -306,6 +306,7 @@ public final class FilterBar extends VBox {
 
     private Button createResetButton() {
         Button resetButton = new Button("重置");
+        resetButton.getStyleClass().add("gv-subtle-button");
         resetButton.setTooltip(new Tooltip("恢复为全部条件"));
         resetButton.setOnAction(event -> resetFilters());
         // 两个"看起来没筛"但用户确实动过的情况也要可点：
@@ -385,7 +386,11 @@ public final class FilterBar extends VBox {
     private void refreshPresetButtonCellText() {
         presetButtonCell.setText(presetState.buttonText());
         presetButtonCell.getStyleClass().remove("muted");
-        if (presetState.activePreset() == null) {
+        boolean active = presetState.activePreset() != null;
+        presetBox.getStyleClass().remove("is-active");
+        if (active) {
+            presetBox.getStyleClass().add("is-active");
+        } else {
             presetButtonCell.getStyleClass().add("muted");
         }
     }

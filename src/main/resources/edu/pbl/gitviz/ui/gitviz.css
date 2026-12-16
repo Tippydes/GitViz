@@ -420,6 +420,254 @@
    底色盖住叠加，四态看起来没有区别。焦点环不能直接写成两层背景——那会
    覆盖 modena 的焦点环层，令键盘 Tab 焦点不可见（见下方 :focused 说明）。 */
 
+/* ---------- 全局扁平 MD3 控件基线（消除 JavaFX Modena 默认立体渐变） ---------- */
+
+.button {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-text-fill: -gv-text;
+    -fx-padding: 4 12;
+    -fx-cursor: hand;
+}
+
+.gv-subtle-button {
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-border-color: transparent;
+    -fx-text-fill: -gv-muted;
+}
+
+.gv-subtle-button:hover {
+    -fx-background-color: -md-sys-color-surface-container-low, -md-sys-color-state-hover;
+    -fx-text-fill: -gv-text;
+}
+
+.text-field {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-text-fill: -gv-text;
+    -fx-prompt-text-fill: -gv-muted;
+    -fx-padding: 4 8;
+}
+
+.text-area {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-text-fill: -gv-text;
+    -fx-prompt-text-fill: -gv-muted;
+}
+
+.text-area .content {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+}
+
+.text-area:focused {
+    -fx-border-color: -gv-accent;
+}
+
+.menu-button {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-text-fill: -gv-text;
+    -fx-cursor: hand;
+}
+
+.menu-button:hover {
+    -fx-background-color: -gv-card, -md-sys-color-state-hover;
+}
+
+.menu-button:focused {
+    -fx-border-color: -gv-accent;
+}
+
+.menu-button > .label {
+    -fx-text-fill: -gv-text;
+}
+
+.date-picker {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+}
+
+.date-picker:focused {
+    -fx-border-color: -gv-accent;
+}
+
+.date-picker > .text-field,
+.spinner > .text-field {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+}
+
+.date-picker > .arrow-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0 8 8 0;
+    -fx-cursor: hand;
+}
+
+.date-picker > .arrow-button:hover {
+    -fx-background-color: -md-sys-color-state-hover;
+}
+
+.spinner {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+}
+
+.spinner:focused {
+    -fx-border-color: -gv-accent;
+}
+
+.spinner .increment-arrow-button,
+.spinner .decrement-arrow-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent transparent -gv-border;
+}
+
+.spinner .increment-arrow-button:hover,
+.spinner .decrement-arrow-button:hover {
+    -fx-background-color: -md-sys-color-state-hover;
+}
+
+.check-box > .box {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 4;
+    -fx-border-color: -gv-neutral;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+}
+
+.check-box:hover > .box {
+    -fx-border-color: -gv-accent;
+}
+
+.check-box:selected > .box {
+    -fx-background-color: -gv-accent;
+    -fx-border-color: -gv-accent;
+}
+
+.check-box:selected > .box > .mark {
+    -fx-background-color: -gv-on-accent;
+}
+
+.titled-pane {
+    -fx-text-fill: -gv-text;
+}
+
+.titled-pane > .title {
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-background-radius: 12 12 0 0;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 12 12 0 0;
+    -fx-border-width: 1;
+    -fx-padding: 8 12;
+    -fx-font-weight: bold;
+}
+
+.titled-pane > .content {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 0 0 12 12;
+    -fx-border-color: transparent -gv-border -gv-border -gv-border;
+    -fx-border-radius: 0 0 12 12;
+    -fx-border-width: 0 1 1 1;
+}
+
+.tooltip {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-text-fill: -gv-text;
+    -fx-font-size: 0.857em;
+    -fx-padding: 8 12;
+}
+
+.context-menu {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-padding: 4;
+}
+
+.menu-item {
+    -fx-background-radius: 4;
+    -fx-padding: 4 12;
+}
+
+.menu-item:focused {
+    -fx-background-color: -gv-accent-soft;
+}
+
+.menu-item:focused .label {
+    -fx-text-fill: -md-sys-color-on-primary-container;
+}
+
+.progress-bar > .track {
+    -fx-background-color: -md-sys-color-surface-container-high;
+    -fx-background-radius: 9999;
+}
+
+.progress-bar > .bar {
+    -fx-background-color: -gv-accent;
+    -fx-background-radius: 9999;
+    -fx-background-insets: 0;
+}
+
+.scroll-bar {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar > .track {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.scroll-bar > .thumb {
+    -fx-background-color: -gv-border;
+    -fx-background-radius: 9999;
+    -fx-background-insets: 2;
+}
+
+.scroll-bar > .thumb:hover,
+.scroll-bar > .thumb:pressed {
+    -fx-background-color: -gv-neutral;
+}
+
+.scroll-bar > .increment-button,
+.scroll-bar > .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.scroll-bar > .increment-button > .increment-arrow,
+.scroll-bar > .decrement-button > .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}
+
 /* Hover：8% 叠加。底色在前、叠加在后，叠加才可见。
    列表单元格限定在 .list-view 内，避免误伤 ComboBox 顶部的 buttonCell（.combo-box > .list-cell） */
 .button:hover,
@@ -427,7 +675,7 @@
 .toggle-button:hover,
 .list-view .list-cell:filled:hover,
 .table-row-cell:filled:hover {
-    -fx-background-color: -fx-base, -md-sys-color-state-hover;
+    -fx-background-color: -gv-card, -md-sys-color-state-hover;
 }
 
 /* Pressed：10% 叠加 */
@@ -436,7 +684,7 @@
 .toggle-button:pressed,
 .list-view .list-cell:filled:pressed,
 .table-row-cell:filled:pressed {
-    -fx-background-color: -fx-base, -md-sys-color-state-pressed;
+    -fx-background-color: -gv-card, -md-sys-color-state-pressed;
 }
 
 /* Disabled：容器 12% + 文字 38%，文字与容器同时变化，避免看起来仍可点。
@@ -446,7 +694,7 @@
 .toggle-button:disabled,
 .list-view .list-cell:filled:disabled,
 .table-row-cell:filled:disabled {
-    -fx-background-color: -fx-base, -md-sys-color-state-disabled-container;
+    -fx-background-color: -gv-card, -md-sys-color-state-disabled-container;
     -fx-text-fill: -md-sys-color-state-disabled-text;
 }
 
@@ -528,25 +776,30 @@
     -fx-text-fill: -md-sys-color-state-disabled-text;
 }
 
-/* 主按钮（:default）：对齐设计稿扁平实心主色按钮，避免 modena 立体渐变 */
-.button:default {
+/* 主按钮（:default 与显式主按钮类 .gv-primary-button）：对齐设计稿扁平实心主色按钮 */
+.button:default,
+.gv-primary-button {
     -fx-background-color: -gv-accent;
     -fx-background-radius: 8;
     -fx-border-color: transparent;
     -fx-border-radius: 8;
+    -fx-border-width: 1;
     -fx-text-fill: -gv-on-accent;
     -fx-font-weight: bold;
 }
 
-.button:default:hover {
+.button:default:hover,
+.gv-primary-button:hover {
     -fx-background-color: -gv-accent, -md-sys-color-state-hover;
 }
 
-.button:default:pressed {
+.button:default:pressed,
+.gv-primary-button:pressed {
     -fx-background-color: -gv-accent, -md-sys-color-state-pressed;
 }
 
-.button:default:disabled {
+.button:default:disabled,
+.gv-primary-button:disabled {
     -fx-background-color: -gv-accent, -md-sys-color-state-disabled-container;
     -fx-text-fill: -md-sys-color-state-disabled-text;
 }
@@ -572,6 +825,36 @@
     -fx-font-size: 1.857em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
+}
+
+/* 欢迎页品牌徽章（Git 分支节点矢量图标，全部引用语义令牌） */
+.gv-brand-mark {
+    -fx-min-width: 44;
+    -fx-pref-width: 44;
+    -fx-max-width: 44;
+    -fx-min-height: 44;
+    -fx-pref-height: 44;
+    -fx-max-height: 44;
+    -fx-background-color: -gv-accent-soft;
+    -fx-background-radius: 12;
+    -fx-border-color: -gv-info-border;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+}
+
+.gv-brand-line,
+.gv-brand-branch {
+    -fx-stroke: -gv-accent;
+    -fx-stroke-width: 2;
+    -fx-fill: transparent;
+}
+
+.gv-brand-node {
+    -fx-fill: -gv-accent;
+}
+
+.gv-brand-node-accent {
+    -fx-fill: -md-sys-color-tertiary;
 }
 
 .welcome-subtitle {
@@ -668,8 +951,31 @@
 
 .gv-recent-list .list-cell {
     -fx-background-color: transparent;
-    -fx-padding: 8 6;
+    -fx-padding: 8 8;
     -fx-border-color: transparent transparent -gv-border transparent;
+}
+
+.gv-recent-avatar {
+    -fx-min-width: 36;
+    -fx-pref-width: 36;
+    -fx-max-width: 36;
+    -fx-min-height: 36;
+    -fx-pref-height: 36;
+    -fx-max-height: 36;
+    -fx-background-color: -gv-accent-soft;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-info-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-text-fill: -md-sys-color-on-primary-container;
+    -fx-font-weight: bold;
+    -fx-font-size: 1em;
+}
+
+.gv-recent-list .list-cell.is-invalidated .gv-recent-avatar {
+    -fx-background-color: -gv-warning-bg;
+    -fx-border-color: -gv-warning-border;
+    -fx-text-fill: -gv-warning;
 }
 
 /* 悬停只用 8% 叠加，不另算底色：与全局状态层同一套令牌（spec 4.5） */
@@ -718,6 +1024,20 @@
     -fx-spacing: 8;
     -fx-background-color: -gv-card;
     -fx-border-color: transparent transparent -gv-border transparent;
+}
+
+.gv-toolbar-home {
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-text-fill: -gv-text;
+    -fx-font-weight: bold;
+}
+
+.gv-toolbar-home:hover {
+    -fx-background-color: -md-sys-color-surface-container-low, -md-sys-color-state-hover;
 }
 
 /* HEAD 胶囊：正常态新增绿底 + 绿点；分离头指针切 .is-detached 转警告琥珀（spec 6.2）。
@@ -776,6 +1096,13 @@
     -fx-padding: 12 8;
     -fx-background-color: -md-sys-color-surface-container-low;
     -fx-border-color: transparent -gv-border transparent transparent;
+}
+
+.gv-nav-section-title {
+    -fx-font-size: 0.786em;
+    -fx-font-weight: bold;
+    -fx-text-fill: -gv-muted;
+    -fx-padding: 4 12 8 12;
 }
 
 /* 导航项：胶囊底，选中时容器色填充 + 左侧 4px 主色指示条（spec 6.2）。
@@ -898,9 +1225,10 @@
 }
 
 .status-dismiss {
-    -fx-padding: 0 5;
+    -fx-padding: 0 4;
     -fx-font-size: 0.786em;
     -fx-background-color: transparent;
+    -fx-border-color: transparent;
     -fx-text-fill: -gv-muted;
     -fx-cursor: hand;
 }
@@ -953,9 +1281,22 @@
     -fx-background-color: -gv-surface;
 }
 
+/* 左侧列表/时间线与右侧摘要卡对齐为同等高度的 Level 1 卡片（对齐 Gitviz Ui Design.svg P3） */
+.gv-list-pane {
+    -fx-background-color: -gv-card;
+    -fx-background-radius: 12;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-min-width: 0;
+}
+
 /* 列表标题、匹配计数与视图切换同一行；计数紧跟标题，视图切换靠右 */
 .gv-list-head {
-    -fx-padding: 0 0 0 4;
+    -fx-padding: 8 12;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent -gv-border transparent;
+    -fx-border-width: 0 0 1 0;
 }
 
 .gv-count {
@@ -965,16 +1306,46 @@
 
 .gv-commit-list {
     -fx-min-width: 0;
-    -fx-background-color: -gv-card;
-    -fx-border-color: -gv-border transparent transparent transparent;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+}
+
+.gv-commit-list .column-header-background {
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-border-color: transparent transparent -gv-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.gv-commit-list .column-header,
+.gv-commit-list .filler {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.gv-commit-list .column-header .label {
+    -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-muted;
+    -fx-alignment: center-left;
 }
 
 .gv-commit-list .gv-hash-column {
     -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
 }
 
+.gv-commit-list .table-row-cell {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent -gv-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.gv-commit-list .table-row-cell:empty {
+    -fx-border-color: transparent;
+}
+
 .gv-commit-list .table-cell {
     -fx-alignment: center-left;
+    -fx-border-color: transparent;
 }
 
 .additions {
@@ -985,11 +1356,13 @@
     -fx-text-fill: -gv-deletion;
 }
 
-/* 选中行改成 primary-container 浅底（§2 表里"选中的提交行"归 -gv-accent-soft）。
+/* 选中行改成 primary-container 浅底 + 左侧 3px 主色指示条（§2 表里"选中的提交行"归 -gv-accent-soft）。
    原来铺满 primary 实底，增删色与 muted 都得换成 on-accent 白字才读得出来；
    浅底下三组文字各留自己的语义色，选中状态与增删语义不再互相打架 */
 .gv-commit-list .table-row-cell:filled:selected {
     -fx-background-color: -gv-accent-soft;
+    -fx-border-color: transparent transparent -gv-border -gv-accent;
+    -fx-border-width: 0 0 1 3;
 }
 
 .gv-commit-list .table-row-cell:filled:selected .table-cell {
@@ -1002,11 +1375,20 @@
 
 /* ---------- P3 视图切换、摘要区与时间线（§2.2.2 ④⑤⑥） ---------- */
 
+.gv-view-switch {
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-padding: 2;
+}
+
 .gv-view-switch .gv-view-toggle {
     -fx-font-size: 0.857em;
     -fx-padding: 4 12;
     -fx-background-color: transparent;
-    -fx-border-color: -gv-border;
+    -fx-border-color: transparent;
     -fx-border-radius: 8;
     -fx-background-radius: 8;
     -fx-text-fill: -gv-muted;
@@ -1014,13 +1396,14 @@
 }
 
 .gv-view-switch .gv-view-toggle:hover {
-    -fx-background-color: -gv-surface;
+    -fx-background-color: -md-sys-color-state-hover;
 }
 
 .gv-view-switch .gv-view-toggle:selected {
     -fx-background-color: -gv-accent;
     -fx-border-color: -gv-accent;
     -fx-text-fill: -gv-on-accent;
+    -fx-font-weight: bold;
 }
 
 .gv-history-split {
@@ -1030,16 +1413,21 @@
 
 /* 2px 是分隔条的线宽，不是 §4.2 的间距档位（见 §4.2 末条） */
 .gv-history-split > .split-pane-divider {
-    -fx-background-color: -gv-border;
-    -fx-padding: 0 2;
+    -fx-background-color: transparent;
+    -fx-padding: 0 4;
 }
 
 .gv-summary-scroll {
     -fx-background-color: transparent;
+    -fx-background: transparent;
     -fx-border-color: transparent;
     -fx-padding: 0;
     -fx-fit-to-width: true;
     -fx-min-width: 0;
+}
+
+.gv-summary-scroll > .viewport {
+    -fx-background-color: transparent;
 }
 
 .gv-summary-card {
@@ -1048,10 +1436,31 @@
     -fx-border-color: -gv-border;
     -fx-border-radius: 12;
     -fx-border-width: 1;
-    -fx-padding: 12 16;
-    -fx-spacing: 8;
+    -fx-padding: 0;
+    -fx-spacing: 0;
     -fx-min-width: 0;
     -fx-min-height: 0;
+}
+
+.gv-summary-head {
+    -fx-padding: 8 16;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent -gv-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.gv-summary-content {
+    -fx-padding: 12 16;
+    -fx-spacing: 12;
+}
+
+.gv-summary-meta-box {
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-background-radius: 8;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-padding: 8 12;
 }
 
 .gv-summary-placeholder {
@@ -1070,6 +1479,7 @@
 
 .gv-summary-hash {
     -fx-font-size: 0.857em;
+    -fx-text-fill: -gv-text;
     -fx-min-width: 80;
 }
 
@@ -1092,12 +1502,13 @@
     -fx-border-color: -gv-info-border;
     -fx-border-radius: 8;
     -fx-border-width: 1;
-    -fx-padding: 4 8;
+    -fx-padding: 8 12;
 }
 
 .gv-summary-stats {
     -fx-text-fill: -gv-info;
     -fx-font-size: 0.857em;
+    -fx-font-weight: bold;
 }
 
 .gv-summary-actions .button {
@@ -1117,34 +1528,75 @@
 
 .gv-timeline-list .list-cell {
     -fx-background-color: transparent;
-    -fx-padding: 0 8;
+    -fx-padding: 0 12;
     -fx-border-color: transparent;
 }
 
 /* 时间线行 hover 用叠加层，不覆盖全局状态基线 */
 .gv-timeline-list .list-cell:filled:hover {
-    -fx-background-color: -fx-base, -md-sys-color-state-hover;
+    -fx-background-color: -gv-card, -md-sys-color-state-hover;
 }
 
-/* 与提交列表同一套选中语义：-gv-accent-soft */
+/* 与提交列表同一套选中语义：-gv-accent-soft + 左侧 3px 主色指示条 */
 .gv-timeline-list .list-cell:filled:selected {
     -fx-background-color: -gv-accent-soft;
+    -fx-border-color: transparent transparent -gv-border -gv-accent;
+    -fx-border-width: 0 0 1 3;
 }
 
 .gv-timeline-list .list-cell.gv-timeline-date-cell {
-    -fx-font-size: 0.929em;
+    -fx-font-size: 0.857em;
     -fx-font-weight: bold;
-    -fx-text-fill: -gv-text;
-    -fx-padding: 8 8 4 8;
+    -fx-text-fill: -gv-muted;
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-border-color: transparent transparent -gv-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 8 12;
 }
 
 /* 日期标题不是提交，即使被点到也不高亮 */
+.gv-timeline-list .list-cell.gv-timeline-date-cell:filled:hover,
 .gv-timeline-list .list-cell.gv-timeline-date-cell:filled:selected {
-    -fx-background-color: transparent;
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-border-color: transparent transparent -gv-border transparent;
+    -fx-border-width: 0 0 1 0;
 }
 
 .gv-timeline-list .list-cell.gv-timeline-commit-cell {
-    -fx-min-height: 30px;
+    -fx-border-color: transparent transparent -gv-border transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 0 12;
+}
+
+.gv-timeline-content {
+    -fx-padding: 8 0;
+}
+
+.gv-bookmark-star {
+    -fx-text-fill: -gv-warning;
+    -fx-font-size: 0.929em;
+}
+
+/* 紧凑语义增删徽章：用于 P3 双行时间线与 P5 详情头 */
+.gv-stat-chip {
+    -fx-font-size: 0.786em;
+    -fx-font-weight: bold;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 1 4;
+}
+
+.gv-stat-chip.is-add {
+    -fx-background-color: -gv-add-bg;
+    -fx-border-color: -gv-add-border;
+    -fx-text-fill: -gv-addition;
+}
+
+.gv-stat-chip.is-del {
+    -fx-background-color: -gv-del-bg;
+    -fx-border-color: -gv-del-border;
+    -fx-text-fill: -gv-deletion;
 }
 
 .gv-timeline-line {
@@ -1182,10 +1634,17 @@
 .gv-commit-hash {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 0.857em;
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-background-radius: 4;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 1 4;
 }
 
 .gv-commit-cell {
     -fx-text-fill: -gv-text;
+    -fx-font-weight: bold;
 }
 
 .gv-commit-cell.muted {
@@ -1346,6 +1805,17 @@
     -fx-font-size: 0.857em;
 }
 
+.gv-hash-pill {
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-background-radius: 4;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 2 8;
+    -fx-text-fill: -gv-text;
+    -fx-font-size: 0.857em;
+}
+
 .gv-copy-hash {
     -fx-font-size: 0.786em;
     -fx-padding: 2 8;
@@ -1399,16 +1869,19 @@
 .gv-file-list .list-cell {
     -fx-padding: 4 8;
     -fx-background-color: transparent;
+    -fx-background-radius: 8;
 }
 
 .gv-file-list .list-cell:filled:hover {
     -fx-background-color: -gv-surface;
+    -fx-background-radius: 8;
 }
 
 /* 选中文件用 primary-container 浅底：铺满 primary 实底时四色徽章与增删数字都要改成白字才可读，
    而"哪一行被选中"和"这是新增还是删除"是两组信息，不该互相牺牲 */
 .gv-file-list .list-cell:filled:selected {
     -fx-background-color: -gv-accent-soft;
+    -fx-background-radius: 8;
 }
 
 .gv-change-badge {
@@ -1523,6 +1996,15 @@
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-gutter-text;
     -fx-padding: 0 4;
+}
+
+.gv-diff-gutter-end {
+    -fx-border-color: transparent -gv-border transparent transparent;
+    -fx-border-width: 0 1 0 0;
+}
+
+.gv-diff-marker {
+    -fx-font-weight: bold;
 }
 
 .gv-diff-code {
@@ -1641,22 +2123,40 @@
 /* 手输的日期无法解析时标红：保留原值，不悄悄清空范围（FilterBar.DateConverter） */
 .gv-filter-bar .date-picker.date-invalid {
     -fx-border-color: -gv-deletion;
-    -fx-border-radius: 4;
+    -fx-border-radius: 8;
     -fx-border-width: 1;
+}
+
+/* 已激活某个筛选方案时，下拉框切 primary-container 强调底（对齐设计稿激活态） */
+.gv-filter-bar .combo-box-base.is-active {
+    -fx-background-color: -gv-accent-soft;
+    -fx-border-color: -gv-info-border;
+}
+
+.gv-filter-bar .combo-box-base.is-active > .list-cell {
+    -fx-text-fill: -md-sys-color-on-primary-container;
+    -fx-font-weight: bold;
 }
 
 /* ---------- P1 最近仓库：失效路径与右键菜单（§2.2.1 ③④） ---------- */
 
-/* 行容器：间距与对齐只写在这里，Java 只组装 left / spacer / right 三段（spec 6.3） */
+/* 行容器：间距与对齐只写在这里，Java 只组装 avatar / left / spacer / right 四段（spec 6.3） */
 .gv-recent-item {
-    -fx-spacing: 8;
+    -fx-spacing: 12;
     -fx-alignment: center-left;
 }
 
-/* 置顶星标：独立节点，用 warning 族（§2 里星标归 warning），名称截断时星标仍留在行首 */
+/* 置顶星标胶囊：独立节点，用 warning 族（§2 里星标归 warning），名称截断时仍清晰可见 */
 .gv-pin-mark {
+    -fx-background-color: -gv-warning-bg;
+    -fx-background-radius: 9999;
+    -fx-border-color: -gv-warning-border;
+    -fx-border-radius: 9999;
+    -fx-border-width: 1;
+    -fx-padding: 1 8;
     -fx-text-fill: -gv-warning;
-    -fx-font-size: 0.929em;
+    -fx-font-size: 0.786em;
+    -fx-font-weight: bold;
 }
 
 /* 星标与名称同一行：默认 TOP_LEFT 会让 0.929em 的星标与加粗名称基线错位，居中对齐（spec 6.3） */
@@ -1761,6 +2261,14 @@
     -fx-font-size: 1.571em;
     -fx-font-weight: bold;
     -fx-text-fill: -gv-text;
+}
+
+.gv-kpi-card .gv-kpi-accent {
+    -fx-text-fill: -gv-accent;
+}
+
+.gv-kpi-card .gv-kpi-tertiary {
+    -fx-text-fill: -md-sys-color-tertiary;
 }
 
 .gv-kpi-card .additions {
@@ -2034,34 +2542,34 @@
     -fx-background-color: -gv-accent-soft;
 }
 
-/* ---------- P8 设置对话框（#18） ---------- */
+/* ---------- P8 设置对话框（#18；§6.7） ---------- */
 
 .pill-clickable {
     -fx-cursor: hand;
 }
 
-.form-hint {
+.gv-form-hint {
     -fx-text-fill: -gv-muted;
     -fx-font-size: 0.857em;
 }
 
-.form-hint-error {
+.gv-form-hint.is-error {
     -fx-text-fill: -gv-deletion;
 }
 
-.invalid-field {
+.gv-invalid-field {
     -fx-border-color: -gv-deletion;
     -fx-border-width: 1.5;
-    -fx-border-radius: 3;
+    -fx-border-radius: 8;
 }
 
 /* #19：四个分组在小屏上要能滚动，滚动区本身不画背景与边框，保持对话框原来的观感 */
-.settings-scroll {
+.gv-settings-scroll {
     -fx-background-color: transparent;
     -fx-padding: 0;
 }
 
-.settings-scroll > .viewport {
+.gv-settings-scroll > .viewport {
     -fx-background-color: transparent;
 }
 
@@ -2154,8 +2662,12 @@
 
 .gv-bookmarks-view {
     -fx-padding: 16;
-    -fx-spacing: 8;
+    -fx-spacing: 12;
     -fx-background-color: -gv-surface;
+}
+
+.gv-bookmarks-filter {
+    -fx-padding: 12 16;
 }
 
 .bookmarks-toolbar .text-field,
@@ -2254,6 +2766,12 @@
     -fx-font-family: "JetBrains Mono", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC", monospace;
     -fx-font-size: 0.857em;
     -fx-text-fill: -gv-muted;
+    -fx-background-color: -md-sys-color-surface-container-low;
+    -fx-background-radius: 4;
+    -fx-border-color: -gv-border;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 1 8;
 }
 
 .bookmark-card-title {
@@ -2471,11 +2989,12 @@
 }
 
 /* 海拔：浅色卡片极轻阴影、模态较重阴影（唯一允许的 rgba 例外，见 §4.4）。
-   P3/P5 的四张 Level 1 卡片：筛选栏、摘要卡、P5 信息头、P5 左右两个面板 */
+   P3/P5 的五张 Level 1 卡片：筛选栏、左侧列表卡、摘要卡、P5 信息头、P5 左右两个面板 */
 .root .gv-card,
 .root .welcome-card,
 .root .recent-panel,
 .root .gv-filter-bar,
+.root .gv-list-pane,
 .root .gv-summary-card,
 .root .gv-commit-header,
 .root .gv-detail-pane {
@@ -2492,6 +3011,7 @@
 .root.dark .welcome-card,
 .root.dark .recent-panel,
 .root.dark .gv-filter-bar,
+.root.dark .gv-list-pane,
 .root.dark .gv-summary-card,
 .root.dark .gv-commit-header,
 .root.dark .gv-detail-pane {
@@ -2504,8 +3024,9 @@
    主按钮与筛选胶囊改为全圆角胶囊，代码区（差异行、提交表行、文件行）不参与放大，
    保留方正形状形成对比；拖放区基线已是 16，再放大超出 2–4px 约定，保持不参与。 */
 
-/* 主按钮（:default）与筛选 / 状态胶囊用全圆角；次级按钮、图标按钮和分段开关保持标准圆角 */
+/* 主按钮（:default / .gv-primary-button）与筛选 / 状态胶囊用全圆角；次级按钮、图标按钮和分段开关保持标准圆角 */
 .root.gv-m3-expressive .button:default,
+.root.gv-m3-expressive .gv-primary-button,
 .root.gv-m3-expressive .bookmark-tag-filter,
 .root.gv-m3-expressive .git-pill {
     -fx-background-radius: 9999;
@@ -2526,6 +3047,7 @@
 .root.gv-m3-expressive .welcome-card,
 .root.gv-m3-expressive .recent-panel,
 .root.gv-m3-expressive .gv-filter-bar,
+.root.gv-m3-expressive .gv-list-pane,
 .root.gv-m3-expressive .gv-summary-card,
 .root.gv-m3-expressive .gv-commit-header,
 .root.gv-m3-expressive .gv-detail-pane,

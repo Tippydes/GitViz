@@ -122,6 +122,7 @@ final class RecentReposView extends VBox {
      */
     private final class RecentRepoCell extends ListCell<RepositoryRecord> {
 
+        private final Label avatar = new Label();
         private final Label warning = new Label("⚠ 路径失效 · 可重定位");
         private final Label name = new Label();
         private final Label path = new Label();
@@ -132,10 +133,9 @@ final class RecentReposView extends VBox {
          * 置顶星标：独立节点而不是往名称前拼 "★ "。拼进文字会跟着名称一起被省略号截断、
          * 也压不掉（无法单独控色），issue 要求"清晰呈现置顶星标"（spec 6.3）。
          */
-        private final Label pinStar = new Label("★");
-        // 星标是独立节点（0.929em），名称加粗，默认 TOP_LEFT 会让两者基线错位；
-        // 对齐交给 .gv-recent-name-row 的 CSS 规则（spec §6.3），Java 只组装节点
-        private final HBox nameRow = new HBox(4, pinStar, name);
+        private final Label pinStar = new Label("★ 置顶");
+        // 星标是独立节点，名称加粗，对齐交给 .gv-recent-name-row 的 CSS 规则（spec §6.3）
+        private final HBox nameRow = new HBox(8, name, pinStar);
         private final VBox left = new VBox(4, nameRow, path);
         private final VBox right = new VBox(4, warning, openedAt, commitCount, relocateButton);
         private final HBox row;
@@ -149,8 +149,10 @@ final class RecentReposView extends VBox {
                 new SeparatorMenuItem(), removeItem);
 
         RecentRepoCell() {
+            avatar.getStyleClass().add("gv-recent-avatar");
+            avatar.setAlignment(Pos.CENTER);
             name.getStyleClass().add("recent-name");
-            path.getStyleClass().addAll("muted", "recent-path");
+            path.getStyleClass().addAll("mono", "muted", "recent-path");
             openedAt.getStyleClass().add("recent-meta");
             commitCount.getStyleClass().addAll("muted", "recent-meta");
             warning.getStyleClass().add("gv-badge-invalid");
@@ -185,8 +187,8 @@ final class RecentReposView extends VBox {
             Pane spacer = new Pane();
             HBox.setHgrow(spacer, Priority.ALWAYS);
             HBox.setHgrow(left, Priority.ALWAYS);
-            // 间距与对齐由 .gv-recent-item 提供，这里只给三段排序（spec 6.3）
-            row = new HBox(left, spacer, right);
+            // 间距与对齐由 .gv-recent-item 提供，这里只给四段排序（spec 6.3）
+            row = new HBox(avatar, left, spacer, right);
             row.getStyleClass().add("gv-recent-item");
 
             setOnMouseClicked(event -> {
@@ -235,7 +237,10 @@ final class RecentReposView extends VBox {
                 return;
             }
             boolean missing = isMissing(record);
-            name.setText(record.displayName());
+            String displayName = record.displayName();
+            avatar.setText(displayName == null || displayName.isBlank()
+                    ? "G" : displayName.substring(0, 1).toUpperCase());
+            name.setText(displayName);
             // 星标单独成节点：名称截断时它仍留在行首，颜色也不受名称文字色影响
             pinStar.setVisible(record.pinned());
             pinStar.setManaged(record.pinned());

@@ -69,7 +69,7 @@ public final class CommitDetailView extends VBox {
     private final Button returnToSnapshotButton = new Button("回到原快照提交");
     private final Button previousButton = new Button("▲ 上一条");
     private final Button nextButton = new Button("▼ 下一条");
-    private final Button editNoteButton = new Button("编辑笔记");
+    private final Button editNoteButton = new Button("★ 编辑笔记");
 
     // 提交信息头控件
     private final Label subjectLabel = new Label();
@@ -432,7 +432,7 @@ public final class CommitDetailView extends VBox {
     private void addHashItems(List<Node> items, CommitRecord commit) {
         items.add(new Label("哈希"));
         Label hashLabel = new Label(commit.hash());
-        hashLabel.getStyleClass().addAll("mono", "muted");
+        hashLabel.getStyleClass().addAll("mono", "gv-hash-pill");
         hashLabel.setTooltip(UiSupport.tooltip("完整提交哈希"));
         items.add(hashLabel);
 
@@ -453,9 +453,9 @@ public final class CommitDetailView extends VBox {
         }
         items.add(new Label(commit.filesChanged() + " 个文件"));
         Label addLabel = new Label("+" + commit.additions());
-        addLabel.getStyleClass().add("additions");
+        addLabel.getStyleClass().addAll("mono", "additions", "gv-stat-chip", "is-add");
         Label delLabel = new Label("−" + commit.deletions());
-        delLabel.getStyleClass().add("deletions");
+        delLabel.getStyleClass().addAll("mono", "deletions", "gv-stat-chip", "is-del");
         items.add(addLabel);
         items.add(delLabel);
     }

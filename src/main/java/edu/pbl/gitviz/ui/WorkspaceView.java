@@ -888,6 +888,7 @@ public final class WorkspaceView extends BorderPane {
 
     private HBox createToolbar(Runnable onHome, Runnable onRefresh, Runnable onOpenSettings) {
         Button homeButton = new Button("⌂ 首页");
+        homeButton.getStyleClass().add("gv-toolbar-home");
         homeButton.setTooltip(new Tooltip("回到欢迎页"));
         homeButton.setOnAction(event -> onHome.run());
 
@@ -942,11 +943,11 @@ public final class WorkspaceView extends BorderPane {
         Pane spacer = new Pane();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        Button refreshButton = new Button("⟳ 刷新");
+        Button refreshButton = new Button("↻ 刷新");
         refreshButton.setTooltip(new Tooltip("重新读取提交历史（F5）"));
         refreshButton.setOnAction(event -> onRefresh.run());
 
-        Button settingsButton = new Button("设置");
+        Button settingsButton = new Button("⚙ 设置");
         settingsButton.setTooltip(new Tooltip("打开设置（Ctrl+,）"));
         settingsButton.setOnAction(event -> onOpenSettings.run());
 
@@ -961,20 +962,23 @@ public final class WorkspaceView extends BorderPane {
     }
 
     private VBox createNavigation() {
+        Label sectionCaption = new Label("工作区视图");
+        sectionCaption.getStyleClass().add("gv-nav-section-title");
+
         ToggleGroup group = new ToggleGroup();
         historyNav.setToggleGroup(group);
-        createNavItem(historyNav, "提交历史", "Ctrl+1", "提交历史（Ctrl+1）", this::showHistory);
+        createNavItem(historyNav, "◷  提交历史", "Ctrl+1", "提交历史（Ctrl+1）", this::showHistory);
 
         statsNav.setToggleGroup(group);
-        createNavItem(statsNav, "贡献统计", "Ctrl+2", "贡献统计（Ctrl+2）", this::showStats);
+        createNavItem(statsNav, "◔  贡献统计", "Ctrl+2", "贡献统计（Ctrl+2）", this::showStats);
 
         bookmarksNav.setToggleGroup(group);
-        createNavItem(bookmarksNav, "书签笔记", "Ctrl+3", "书签笔记（Ctrl+3）", this::showBookmarks);
+        createNavItem(bookmarksNav, "★  书签笔记", "Ctrl+3", "书签笔记（Ctrl+3）", this::showBookmarks);
 
         // 导航项始终有一个处于选中状态：再次点击当前项不会取消选中
         UiSupport.keepOneSelected(group);
 
-        VBox navigation = new VBox(4, historyNav, statsNav, bookmarksNav);
+        VBox navigation = new VBox(4, sectionCaption, historyNav, statsNav, bookmarksNav);
         navigation.getStyleClass().add("gv-nav-rail");
         return navigation;
     }

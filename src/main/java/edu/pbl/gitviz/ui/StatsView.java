@@ -310,16 +310,19 @@ public final class StatsView extends ScrollPane {
         cardsGrid.setHgap(12);
         cardsGrid.setVgap(12);
 
+        totalCommitsValue.getStyleClass().addAll("mono", "gv-kpi-accent");
         totalCommitsSub.getStyleClass().addAll("muted", "gv-kpi-sub");
         VBox commitsCard = overviewCard("提交总数", totalCommitsValue, totalCommitsSub);
 
+        authorsValue.getStyleClass().addAll("mono", "gv-kpi-tertiary");
         VBox authorsCard = overviewCard("参与作者", authorsValue, null);
 
+        spanValue.getStyleClass().add("mono");
         spanSub.getStyleClass().addAll("muted", "gv-kpi-sub");
         VBox spanCard = overviewCard("时间跨度 / 活跃天数", spanValue, spanSub);
 
-        additionsValue.getStyleClass().addAll("additions", "gv-kpi-value");
-        deletionsValue.getStyleClass().addAll("deletions", "gv-kpi-value");
+        additionsValue.getStyleClass().addAll("mono", "additions", "gv-kpi-value");
+        deletionsValue.getStyleClass().addAll("mono", "deletions", "gv-kpi-value");
         HBox diffValues = new HBox(8, additionsValue, deletionsValue);
         diffValues.setAlignment(Pos.BASELINE_LEFT);
         filesChangedSub.getStyleClass().addAll("muted", "gv-kpi-sub");
