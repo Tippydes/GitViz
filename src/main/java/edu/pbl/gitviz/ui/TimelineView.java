@@ -51,6 +51,7 @@ public final class TimelineView extends VBox {
     private final Map<String, TimelineGroups.CommitRow> rowsByHash = new HashMap<>();
     private final List<TimelineGroups.Row> allRows = new ArrayList<>();
     private Set<String> bookmarkedHashes = Set.of();
+    private AuthorColors authorColors = AuthorColors.EMPTY;
     private boolean updatingSelection;
     private String selectedHash;
 
@@ -187,9 +188,16 @@ public final class TimelineView extends VBox {
         list.refresh();
     }
 
+    /** 更新仓库内提交人配色映射，并立即刷新时间线节点与作者胶囊颜色。 */
+    void setAuthorColors(AuthorColors colors) {
+        this.authorColors = Objects.requireNonNull(colors, "colors");
+        list.refresh();
+    }
+
     public void clear() {
         selectedHash = null;
         bookmarkedHashes = Set.of();
+        authorColors = AuthorColors.EMPTY;
         rowsByHash.clear();
         allRows.clear();
         list.getItems().clear();
@@ -220,10 +228,12 @@ public final class TimelineView extends VBox {
         private final VBox rail = new VBox(upperLine, dot, lowerLine);
         private final Label hashLabel = new Label();
         private final Label subjectLabel = new Label();
+        private final Region authorDot = new Region();
         private final Label authorLabel = new Label();
+        private final HBox authorPill = new HBox(4, authorDot, authorLabel);
         private final Label timeLabel = new Label();
         private final Label statsLabel = new Label();
-        private final HBox row = new HBox(8, rail, hashLabel, subjectLabel, authorLabel, timeLabel, statsLabel);
+        private final HBox row = new HBox(8, rail, hashLabel, subjectLabel, authorPill, timeLabel, statsLabel);
         private final ContextMenu commitMenu = UiSupport.commitContextMenu(
                 this::currentCommit, onOpenDetail, onEditBookmark, onOnlyAuthor);
 
@@ -249,7 +259,15 @@ public final class TimelineView extends VBox {
             subjectLabel.setMinWidth(0);
             subjectLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(subjectLabel, Priority.ALWAYS);
-            authorLabel.getStyleClass().add("gv-commit-author");
+            authorDot.getStyleClass().add("gv-author-pill-dot");
+            authorDot.setMinSize(6, 6);
+            authorDot.setPrefSize(6, 6);
+            authorDot.setMaxSize(6, 6);
+            authorLabel.getStyleClass().addAll("gv-commit-author", "gv-author-pill-text");
+            authorPill.getStyleClass().add("gv-author-pill");
+            authorPill.setAlignment(Pos.CENTER_LEFT);
+            authorPill.setMinWidth(Region.USE_PREF_SIZE);
+            authorPill.setMaxWidth(Region.USE_PREF_SIZE);
             timeLabel.getStyleClass().add("gv-commit-time");
             statsLabel.getStyleClass().add("gv-commit-stats");
             // 行宽跟随单元格可用宽度（§7.3：不出现水平滚动条）。不绑定的话 HBox 的首选宽度会
@@ -293,7 +311,9 @@ public final class TimelineView extends VBox {
                 subjectLabel.getStyleClass().add("muted");
             }
             subjectLabel.setText(UiSupport.commitSubjectText(commit.subject(), bookmarked));
-            authorLabel.setText(commit.authorName());
+            String authorColor = authorColors.styleClassFor(commit);
+            authorLabel.setText(commit.authorName().isBlank() ? UiSupport.authorText(commit) : commit.authorName());
+            UiSupport.applyAuthorColor(authorPill, authorColor);
             // 相对时间（§2.2.2 ④）：每次渲染都按当前时刻重算，跨过整点后切筛选或按 F5 就会更新。
             // 时间未知的提交整段不显示，避免留一个空标签把行撑出多余间距。
             String relative = timeDisplay.getValue().relative(commit, OffsetDateTime.now()).orElse("");
@@ -305,6 +325,7 @@ public final class TimelineView extends VBox {
                     : "统计中");
 
             dot.getStyleClass().setAll(dotStyleClasses(commit));
+            UiSupport.applyAuthorColor(dot, authorColor);
             // 首尾行用透明占位保持圆点居中；相邻行的下段/上段相接，竖线连续（§2.2.2 ④）
             upperLine.getStyleClass().setAll(commitRow.first() ? "gv-timeline-spacer" : "gv-timeline-line");
             lowerLine.getStyleClass().setAll(commitRow.last() ? "gv-timeline-spacer" : "gv-timeline-line");

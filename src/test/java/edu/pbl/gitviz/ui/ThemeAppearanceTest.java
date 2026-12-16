@@ -177,6 +177,22 @@ class ThemeAppearanceTest {
                 "ComboBox 的 buttonCell 必须显式保持透明底");
     }
 
+    @Test
+    void everyAuthorColorSlotMeetsWcagContrastInLightAndDark() {
+        List<String> failures = new ArrayList<>();
+        for (boolean dark : List.of(false, true)) {
+            Map<String, String> tokens = baseTokens(dark);
+            String cardRole = dark ? "surface-container" : "surface-container-lowest";
+            for (String key : AuthorColors.KEYS) {
+                assertContrast(tokens, "on-author-" + key + "-container", "author-" + key + "-container",
+                        4.5, ThemePalette.COBALT, dark, failures);
+                assertContrast(tokens, "author-" + key, cardRole,
+                        3.0, ThemePalette.COBALT, dark, failures);
+            }
+        }
+        assertTrue(failures.isEmpty(), "提交人区分色对比度未达标：" + failures);
+    }
+
     private static void assertContrast(Map<String, String> tokens, String fgRole, String bgRole, double minimum,
                                        ThemePalette palette, boolean dark, List<String> failures) {
         String fg = tokens.get(fgRole);

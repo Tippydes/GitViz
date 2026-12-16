@@ -108,6 +108,7 @@ public final class HistoryView extends VBox {
     private final ViewSelection selection = new ViewSelection();
     private Set<String> visibleHashes = Set.of();
     private Set<String> bookmarkedHashes = Set.of();
+    private AuthorColors authorColors = AuthorColors.EMPTY;
     private boolean stackedLayout;
 
     public HistoryView(ObservableValue<TimeDisplay> timeDisplay, FilterState filterState,
@@ -277,6 +278,9 @@ public final class HistoryView extends VBox {
             sessionRoot = session.repoRoot();
             allCommits = session.commits();
             emptyRepository = !session.hasCommits();
+            authorColors = AuthorColors.fromAuthors(session.authors());
+            timelineView.setAuthorColors(authorColors);
+            summaryView.setAuthorColors(authorColors);
             filterBar.setAuthors(session.authors());
             filterBar.setPresets(presets, defaultPresetId);
             if (resetFilters) {
@@ -367,6 +371,8 @@ public final class HistoryView extends VBox {
         emptyRepository = false;
         selection.clear();
         summaryView.clear();
+        authorColors = AuthorColors.EMPTY;
+        summaryView.setAuthorColors(AuthorColors.EMPTY);
         filterBar.clearPresetSelection();
         filterBar.setPresets(List.of(), null);
         filterBar.setAuthors(List.of());
@@ -580,9 +586,10 @@ public final class HistoryView extends VBox {
         subjectColumn.setCellFactory(column -> new SubjectCell());
         UiSupport.sizedColumn(subjectColumn, 120, 320, Double.MAX_VALUE);
 
-        TableColumn<CommitRecord, String> authorColumn = new TableColumn<>("作者");
-        authorColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().authorName()));
-        UiSupport.sizedColumn(authorColumn, 70, 120, 220);
+        TableColumn<CommitRecord, CommitRecord> authorColumn = new TableColumn<>("作者");
+        authorColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
+        authorColumn.setCellFactory(column -> new AuthorCell());
+        UiSupport.sizedColumn(authorColumn, 80, 130, 220);
 
         TableColumn<CommitRecord, CommitRecord> timeColumn = new TableColumn<>("提交时间");
         timeColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue()));
@@ -657,6 +664,41 @@ public final class HistoryView extends VBox {
         private boolean isBookmarked() {
             CommitRecord row = getTableRow() == null ? null : getTableRow().getItem();
             return row != null && bookmarkedHashes.contains(row.hash());
+        }
+    }
+
+    /** 作者列：按仓库内提交人分配定性颜色胶囊，虚拟化单元格复用零新建节点。 */
+    private final class AuthorCell extends TableCell<CommitRecord, CommitRecord> {
+
+        private final Region dot = new Region();
+        private final Label name = new Label();
+        private final HBox pill = new HBox(4, dot, name);
+
+        AuthorCell() {
+            dot.getStyleClass().add("gv-author-pill-dot");
+            dot.setMinSize(6, 6);
+            dot.setPrefSize(6, 6);
+            dot.setMaxSize(6, 6);
+            name.getStyleClass().add("gv-author-pill-text");
+            name.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+            pill.getStyleClass().add("gv-author-pill");
+            pill.setAlignment(Pos.CENTER_LEFT);
+            pill.setMaxWidth(Region.USE_PREF_SIZE);
+        }
+
+        @Override
+        protected void updateItem(CommitRecord commit, boolean empty) {
+            super.updateItem(commit, empty);
+            if (empty || commit == null) {
+                setGraphic(null);
+                setTooltip(null);
+                return;
+            }
+            String display = commit.authorName().isBlank() ? UiSupport.authorText(commit) : commit.authorName();
+            name.setText(display);
+            UiSupport.applyAuthorColor(pill, authorColors.styleClassFor(commit));
+            setTooltip(UiSupport.tooltip(UiSupport.authorText(commit)));
+            setGraphic(pill);
         }
     }
 

@@ -225,6 +225,9 @@ public final class WorkspaceView extends BorderPane {
             applyingSession = false;
         }
         historyView.setBookmarkedHashes(bookmarkService.bookmarkedHashes(repoId));
+        AuthorColors authorColors = AuthorColors.fromAuthors(session.authors());
+        statsView.setAuthorColors(authorColors);
+        bookmarksView.setAuthorColors(authorColors);
         // 书签的有效 / 失效要用本次打开的提交表匹配，所以按会话重建，而不是复用上一次的结果
         bookmarksView.setEntries(bookmarkService.entries(repoId, session));
         setRecent(recent, repoId);
@@ -361,6 +364,7 @@ public final class WorkspaceView extends BorderPane {
         commitDetailView.clear();
         historyView.clear();
         historyView.setBookmarkedHashes(Set.of());
+        bookmarksView.setAuthorColors(AuthorColors.EMPTY);
         bookmarksView.setEntries(List.of());
         statsView.clear();
         statsDirty = false;
